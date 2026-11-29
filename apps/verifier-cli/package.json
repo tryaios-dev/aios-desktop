@@ -2,6 +2,7 @@
   "name": "@aios/verifier-cli",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Independent verifier for AIOS evidence export bundles (evidence-wire-format v1).",
   "main": "dist/index.js",

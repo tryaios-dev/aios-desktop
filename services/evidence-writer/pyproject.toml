@@ -1,6 +1,7 @@
 [project]
 name = "aios-evidence-writer"
 version = "0.1.0"
+license = "Apache-2.0"
 description = "evidence-writer.exe: the only process that opens evidence.db (Evidence Wire Format v1, F-01)"
 requires-python = ">=3.12,<3.13"
 dependencies = [

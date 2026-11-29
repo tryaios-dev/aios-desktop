@@ -1,6 +1,7 @@
 [project]
 name = "aios-backend"
 version = "0.1.0"
+license = "Apache-2.0"
 description = "backend.exe: local API for the AIOS desktop app (FastAPI, SQLAlchemy + Alembic on SQLCipher)"
 requires-python = ">=3.12,<3.13"
 dependencies = [

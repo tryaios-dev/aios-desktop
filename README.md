@@ -219,6 +219,7 @@ Dev database: `services/backend/.dev/chats.db` (fixed dev key, throw-away data).
 | `docs/` | [Developer Brief](docs/AIOS-Developer-Brief.md) (start here), ADRs ([docs/adr/](docs/adr/): why each major choice was made), platform layer, GitHub setup, operations, pilot guide, gap log; finished work logs in [docs/archive/](docs/archive/) |
 
 Rules every change follows: [CLAUDE.md](CLAUDE.md). CI: `.github/workflows/`. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
+Security problems: report them privately, as described in [SECURITY.md](SECURITY.md).
 Server-side GitHub settings: [docs/github-setup.md](docs/github-setup.md).
 
 ## Project contacts (A-02)
@@ -235,3 +236,8 @@ The technical reviewer and the deputy are the members of the GitHub team
 | Legal contact (gates L1-L7) | not named yet |
 
 If the reviewer and the deputy are both unavailable, security-relevant work is parked, never merged unreviewed.
+
+## License
+
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 The AIOS Authors.
+Bundled third-party software and models keep their own licences ([licenses/](licenses/README.md)).

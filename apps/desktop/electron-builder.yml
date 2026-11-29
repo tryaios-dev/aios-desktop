@@ -33,6 +33,11 @@ extraResources:
   # licence texts for bundled binaries and models (licenses/README.md)
   - from: ../../licenses
     to: licenses
+  # AIOS's own licence and notice (Apache-2.0)
+  - from: ../../LICENSE
+    to: LICENSE.txt
+  - from: ../../NOTICE
+    to: NOTICE.txt
 # Windows only. Another OS adds its own section here (mac:/linux:) and a package:<os> script;
 # see docs/platforms.md.
 win:

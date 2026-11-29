@@ -55,5 +55,10 @@ also tried on a clean Windows 11 machine or VM before it is merged.
 
 ## Reporting bugs
 
-Use the issue templates. Never paste conversation content, documents or keys into an issue: the
+Security problems go through [SECURITY.md](SECURITY.md), never a public issue. For everything else, use the issue templates. Never paste conversation content, documents or keys into an issue: the
 support bundle (Settings → Troubleshooting) holds what we need and no content.
+
+## License
+
+AIOS is licensed under the [Apache License 2.0](LICENSE). By contributing, you agree that your
+contribution is licensed under the same terms (section 5 of the licence).
