@@ -33,8 +33,9 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
    repository contents" (release.yml asks for `contents: write` itself).
 8. **Private security reports ([SECURITY.md](../SECURITY.md)).** Repository → Settings → Advanced
    Security (on some plans "Code security") → **Private vulnerability reporting → Enable**. Then
-   Organisation → Settings → **Security managers** (under "Access") → add the team
-   `security-reviewers`, so reports and security alerts reach the reviewers and not only the admins.
+   Organisation → Settings → Access → **Organization roles → Role assignments → New role
+   assignment**: the team `security-reviewers`, role **Security manager**, so reports and security
+   alerts reach the reviewers and not only the admins.
    Check: the repository's Security tab shows **Report a vulnerability**.
 
 ## Checking the acceptance criteria
