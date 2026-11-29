@@ -14,7 +14,7 @@ apps/ui (calls)  ──►  preload (exposes)  ──►  main/ipc (validates)  
 | --- | --- |
 | zod schemas, e.g. `Health` | The shape of each reply. Electron main parses every backend reply with them before it reaches the UI |
 | Types, e.g. `type Health` | Inferred from the schemas, used by the UI and preload |
-| `AiosBridge` | The interface of `window.aios`, grouped by area (`system.health()` today) |
+| `AiosBridge` | The interface of `window.aios`, grouped by area: system, setup, settings, projects, conversations, search, resources, skills, knowledge, evidence, models, voice, media |
 | `Channels` | IPC channel names. There is one: `aios:invoke` |
 
 ## Rules

@@ -98,13 +98,12 @@ pnpm check:all                                  # must end green (includes pnpm 
 mypy, `openapi.json` up to date, the contract vector checks (`tools/contracts/gen_*.py --check`),
 Python tests (backend, evidence writer and shared, including a check that every file CI runs is
 committed), TypeScript typecheck, eslint, vitest (desktop, UI, verifier), and the end-to-end test
-(UI → preload → main → a real backend). Expected ending: `Tests  14 passed (14)` from the
-end-to-end test. Run it before every push; if it is green, CI's lint, test and e2e jobs should be
+(UI → preload → main → a real backend). Expected ending: every end-to-end test passing. Run it before every push; if it is green, CI's lint, test and e2e jobs should be
 too.
 
 ## 3. Run and verify
 
-Use three PowerShell windows, all in the `aios_desktop` folder.
+Use three PowerShell windows, all in the `aios-windows` folder.
 
 ### Window 1 - backend (FastAPI)
 
@@ -132,7 +131,7 @@ pnpm dev:ui
 ```
 
 Open http://localhost:5173. Expected: the first-run wizard, *Private AI on this computer.*
-Click through the six steps to reach the workspace; every page (chat, evidence, project settings,
+Click through setup to reach the workspace; every page (chat, evidence, project settings,
 models, settings, search) then works on simulated data. The workspace is kept in browser storage, so
 to run setup again, clear site data in DevTools. The UI is not
 allowed to call the network, and `window.aios` (its only way to the backend) exists only inside
@@ -208,26 +207,31 @@ Dev database: `services/backend/.dev/chats.db` (fixed dev key, throw-away data).
 | `packages/ts/bridge-contract/` | Types + zod schemas of the `window.aios` bridge ([README](packages/ts/bridge-contract/README.md)) |
 | `packages/ts/config/` | Shared tsconfig and eslint rules (renderer: no network, no Node) |
 | `services/backend/` | `backend.exe`: `aios_backend/` (FastAPI app: `main.py`, `routes.py`, `config.py`, `cli.py`, `__main__.py`, one package per feature in `apps/`) and `db/` (chats.db) ([README](services/backend/README.md)) |
-| `packages/py/aios-common/` | Token handshake, loopback/token middleware, keystore, content-free logging, paths ([README](packages/py/aios-common/README.md)) |
-| `contracts/` | Launch handshake, network allowlist, generated OpenAPI file |
-| `build/` | PyInstaller spec, signing scripts, SQLCipher and llama.cpp pins |
-| `tools/` | Test runner, SBOM, dependency scans, update feed |
-| `docs/` | ADRs ([docs/adr/](docs/adr/): why each major choice was made), Developer Brief and Backend Commands (Word), GitHub setup, week-1 status, signing record (A-01), dependency exceptions record |
+| `services/evidence-writer/` | `evidence-writer.exe`: its own process, the only one that opens `evidence.db` (hash chain, signed checkpoints, export; ADR 0014) |
+| `packages/py/aios-common/` | Token handshake, loopback/token middleware, keystore, content-free logging, canonical JSON, paths, the platform layer ([README](packages/py/aios-common/README.md)) |
+| `apps/verifier-cli/` | `aios-verify`: checks an evidence export on its own; shares no code with the rest ([README](apps/verifier-cli/README.md)) |
+| `contracts/` | The six versioned contracts (process IPC, evidence wire format, recovery package, model catalogue, project package, network allowlist) with golden vectors, and the generated OpenAPI file ([README](contracts/README.md)) |
+| `catalogue/` | The unsigned draft of the model catalogue (A-04) and its manifests ([README](catalogue/README.md)) |
+| `build/` | PyInstaller specs, installer assets, signing scripts, SQLCipher, llama.cpp and whisper.cpp pins |
+| `tools/` | Test runner, contract vector generators, catalogue tools, benchmarks, drills, release (SBOM, update feed) |
+| `tests/` | Cross-process suites: the real engine, whisper-server, repository security checks |
+| `licenses/` | Third-party and model licences shipped with the app |
+| `docs/` | [Developer Brief](docs/AIOS-Developer-Brief.md) (start here), ADRs ([docs/adr/](docs/adr/): why each major choice was made), platform layer, GitHub setup, operations, pilot guide, gap log; finished work logs in [docs/archive/](docs/archive/) |
 
-Rules every change follows: [CLAUDE.md](CLAUDE.md). CI: `.github/workflows/`. Server-side GitHub
-settings: [docs/github-setup.md](docs/github-setup.md). Task status: [docs/week1-status.md](docs/week1-status.md).
+Rules every change follows: [CLAUDE.md](CLAUDE.md). CI: `.github/workflows/`. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
+Server-side GitHub settings: [docs/github-setup.md](docs/github-setup.md).
 
 ## Project contacts (A-02)
 
-The reviewer and deputy are the members of the GitHub team `@tryaios-dev/security-reviewers`, which
-`.github/CODEOWNERS` names on every security-relevant path. The same list is kept in Plane.
+The technical reviewer and the deputy are the members of the GitHub team
+`@tryaios-dev/security-reviewers`, which `.github/CODEOWNERS` names on every security-relevant path.
 
-| Role | Name | GitHub user | Turnaround accepted in writing (date, where filed) | In Plane |
-| --- | --- | --- | --- | --- |
-| Technical reviewer (2-working-day turnaround) | _TBD_ | _TBD_ | _TBD_ | [ ] |
-| Deputy reviewer | _TBD_ | _TBD_ | _TBD_ | [ ] |
-| Product owner (scope decisions) | _TBD_ | | n/a | [ ] |
-| IT contact (proxy, certificates, hosting) | _TBD_ | | n/a | [ ] |
-| Legal contact (gates L1-L7) | _TBD_ | | n/a | [ ] |
+| Role | Who |
+| --- | --- |
+| Technical and security reviewer (2-working-day turnaround) | [developer-rpma](https://github.com/developer-rpma) |
+| Deputy reviewer | not named yet |
+| Product owner (scope decisions) | [arbaz07](https://github.com/arbaz07) |
+| IT contact (proxy, certificates, hosting) | not named yet |
+| Legal contact (gates L1-L7) | not named yet |
 
 If the reviewer and the deputy are both unavailable, security-relevant work is parked, never merged unreviewed.

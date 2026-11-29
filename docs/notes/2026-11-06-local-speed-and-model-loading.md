@@ -1,7 +1,7 @@
 # Note for the product owner: local answer speed and model loading
 
 From: Andrea (backend), 2026-11-06. Source: the D-04 spike runs on a clean Windows 11 VM
-(`docs/spike-D04.md`). Asked for by the technical reviewer.
+(`docs/archive/spike-D04.md`). Asked for by the technical reviewer.
 
 Correction, same day: the first VM figures (about 4 words per second, about 65 s to load) were
 taken while Windows used only one of the VM's four cores, because of a VM setting. The figures

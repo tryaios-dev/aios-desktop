@@ -150,11 +150,58 @@ review the file.
 
 ## Commands
 
-| Command (repo root) | What it does |
+Run from the repository root. `aios-backend` works only on the **dev** database
+(`services/backend/.dev/`, fixed development key) or, with `--profile test`, the test one. It never
+touches an installed app's data. Add `--help` to any command for its options.
+
+```powershell
+uv run aios-backend --profile test migrate   # one command on the test database
+$env:AIOS_ENV = "test"                       # every following command in this terminal
+Remove-Item Env:AIOS_ENV                     # back to dev
+```
+
+| Command | What it does |
 | --- | --- |
-| `pnpm dev:backend` | Dev server on http://127.0.0.1:8765 (`/health`, `/docs`) |
-| `pnpm check:py` | ruff, import rules, mypy, OpenAPI file, tests |
-| `uv run aios-backend routes` | List routes |
-| `uv run aios-backend migrate` / `check` | Upgrade the dev database / check key, version and migrations |
-| `uv run aios-backend makemigrations -m "..."` | Next numbered migration after a model change |
-| `pnpm build:backend` | `build/out/backend/backend.exe` (PyInstaller) |
+| `pnpm dev:backend` (= `uv run aios-backend serve`) | Migrates, then serves the dev API on http://127.0.0.1:8765 (`/health` and `/docs` open, everything else needs the printed token). `--port` for another port |
+| `uv run aios-backend migrate` | Brings the dev `chats.db` to the newest migration (creates it if missing). Backs up first and restores the backup if a migration fails (M-18). `migrate 0005` stops at a revision |
+| `uv run aios-backend downgrade -1` | Undoes the newest migration; `downgrade 0005` or `downgrade base` go further back |
+| `uv run aios-backend showmigrations` | Lists migrations, `[X]` = applied |
+| `uv run aios-backend makemigrations -m "add tags"` | After a change to a `models.py`: writes the next numbered migration. Read and test the file it creates. `--empty` for hand-written SQL (triggers, FTS5) |
+| `uv run aios-backend check` | Key works, database at head, models match the migrations. CI runs it |
+| `uv run aios-backend sql "SELECT name FROM sqlite_master"` | One SQL statement on the encrypted dev database (ordinary SQLite tools cannot open it) |
+| `uv run aios-backend reset-db --yes` | Deletes the dev database; `migrate` makes a fresh one. Without `--yes` it only says what it would delete |
+| `uv run aios-backend routes` | Lists every route |
+| `uv run aios-backend openapi` | Writes `contracts/local-api/openapi.json`; `--check` fails if it is out of date (CI) |
+| `uv run aios-backend company` / `resource` | Company AI server address and key, linked resources' keys (development only) |
+| `uv run aios-backend rebuild-search` | Rebuilds the full-text search index from the messages |
+| `pnpm check:py` | Lock file, ruff, import rules, mypy, OpenAPI file, contract vectors, Python tests |
+| `pnpm build:backend` | `build/out/backend/backend.exe` and `evidence-writer.exe` (PyInstaller) |
+
+### Add a column or table
+
+1. Write the failing test in `services/backend/tests/`.
+2. Change `aios_backend/apps/<app>/models.py`. A new models module is imported in `db/registry.py`.
+3. `uv run aios-backend makemigrations -m "add tags to projects"`, then read the new file in
+   `db/migrations/versions/`: check `upgrade()` and `downgrade()`, and give new NOT NULL columns a
+   `server_default`.
+4. `uv run aios-backend migrate`, then `check`; `downgrade -1` and `migrate` again to prove the way back.
+5. Never edit a migration that has been merged; write a new one.
+
+### Add an endpoint
+
+1. Write the failing test (`test_ac_XX_...` when it covers an acceptance criterion).
+2. Bodies in `apps/<app>/schemas.py`, rules in `service.py` (raises `AppError("code", status)`),
+   database access in `repository.py`, the thin route in `router.py`. A new app's router is included
+   in `aios_backend/main.py`.
+3. `uv run aios-backend openapi`, then the bridge call, IPC handler and UI in the same pull request
+   ([apps/desktop/README.md](../../apps/desktop/README.md), "Adding a bridge method").
+
+### Troubleshooting
+
+| Message | Cause and fix |
+| --- | --- |
+| `database is not at head: run migrate first` | `makemigrations` compares with the database: run `uv run aios-backend migrate` |
+| `file is not a database` | The file was made with another key (a test database opened as dev). Use the right `--profile`, or `reset-db --yes` |
+| `database key missing from keystore` | Installed app only: `chats.db` exists but its key is not in the key store; restore the key (Recovery Package) |
+| `401 unauthorized` | Missing or wrong `Authorization: Bearer <token>`; the token changes every time `serve` starts |
+| `422 invalid_request` | The body did not match the schema. Errors never repeat the input (SR-07); compare with `openapi.json` |

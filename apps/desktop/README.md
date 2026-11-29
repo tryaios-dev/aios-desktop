@@ -27,19 +27,22 @@ Only one instance runs at a time; a second launch focuses the existing window.
 | Path | Role |
 | --- | --- |
 | `src/main/index.ts` | Entry: single-instance lock, start-up order above |
+| `src/main/startup.ts` | The start-up flow and the small "Starting AIOS…" window, testable without Electron |
+| `src/main/chromium.ts` | Switches off Chromium's own background traffic before the app is ready (C-01, AC-21) |
+| `src/main/platform/` | The one place in main that looks at the OS (`currentPlatform()`); a test fails if `process.platform` is read anywhere else |
 | `src/main/backend/token.ts` | Per-launch token. Never logged, written, or put in argv or env |
 | `src/main/backend/spawn.ts` | Starts and stops the backend, reads the READY line |
 | `src/main/backend/client.ts` | HTTP client to `127.0.0.1:<port>` with `Authorization: Bearer <token>`. Only main holds the token |
 | `src/main/ipc/index.ts` | Registers the single channel `aios:invoke`; rejects unknown method names |
-| `src/main/ipc/*.ts` | One handler file per area (today `system.ts`). Each validates the backend reply with the zod schema from `@aios/bridge-contract` |
+| `src/main/ipc/*.ts` | One handler file per area (system, setup, settings, projects, chat, knowledge, skills, resources, models, voice, media, dialogs). Each validates the input and the backend reply with the zod schemas from `@aios/bridge-contract` |
 | `src/main/window.ts` | `BrowserWindow`: `contextIsolation`, `sandbox`, no `nodeIntegration`, CSP header, navigation and pop-ups blocked, all permission requests denied |
 | `src/main/links.ts` | External links: https only, opened after the user confirms |
 | `src/main/updater.ts` | `electron-updater`: check at start and once a day; offline is not an error |
 | `src/main/logging.ts` | Content-free log lines: only whitelisted keys |
 | `src/preload/index.cts` | Exposes `window.aios` (and nothing else) through `contextBridge` |
 | `scripts/start-electron.mjs` | Dev launcher; clears `ELECTRON_RUN_AS_NODE` |
-| `electron-builder.yml` | NSIS per-user installer. Bundles `../ui/dist`, `build/out/backend`, llama-server builds and licences |
-| `tests/unit`, `tests/security` | Token tests; CSP tests |
+| `electron-builder.yml` | NSIS per-user installer. Bundles `../ui/dist`, `build/out/backend`, the llama-server and whisper-server builds (CPU and Vulkan) and licences |
+| `tests/unit`, `tests/security`, `tests/window` | Unit tests per main module; security tests (token, CSP, links, network, no Node in the renderer); the real window (Windows CI only) |
 
 ## Adding a bridge method
 

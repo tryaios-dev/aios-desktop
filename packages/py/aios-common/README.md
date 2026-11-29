@@ -1,6 +1,6 @@
 # `aios-common`
 
-Small Python package shared by the backend (and later the evidence writer). It holds the
+Small Python package shared by the backend and the evidence writer. It holds the
 security plumbing every process needs, so each piece is written once and checked in one place.
 It never imports `aios_backend` or `db` (import-linter).
 
@@ -12,7 +12,10 @@ It never imports `aios_backend` or `db` (import-linter).
 | `asgi_auth.py` | `LoopbackTokenMiddleware`: rejects any client that is not `127.0.0.1`/`::1` (403) or has no valid bearer token (401). Runs before routing, so callers learn nothing about which paths exist. `public_paths` skips the token check for `/health` and `/docs` in the dev profile only | Only Electron main can call the backend |
 | `keystore.py` | `get_secret` / `set_secret` / `delete_secret` in Windows Credential Manager under service `AIOS`. The only module that imports `keyring` | Secrets only in the OS keystore |
 | `logging.py` | `ContentFreeFormatter` writes JSON lines with whitelisted keys only (IDs, durations, status, error codes). Anything else is dropped, so message text or keys cannot reach a log | Logs contain no content (SR-07) |
-| `paths.py` | Per-user data locations: `%LOCALAPPDATA%\AIOS\data\chats.db`, `recovery.pkg`, `models\`, `logs\`, `backups\`; `ensure_dirs()` creates them on first start | One place for the installed layout |
+| `paths.py` | Per-user data locations under the folder the platform gives (`%LOCALAPPDATA%\AIOS` on Windows): `data\chats.db`, `data\recovery.pkg`, `models\`, `logs\`, `backups\`; `ensure_dirs()` creates them on first start | One place for the installed layout |
+| `canonical.py` | Canonical JSON (RFC 8785), domain-separated SHA-256, base64url and UTC time formats shared by the evidence, project and recovery contracts | The contracts' bytes are the same in every process |
+| `pidfile.py` | Which process holds a data file and which process started it, so a leftover after a crash can be told from one still in use (D-07) | No two processes write the same file |
+| `platforms/` | Everything OS-specific behind one interface: data folders, key store, hardware, the engine's Job Object (`windows_job.py`). Other code calls `current()` and never checks the OS ([docs/platforms.md](../../../docs/platforms.md)) | Windows only, behind a platform layer |
 
 ## Using it
 
@@ -32,4 +35,5 @@ can carry message text, prompts, tokens or keys.
 ## Tests and checks
 
 `tests/` holds its pytest suite (run by `uv run python tools/run_tests.py`). `handshake.py`,
-`asgi_auth.py` and `keystore.py` are security-relevant paths (`.github/CODEOWNERS`).
+`asgi_auth.py`, `keystore.py`, `canonical.py` and `platforms/` are security-relevant paths
+(`.github/CODEOWNERS`).
