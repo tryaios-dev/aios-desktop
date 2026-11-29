@@ -36,7 +36,9 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
    Organisation → Settings → Access → **Organization roles → Role assignments → New role
    assignment**: the team `security-reviewers`, role **Security manager**, so reports and security
    alerts reach the reviewers and not only the admins.
-   Check: the repository's Security tab shows **Report a vulnerability**.
+   On the same Advanced Security page, enable **Secret Protection** with **Push protection**, so a
+   push that contains a key or token is blocked (invariant 3).
+   Check: the repository's Security and quality tab shows **Report a vulnerability**.
 
 ## Checking the acceptance criteria
 
