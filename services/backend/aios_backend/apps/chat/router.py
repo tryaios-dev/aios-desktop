@@ -79,12 +79,20 @@ def delete_conversation(conversation_id: str, session: DbSession) -> None:
 
 @router.post(
     "/conversations/{conversation_id}/provider",
-    summary="Move between Local and Company (Company needs confirmation)",
+    summary="Move between Local, Company and a linked resource (leaving Local needs confirmation)",
 )
 def change_provider(
     conversation_id: str, body: ProviderChange, session: DbSession, settings: AppSettings
 ) -> ConversationOut:
-    return service.change_provider(session, settings, conversation_id, body.to, body.confirmed)
+    return service.change_provider(
+        session,
+        settings,
+        conversation_id,
+        body.to,
+        body.confirmed,
+        body.resource_id,
+        body.model_id,
+    )
 
 
 @router.get("/conversations/{conversation_id}/messages", summary="Messages in order")
@@ -155,7 +163,13 @@ def regenerate(
 ) -> Exchange:
     allowed = body.allowed if body else False
     return service.regenerate(
-        session, settings, answers, generations, conversation_id, allowed=allowed
+        session,
+        settings,
+        answers,
+        generations,
+        conversation_id,
+        allowed=allowed,
+        knowledge_ids=body.knowledge_ids if body else None,
     )
 
 
@@ -175,7 +189,13 @@ def regenerate_stream(
 ) -> StreamingResponse:
     allowed = body.allowed if body else False
     frames = service.stream_regenerate(
-        db, settings, answers, generations, conversation_id, allowed=allowed
+        db,
+        settings,
+        answers,
+        generations,
+        conversation_id,
+        allowed=allowed,
+        knowledge_ids=body.knowledge_ids if body else None,
     )
     return StreamingResponse(frames, media_type="text/event-stream", headers=SSE_HEADERS)
 

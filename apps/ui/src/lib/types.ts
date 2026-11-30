@@ -178,6 +178,20 @@ export interface Hardware {
   /** The one model AIOS suggests for this computer (catalogue entry id); null below the minimum. */
   recommended_entry_id?: string | null
   benchmark?: Benchmark
+  /** Memory type and speed, e.g. "DDR5-5600", when the firmware says. */
+  memory?: string | null
+  /** How each catalogue model runs here, worked out by the backend. The app only shows it. */
+  models?: ModelFit[]
+}
+
+export interface ModelFit {
+  entry_id: string
+  fit: 'well' | 'slowly' | 'no'
+  runs_on: 'card' | 'split' | 'processor' | null
+  reason: 'disk' | 'memory' | 'slow' | 'first_word' | null
+  tokens_per_second: number | null
+  first_word_s: number | null
+  measured: boolean
 }
 
 export type EventType =
@@ -415,6 +429,11 @@ export interface KnowledgeDoc {
   status: KnowledgeStatus
   /** Why it could not be read, in a sentence, when status is "failed". */
   problem?: string
+  /** The local model reads each document once, part by part, in the background: whether it
+   * has read all of it, and how many parts of how many. */
+  read_in_full?: boolean
+  parts_read?: number
+  parts?: number
 }
 
 export interface SkillEntry {
@@ -471,6 +490,33 @@ export interface ResourceEntry {
   popular?: boolean
 }
 
+/** A linked resource a conversation can be moved to (not a video resource). */
+export const isChatResource = (r: { kind?: string }) => r.kind !== 'video'
+
+/** One model of a linked resource (Claude Opus, GPT-6.2 Sol, ...) with its usage this month. */
+export interface ResourceModel {
+  id: string
+  name: string
+  tokens_in: number
+  tokens_out: number
+  uses: number
+  price_in: number | null
+  price_out: number | null
+  spent: number
+}
+
+/** The models a person can pick at a linked resource: its list, or its one model. */
+export function resourceModels(r: { model_id?: string; name?: string; models?: ResourceModel[] }): { id: string; name: string }[] {
+  if (r.models?.length) return r.models
+  return r.model_id ? [{ id: r.model_id, name: r.name ?? r.model_id }] : []
+}
+
+/** The linked chat resource that answers with ``modelId``, if any. */
+export function resourceForModel<T extends { kind?: string; model_id?: string; name?: string; models?: ResourceModel[] }>(list: T[], modelId: string | null | undefined): T | undefined {
+  if (!modelId) return undefined
+  return list.find((r) => isChatResource(r) && resourceModels(r).some((m) => m.id === modelId))
+}
+
 export interface LinkedResource {
   id: string
   /** The resource's name and the model it answers with, from the backend. */
@@ -479,6 +525,20 @@ export interface LinkedResource {
   linked_at: string
   /** Monthly spending limit in euros; null means none was set. */
   monthly_limit: number | null
+  /** This month: tokens x the company's price per million tokens (0 while no price is set). */
   spent: number
   uses: number
+  /** This calendar month: tokens read and written, as the provider reported them. */
+  tokens_in?: number
+  tokens_out?: number
+  /** The company's price per million tokens; null: not set. */
+  price_in?: number | null
+  price_out?: number | null
+  /** "chat" (missing: chat) or "video": makes videos in Images & video. */
+  kind?: 'chat' | 'video'
+  /** This calendar month, a video resource: videos made and their seconds. */
+  videos?: number
+  video_seconds?: number
+  /** A chat resource's models (the first is its default), with usage and price each. */
+  models?: ResourceModel[]
 }

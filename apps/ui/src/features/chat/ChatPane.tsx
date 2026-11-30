@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRightLeft, Cpu, FileText, Pencil } from 'lucide-react'
 import { api } from '@/lib/api'
 import { STARTERS } from '@/data/stack'
 import { selectCompanyModelName, useStore, useStoreShallow } from '@/lib/store'
-import type { Conversation, Message, Project, ProviderType } from '@/lib/types'
+import { isChatResource, type Conversation, type Message, type Project, type ProviderType } from '@/lib/types'
 import { useExtras } from '@/lib/extras'
 import { cn } from '@/lib/cn'
 import { dayLabel, formatTime, pluralise, relativeTime } from '@/lib/format'
@@ -28,6 +28,8 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
   const health = useStore((s) => s.health)
   // Which documents each question was asked with, by message. The stored map is selected as it is.
   const askedWith = useKnowledgeUse((s) => s.askedWith)
+  // Asking again uses the documents chosen in the composer now.
+  const chosenDocs = useKnowledgeUse((s) => s.chosen[conversation.id])
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [rename, setRename] = useState(false)
@@ -209,7 +211,7 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
                   isLast={lastAssistant?.id === m.id}
                   generating={busy}
                   phase={busy && generation?.message_id === m.id ? generation.phase : null}
-                  onRegenerate={() => api.conversations.regenerate(conversation.id)}
+                  onRegenerate={() => api.conversations.regenerate(conversation.id, conversation.current_provider === 'local' ? (chosenDocs ?? []) : [])}
                   onContinueLocally={() => api.conversations.offerContinueLocally(conversation.id, m.id)}
                   highlighted={highlightId === m.id}
                 />
@@ -261,7 +263,8 @@ function SummaryDivider() {
 }
 
 function MoveDivider({ to, at }: { to: ProviderType; at: string }) {
-  const linkedName = useExtras((s) => s.linkedResources[0]?.name) ?? 'the linked AI model'
+  // With several linked models the line does not know which one; it names it only when there is one.
+  const linkedName = useExtras((s) => { const chat = s.linkedResources.filter(isChatResource); return chat.length === 1 ? chat[0]?.name : undefined }) ?? 'a linked cloud AI model'
   const away = to !== 'local'
   const where = to === 'resource' ? linkedName : 'the company server'
   return (

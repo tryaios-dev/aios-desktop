@@ -6,11 +6,13 @@ stays in the list with the reason in plain words, so the person knows what happe
 the kind and size only: no names, folders or content (SR-07).
 """
 
+import json
 import uuid
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from aios_backend import retrieval
 from aios_backend.apps.knowledge import reader
 from aios_backend.apps.knowledge import repository as repo
 from aios_backend.apps.knowledge.schemas import (
@@ -39,7 +41,20 @@ def _out(doc: KnowledgeDoc) -> KnowledgeDocOut:
         added_at=doc.created_at,
         status="ready" if doc.status == "ready" else "failed",
         problem=doc.problem,
+        **_reading(doc),
     )
+
+
+def _reading(doc: KnowledgeDoc) -> dict[str, int | bool]:
+    """How far the local model has read the whole document (aios_backend.digests)."""
+    if doc.status != "ready" or not doc.text:
+        return {"read_in_full": False, "parts_read": 0, "parts": 0}
+    parts = len(retrieval.sections(doc.text, doc.pages, retrieval.SECTION_CHARS))
+    try:
+        read = len(json.loads(doc.notes or "[]"))
+    except ValueError:
+        read = 0
+    return {"read_in_full": bool(doc.overview), "parts_read": min(read, parts), "parts": parts}
 
 
 def _is_junk(path: Path) -> bool:
@@ -54,6 +69,7 @@ def _read_into(doc: KnowledgeDoc) -> None:
         doc.status, doc.problem, doc.text = "failed", exc.reason, ""
         return
     doc.status, doc.problem, doc.text, doc.pages = "ready", None, result.text, result.pages
+    doc.notes = doc.overview = None  # read in full again (aios_backend.digests)
 
 
 def _add_one(session: Session, path: Path, collection: str) -> tuple[KnowledgeDoc, bool]:
@@ -182,7 +198,8 @@ def doc_text(session: Session, doc_id: str) -> DocTextOut:
 
 def remove(session: Session, doc_id: str) -> None:
     doc = _doc(session, doc_id)
-    kind = doc.kind
+    # Evidence takes plain codes only: "Web page" is recorded as "web-page".
+    kind = doc.kind.lower().replace(" ", "-")
     repo.delete(session, doc)
     repo.record_event(
         session, "knowledge_removed", actor="user", body={"doc_id": doc_id, "kind": kind}

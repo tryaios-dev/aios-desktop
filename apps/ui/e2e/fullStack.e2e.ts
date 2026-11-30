@@ -110,8 +110,11 @@ describe("desktop app against the real backend", () => {
     expect(store().settings.schema_version).toBeGreaterThanOrEqual(4);
     const ids = store().live?.allowlist.map((e) => e.id) ?? [];
     expect(ids.slice(0, 3)).toEqual(["model-mirror", "update-feed", "model-origin"]); // Hugging Face
-    // The Company server, then the linked resources (only reachable while linked).
-    expect(ids.slice(-2)).toEqual(["company-server", "linked-deepseek-v4"]);
+    // The Company server, then the linked resources (only reachable while linked), DeepSeek first.
+    const company = ids.indexOf("company-server");
+    expect(company).toBeGreaterThan(0);
+    expect(ids[company + 1]).toBe("linked-deepseek-v4");
+    expect(ids.slice(company + 1).every((id) => id.startsWith("linked-"))).toBe(true);
   });
 
   it("setup: creates the store, shows the recovery key once (a new one if asked again), finishes with the default project", async () => {
@@ -125,7 +128,7 @@ describe("desktop app against the real backend", () => {
 
     expect(await ui.api.firstRun.complete()).toBe(true);
     expect(store().ui.firstRunComplete).toBe(true);
-    const workspace = store().projects.find((p) => p.name === "My workspace");
+    const workspace = store().projects.find((p) => p.name === "My project");
     expect(workspace?.classification).toBe("restricted");
     expect(store().ui.lastProjectId).toBe(workspace?.id);
     const types = store().events.map((e) => e.event_type);
@@ -415,7 +418,7 @@ describe("desktop app against the real backend", () => {
   it("a fresh start of the UI shows the same workspace (nothing lives only in the browser)", async () => {
     ui.useStore.setState({ projects: [], conversations: [], events: [] });
     await ui.hydrate();
-    expect(store().projects.map((p) => p.name)).toContain("My workspace");
+    expect(store().projects.map((p) => p.name)).toContain("My project");
     expect(store().events.length).toBeGreaterThan(5);
   });
 });

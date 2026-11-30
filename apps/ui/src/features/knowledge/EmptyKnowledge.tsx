@@ -53,7 +53,7 @@ export function EmptyKnowledge({ onChooseFolder, onAddFiles }: { onChooseFolder:
               Add files
             </Button>
           </div>
-          <p className="mt-5 max-w-md text-sm leading-5 text-ink-50">You can add {READABLE_KINDS}. Scanned pages and pictures cannot be read in this version.</p>
+          <p className="mt-5 max-w-md text-sm leading-5 text-ink-50">You can add {READABLE_KINDS}, up to 50 pages each. Scanned pages and pictures cannot be read in this version.</p>
         </div>
 
         <div className="dot-grid rounded-xl border border-line-soft bg-paper-raised px-4 pb-4 pt-3">

@@ -181,7 +181,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
         )}
       </section>
 
-      <p className="text-xs leading-4.5 text-ink-50">AIOS can read {READABLE_KINDS}. Scanned pages and pictures cannot be read in this version.</p>
+      <p className="text-xs leading-4.5 text-ink-50">AIOS can read {READABLE_KINDS}, up to 50 pages each. Scanned pages and pictures cannot be read in this version.</p>
     </div>
   )
 }
@@ -478,13 +478,20 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
 
 /* ---------------- Status ---------------- */
 
+/** Ready, and how far the local model has read the whole document (in the background, once). */
+function readyLabel(doc: KnowledgeDoc): string {
+  if (doc.read_in_full) return 'Ready · read in full'
+  if (doc.parts && doc.parts > 1) return `Ready · reading in full ${doc.parts_read ?? 0}/${doc.parts}`
+  return 'Ready'
+}
+
 /**
  * Copying, Reading, Ready or Couldn't read. Each has its own mark as well as
  * its own word, so none of them depends on colour: one bar of two filling,
  * both bars, a tick, a warning triangle.
  */
 function Status({ doc, drawn, className }: { doc: KnowledgeDoc; drawn: boolean; className?: string }) {
-  const label = doc.status === 'copying' ? 'Copying' : doc.status === 'reading' ? 'Reading' : doc.status === 'ready' ? 'Ready' : 'Couldn’t read'
+  const label = doc.status === 'copying' ? 'Copying' : doc.status === 'reading' ? 'Reading' : doc.status === 'ready' ? readyLabel(doc) : 'Couldn’t read'
   return (
     <div className={cn('flex items-center gap-2 text-sm leading-5', doc.status === 'failed' ? 'font-medium text-brass-text' : isWorking(doc) ? 'text-ink' : 'text-ink-soft', className)}>
       {isWorking(doc) && (

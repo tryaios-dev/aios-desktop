@@ -11,6 +11,8 @@ import io
 import re
 from dataclasses import dataclass
 
+from aios_backend import retrieval
+
 KINDS = {
     "pdf": "PDF",
     "doc": "Word",
@@ -40,6 +42,10 @@ NO_TEXT = (
 )
 DAMAGED = "AIOS could not open this file. It may be damaged or protected with a password."
 OLD_FORMAT = "This is an older {kind} format. Save it as {modern} from {kind}, then add it again."
+TOO_MANY_PAGES = (
+    "This document is longer than 50 pages. AIOS reads documents of up to 50 pages in this "
+    "version: split it into smaller files, then add them."
+)
 
 
 class Unreadable(Exception):
@@ -103,6 +109,8 @@ def read(name: str, data: bytes) -> Read:
         raise Unreadable(DAMAGED) from exc
     if not result.text.strip():
         raise Unreadable(NO_TEXT)
+    if retrieval.count_pages(result.text, result.pages) > retrieval.MAX_PAGES:
+        raise Unreadable(TOO_MANY_PAGES)
     return result
 
 
@@ -140,8 +148,10 @@ def _pdf(data: bytes) -> Read:
     reader = PdfReader(io.BytesIO(data))
     if reader.is_encrypted:
         raise Unreadable(DAMAGED)
+    # Each page starts with its mark, so a question can be answered from the right page.
     pages = [page.extract_text() or "" for page in reader.pages]
-    return Read("\n\n".join(pages), pages=len(reader.pages))
+    marked = [f"{retrieval.page_mark(n)}\n{t}" for n, t in enumerate(pages, start=1) if t.strip()]
+    return Read("\n\n".join(marked), pages=len(reader.pages))
 
 
 def _docx(data: bytes) -> Read:
@@ -176,7 +186,7 @@ def _pptx(data: bytes) -> Read:
     deck = pptx.Presentation(io.BytesIO(data))
     parts = []
     for number, slide in enumerate(deck.slides, start=1):
-        parts.append(f"Slide {number}")
+        parts.append(f"{retrieval.page_mark(number)}\nSlide {number}")
         for shape in slide.shapes:
             if shape.has_text_frame:
                 parts.append(shape.text_frame.text)

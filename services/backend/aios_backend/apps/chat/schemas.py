@@ -44,6 +44,10 @@ class ConversationPatch(BaseModel):
 class ProviderChange(BaseModel):
     to: Provider
     confirmed: bool = False  # moving to Company always asks first (M-09)
+    # Which linked resource (Resources page id) when ``to`` is "resource"; None: the first linked.
+    resource_id: str | None = Field(default=None, max_length=64)
+    # Which of the resource's models (Claude Opus, GPT-6.2 Sol, ...); None: its default.
+    model_id: str | None = Field(default=None, max_length=100)
 
 
 class MessageOut(BaseModel):
@@ -76,6 +80,8 @@ class SendIn(BaseModel):
 class RegenerateIn(BaseModel):
     # "Allow once" for asking a linked resource again.
     allowed: bool = False
+    # Documents from My secure knowledge to ask it with again (those chosen in the composer).
+    knowledge_ids: list[str] | None = Field(default=None, max_length=50)
 
 
 class Exchange(BaseModel):
