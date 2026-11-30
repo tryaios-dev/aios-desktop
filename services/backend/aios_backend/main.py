@@ -22,6 +22,7 @@ from aios_backend.apps.models.engine import LocalEngine
 from aios_backend.apps.models.mirror import ModelMirror
 from aios_backend.apps.models.router import router as models_router
 from aios_backend.apps.projects.router import router as projects_router
+from aios_backend.apps.resources import service as resources_service
 from aios_backend.apps.resources.router import router as resources_router
 from aios_backend.apps.search.router import router as search_router
 from aios_backend.apps.settings import service as settings_service
@@ -93,6 +94,18 @@ def register_error_handlers(app: FastAPI) -> None:
         return JSONResponse({"error": "internal_error"}, status_code=500)
 
 
+def reread_hardware(
+    database: Database, settings: Settings, engine: LocalEngine | None, devices: bool
+) -> None:
+    """This computer's hardware, read again at start-up; the last reading stays if it fails."""
+    try:
+        with database.session() as session:
+            if models_service.reread_hardware(session, settings, engine, devices):
+                session.commit()
+    except Exception as exc:
+        log_event(log, "hardware_unreadable", error_code=type(exc).__name__)
+
+
 def choose_only_model(database: Database) -> None:
     """With no AI model chosen and exactly one installed, choose it (test findings, issue 11)."""
     try:
@@ -102,6 +115,15 @@ def choose_only_model(database: Database) -> None:
                 log_event(log, "default_model_chosen")
     except Exception as exc:  # chats.db locked or unreadable: nothing to choose from
         log_event(log, "default_model_unreadable", error_code=type(exc).__name__)
+
+
+def remember_resource_models(database: Database) -> None:
+    """The chat models each linked resource's key can use, as listed when it was linked."""
+    try:
+        with database.session() as session:
+            resources_service.remember_models(session)
+    except Exception as exc:  # chats.db locked or unreadable: the resources' own models apply
+        log_event(log, "resource_models_unreadable", error_code=type(exc).__name__)
 
 
 def load_safe_mode(database: Database) -> bool:
@@ -170,8 +192,16 @@ def create_app(
             local_models.bind(asyncio.get_running_loop())
         await manager.set_safe_mode(load_safe_mode(database))  # before any engine can start
         await asyncio.to_thread(choose_only_model, database)
+        await asyncio.to_thread(remember_resource_models, database)
         await manager.startup()  # ends orphaned engines (IPC-52), starts the watcher
         await voice.startup()  # the same for whisper-server (IPC-38)
+        # Memory, processor, disk: milliseconds, read before the app asks, so it shows them.
+        engine_api = app.state.local_engine
+        await asyncio.to_thread(reread_hardware, database, settings, engine_api, False)
+        # The engine's device list takes a few seconds: in the background, start-up does not wait.
+        reading = asyncio.create_task(
+            asyncio.to_thread(reread_hardware, database, settings, engine_api, True)
+        )
         child = None
         if app.state.writer is None and start_writer:
             try:
@@ -188,6 +218,7 @@ def create_app(
             components.evidence_writer = ComponentState.STARTING
             pumping = asyncio.create_task(pump.run(database, app.state.writer, components))
         yield
+        await asyncio.wait([reading], timeout=10)  # a reading still running finishes first
         # A summary still being written after the last answer: let it finish briefly (G-05).
         await asyncio.to_thread(app.state.generations.background.wait, 5.0)
         if pumping is not None:
@@ -222,6 +253,7 @@ def create_app(
     app.state.voice_recordings = VoiceRecordings(voice)
     app.state.answers = answers
     app.state.resource_check = linked.check  # a key is checked before it is stored
+    app.state.resource_models = linked.chat_models  # and every chat model it can use offered
     app.state.media = media
     app.state.generations = Generations()
     app.state.local_engine = local_engine
