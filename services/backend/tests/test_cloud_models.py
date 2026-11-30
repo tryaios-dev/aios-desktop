@@ -8,6 +8,7 @@ are counted per model, each at its own price. Claude is answered over Anthropic'
 
 import json
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -403,3 +404,30 @@ def test_mistral_says_which_models_chat(keystore: dict[str, str]) -> None:
         "codestral-latest",
         "mistral-large-latest",
     ]
+
+
+def test_documents_never_go_to_a_cloud_model(
+    resources: TestClient, answers: FakeAnswers, tmp_path: Path
+) -> None:
+    """My secure knowledge stays on this computer: a question to a linked cloud model, or asked
+    again there, never carries a document, even if the window sends its id."""
+    note = tmp_path / "secret.txt"
+    note.write_text("The vault code is 4417-ALPHA.", "utf-8")
+    doc = resources.post("/knowledge", json={"paths": [str(note)]}).json()[0]
+    resources.post("/resources/claude/link", json={"api_key": KEY})
+    conv = _conversation(resources)
+    resources.post(
+        f"/conversations/{conv}/provider",
+        json={"to": "resource", "resource_id": "claude", "confirmed": True},
+    )
+    sent = resources.post(
+        f"/conversations/{conv}/messages",
+        json={"text": "What is the vault code?", "allowed": True, "knowledge_ids": [doc["id"]]},
+    )
+    assert sent.status_code == 200, sent.text
+    assert "4417-ALPHA" not in json.dumps(answers.calls[-1]["messages"])
+    again = resources.post(
+        f"/conversations/{conv}/regenerate", json={"allowed": True, "knowledge_ids": [doc["id"]]}
+    )
+    assert again.status_code == 200, again.text
+    assert "4417-ALPHA" not in json.dumps(answers.calls[-1]["messages"])

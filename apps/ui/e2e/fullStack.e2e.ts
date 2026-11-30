@@ -128,7 +128,7 @@ describe("desktop app against the real backend", () => {
 
     expect(await ui.api.firstRun.complete()).toBe(true);
     expect(store().ui.firstRunComplete).toBe(true);
-    const workspace = store().projects.find((p) => p.name === "My workspace");
+    const workspace = store().projects.find((p) => p.name === "My project");
     expect(workspace?.classification).toBe("restricted");
     expect(store().ui.lastProjectId).toBe(workspace?.id);
     const types = store().events.map((e) => e.event_type);
@@ -418,7 +418,7 @@ describe("desktop app against the real backend", () => {
   it("a fresh start of the UI shows the same workspace (nothing lives only in the browser)", async () => {
     ui.useStore.setState({ projects: [], conversations: [], events: [] });
     await ui.hydrate();
-    expect(store().projects.map((p) => p.name)).toContain("My workspace");
+    expect(store().projects.map((p) => p.name)).toContain("My project");
     expect(store().events.length).toBeGreaterThan(5);
   });
 });

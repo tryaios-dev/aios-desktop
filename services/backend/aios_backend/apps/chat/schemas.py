@@ -80,6 +80,8 @@ class SendIn(BaseModel):
 class RegenerateIn(BaseModel):
     # "Allow once" for asking a linked resource again.
     allowed: bool = False
+    # Documents from My secure knowledge to ask it with again (those chosen in the composer).
+    knowledge_ids: list[str] | None = Field(default=None, max_length=50)
 
 
 class Exchange(BaseModel):

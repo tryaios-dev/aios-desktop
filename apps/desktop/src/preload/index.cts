@@ -57,7 +57,7 @@ const bridge: AiosBridge = {
       invoke("conversations.setProvider", id, to, confirmed, resourceId, modelId),
     messages: (id) => invoke("conversations.messages", id),
     send: (id, text, knowledgeIds, allowed) => invoke("conversations.send", id, text, knowledgeIds, allowed),
-    regenerate: (id, allowed) => invoke("conversations.regenerate", id, allowed),
+    regenerate: (id, allowed, knowledgeIds) => invoke("conversations.regenerate", id, allowed, knowledgeIds),
     generation: (id) => invoke("conversations.generation", id),
     stop: (id) => invoke("conversations.stop", id),
     summary: (id) => invoke("conversations.summary", id),

@@ -315,14 +315,15 @@ export const api = {
           if (errorCode(err) !== 'not_generating') reportFailure(err, 'Not stopped')
         })
     },
-    regenerate: async (id: string) => {
+    /** ``knowledgeIds``: the documents chosen in the composer, asked with again. */
+    regenerate: async (id: string, knowledgeIds: string[] = []) => {
       const toResource = s().conversations.find((c) => c.id === id)?.current_provider === 'resource'
       const allowed = toResource ? await askAllowOnce(id, true) : false
       if (toResource && !allowed) return
       const endLive = watchAnswer(id, null)
       void change(
         'Not asked again',
-        () => bridge().conversations.regenerate(id, allowed),
+        () => bridge().conversations.regenerate(id, allowed, knowledgeIds),
         async () => {
           endLive()
           await loadMessages(id)
@@ -574,6 +575,8 @@ export const api = {
    * the originals are never moved or changed.
    */
   knowledge: {
+    /** Read the list again (how far the local model has read each document in full). */
+    refresh: (): Promise<void> => refreshKnowledge().catch(() => undefined),
     /** The system file dialog, then the chosen files are copied in and read. */
     addFiles: async (): Promise<void> => {
       try {

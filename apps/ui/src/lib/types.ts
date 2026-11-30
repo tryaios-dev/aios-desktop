@@ -429,6 +429,11 @@ export interface KnowledgeDoc {
   status: KnowledgeStatus
   /** Why it could not be read, in a sentence, when status is "failed". */
   problem?: string
+  /** The local model reads each document once, part by part, in the background: whether it
+   * has read all of it, and how many parts of how many. */
+  read_in_full?: boolean
+  parts_read?: number
+  parts?: number
 }
 
 export interface SkillEntry {

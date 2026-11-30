@@ -17,6 +17,11 @@ class KnowledgeDocOut(BaseModel):
     added_at: datetime
     status: Literal["ready", "failed"]
     problem: str | None
+    # The local model reads every document once, part by part, in the background
+    # (aios_backend.digests): how far it got, and whether the whole document is read.
+    read_in_full: bool = False
+    parts_read: int = 0
+    parts: int = 0
 
 
 class AddFilesIn(BaseModel):

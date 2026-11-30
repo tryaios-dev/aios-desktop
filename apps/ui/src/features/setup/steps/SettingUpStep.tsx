@@ -17,7 +17,8 @@ import { useVoiceStatus } from '@/features/voice/useVoiceModel'
 import { Disclosure, Plate, StepBody, StepFooter, StepHeading } from '../SetupFrame'
 import { GIB, WORKING_SPACE_BYTES, spaceNeededGb, tierEntry } from '../tiers'
 import { beginSetup, chooseModel, retrySetup, useSetupRun } from '../setupRun'
-import { LINES, progress, type Facts, type LineState, type ModelState } from '../setupSteps'
+import { LINES, isSettled, progress, subSteps, type Facts, type LineState, type ModelState, type SubStep } from '../setupSteps'
+import { useOneByOne } from '../useOneByOne'
 
 const EASE: [number, number, number, number] = [0.2, 0.7, 0.2, 1]
 
@@ -91,9 +92,17 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
               ? { state: 'downloading', fraction: voice.model.received_bytes / Math.max(1, voice.model.total_bytes), detail: `${formatBytes(voice.model.received_bytes)} of ${formatBytes(voice.model.total_bytes)}` }
               : { state: 'waiting', fraction: 0 }
 
-  const p = progress({ run, model, modelDetail, modelFraction: stats.total ? stats.received / stats.total : 0, voice: voiceFacts })
-  const { finished, percent } = p
-  const featured = p.featured ? LINES[p.featured] : null
+  const facts: Facts = { run, model, modelDetail, modelFraction: stats.total ? stats.received / stats.total : 0, voice: voiceFacts }
+  const p = progress(facts)
+  // Each part opens by itself while it runs, shows its jobs ticking, and closes once done.
+  // The backend does every part at once; the screen shows them one by one, in order.
+  const { cursor, current } = useOneByOne(p.all)
+  const shown = p.all.slice(0, cursor + 1)
+  const percent = p.percent
+  const finished = p.finished && cursor >= p.all.length
+  const featuredId = current?.id ?? null
+  const featured = featuredId ? LINES[featuredId] : null
+  const ready = shown.filter((l) => l.state === 'done').length
   const moving = p.lines.some((l) => l.state === 'current')
   const anyFailed = p.lines.some((l) => l.state === 'failed' && ['storage', 'knowledge', 'rules', 'activity'].includes(l.id))
 
@@ -145,7 +154,7 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
               <div className="relative hidden w-[212px] shrink-0 border-r border-line-soft bg-[linear-gradient(180deg,#eef3ee_0%,#f8f8f4_100%)] sm:block">
                 <div aria-hidden className="dot-grid absolute inset-0 opacity-70 [mask-image:radial-gradient(70%_85%_at_50%_50%,black,transparent)]" />
                 <AnimatePresence mode="wait" initial={false}>
-                  <motion.div key={finished || !p.featured ? 'ready' : p.featured} className={cn('absolute inset-0 flex items-center justify-center px-2', moving && 'vg-loop')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.3, ease: EASE }}>
+                  <motion.div key={finished || !featuredId ? 'ready' : featuredId} className={cn('absolute inset-0 flex items-center justify-center px-2', moving && 'vg-loop')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.3, ease: EASE }}>
                     {finished || !featured ? (
                       <span className="flex size-14 items-center justify-center rounded-full bg-green text-white shadow-[0_10px_24px_-10px_rgba(30,95,70,0.7)]">
                         <DrawnTick className="size-6" />
@@ -158,7 +167,7 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
               </div>
               <div className="flex min-w-0 flex-1 flex-col justify-center px-5 py-3 sm:px-6" role="status" aria-live="polite">
                 <AnimatePresence mode="wait" initial={false}>
-                  <motion.div key={finished || !p.featured ? 'ready' : p.featured} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={{ duration: 0.26, ease: EASE }}>
+                  <motion.div key={finished || !featuredId ? 'ready' : featuredId} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={{ duration: 0.26, ease: EASE }}>
                     {finished || !featured ? (
                       <>
                         <p className="label-mono text-green">All done</p>
@@ -167,7 +176,7 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
                       </>
                     ) : (
                       <>
-                        <p className="label-mono text-green">{p.lines.find((l) => l.id === p.featured)?.state === 'current' ? 'Adding now' : 'Waiting for you'}</p>
+                        <p className="label-mono text-green">{current && (current.state === 'paused' || (current.state === 'failed' && !LINES[current.id].optional)) ? 'Waiting for you' : isSettled(current!) ? 'Done' : 'Adding now'}</p>
                         <h2 className="mt-1 text-xl font-semibold leading-7 tracking-[-0.01em] text-ink">{featured.name}</h2>
                         <p className="mt-1 text-sm leading-5 text-ink-soft">{featured.why}</p>
                       </>
@@ -179,8 +188,8 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
 
             {/* Each part once it has started, with its real state. */}
             <ol className="flex flex-col px-5 py-2 sm:px-6" aria-label="What AIOS is putting on this computer">
-              {p.lines.map((l) => (
-                <Row key={l.id} state={l.state} title={l.title} detail={l.detail} live={l.live} />
+              {shown.map((l) => (
+                <Row key={l.id} state={l.state} title={l.title} detail={l.detail} live={l.live} open={l.id === featuredId} jobs={subSteps(l.id, facts)} />
               ))}
             </ol>
 
@@ -191,9 +200,9 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
                   <span className="text-[30px] font-medium tracking-[-0.03em]">{percent}</span>
                   <span className="ml-0.5 text-base text-ink-50">%</span>
                 </p>
-                <ProgressBar value={percent} tone={attention?.tone === 'deny' ? 'deny' : model === 'paused' ? 'brass' : 'green'} active={moving && !finished} label="Setting up AIOS" valueText={`${percent} percent. ${p.ready} of ${p.total} ready.`} />
+                <ProgressBar value={percent} tone={attention?.tone === 'deny' ? 'deny' : model === 'paused' ? 'brass' : 'green'} active={moving && !finished} label="Setting up AIOS" valueText={`${percent} percent. ${ready} of ${p.total} ready.`} />
                 <p className="shrink-0 text-sm leading-5 tabular text-ink-soft">
-                  <span className="font-medium text-ink">{p.ready}</span> of {p.total} ready
+                  <span className="font-medium text-ink">{ready}</span> of {p.total} ready
                 </p>
                 {model === 'adding' && downloading && (
                   <Button size="sm" variant="ghost" leading={<Pause className="size-3.5" />} onClick={() => api.models.pause(entryId)} className="-mr-2 shrink-0">
@@ -259,10 +268,49 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
 
 type RowState = LineState
 
-/** One line of the checklist. It arrives with a short fade and its tick is drawn in. */
-function Row({ state, title, detail, live }: { state: RowState; title: string; detail?: string; /** The detail is a running figure, not a description. */ live?: boolean }) {
+/** One job inside the part being added: its number or state mark, what it is, and, for a
+ * download, its own progress bar. */
+function SubRow({ index, job }: { index: number; job: SubStep }) {
+  const percent = job.fraction !== undefined ? Math.floor(job.fraction * 100) : null
   return (
-    <motion.li className="flex h-8 items-center gap-3" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: EASE }}>
+    <li className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className={cn(
+            'flex size-[18px] shrink-0 items-center justify-center rounded-full border font-mono text-[10px] leading-none',
+            job.state === 'done' && 'border-green bg-green text-white',
+            job.state === 'current' && 'border-green/40 bg-white text-green',
+            job.state === 'paused' && 'border-brass bg-brass-soft text-brass-text',
+            job.state === 'failed' && 'border-deny bg-deny-soft text-deny',
+            (job.state === 'waiting' || job.state === 'skipped') && 'border-line bg-white text-ink-50',
+          )}
+        >
+          {job.state === 'done' ? <DrawnTick className="size-2.5" strokeWidth={2.75} /> : job.state === 'current' ? <span className="size-2 animate-spin rounded-full border-[1.5px] border-green border-t-transparent" /> : index}
+        </span>
+        <span className={cn('min-w-0 flex-1 truncate text-sm leading-5', job.state === 'waiting' || job.state === 'skipped' ? 'text-ink-soft' : job.state === 'failed' ? 'font-medium text-deny' : 'font-medium text-ink')}>
+          {job.label}
+          <span className="sr-only">{job.state === 'done' ? ' (done)' : job.state === 'current' ? ' (in progress)' : job.state === 'paused' ? ' (paused)' : job.state === 'failed' ? ' (stopped)' : ' (waiting)'}</span>
+        </span>
+        <span className="shrink-0 text-xs leading-4 tabular text-ink-50">
+          {job.state === 'done' ? 'Done' : job.state === 'waiting' ? 'Waiting' : job.state === 'paused' ? 'Paused' : job.state === 'failed' ? 'Stopped' : percent !== null ? `${percent}%` : 'Working'}
+        </span>
+      </div>
+      {percent !== null && job.state !== 'done' && (
+        <div className="flex items-center gap-3 pl-[30px]">
+          <ProgressBar size="sm" value={percent} tone={job.state === 'failed' ? 'deny' : job.state === 'paused' ? 'brass' : 'green'} active={job.state === 'current'} label={job.label} valueText={`${percent} percent`} />
+        </div>
+      )}
+      {job.detail && <p className="truncate pl-[30px] text-xs leading-4 tabular text-ink-50">{job.detail}</p>}
+    </li>
+  )
+}
+
+/** One line of the checklist. It arrives with a short fade and its tick is drawn in. */
+function Row({ state, title, detail, live, open, jobs }: { state: RowState; title: string; detail?: string; /** The detail is a running figure, not a description. */ live?: boolean; /** Opened by itself while the part runs (useAutoOpen). */ open: boolean; /** What is inside this part. */ jobs: SubStep[] }) {
+  return (
+    <motion.li className="flex flex-col" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: EASE }}>
+    <div className="flex h-8 items-center gap-3">
       <span
         aria-hidden
         className={cn(
@@ -287,6 +335,18 @@ function Row({ state, title, detail, live }: { state: RowState; title: string; d
         </span>
         {detail && <span className={cn('min-w-0 truncate text-sm leading-5 text-ink-50', live && 'tabular')} aria-live={live ? 'off' : undefined}>{detail}</span>}
       </span>
+    </div>
+    <AnimatePresence initial={false}>
+      {open && jobs.length > 0 && (
+        <motion.div key="jobs" className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: EASE }}>
+          <ol className="mb-2 ml-[30px] flex flex-col gap-2 rounded-lg border border-line-soft bg-paper-raised/40 px-3 py-2.5" aria-label={`Inside: ${title}`}>
+            {jobs.map((job, n) => (
+              <SubRow key={job.label} index={n + 1} job={job} />
+            ))}
+          </ol>
+        </motion.div>
+      )}
+    </AnimatePresence>
     </motion.li>
   )
 }

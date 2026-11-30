@@ -52,15 +52,18 @@ export const chatHandlers: Record<string, Handler> = {
     z.array(Message).parse(await b.client.request("GET", `${conv(id)}/messages`)),
   "conversations.send": async (b, id, text, knowledgeIds, allowed) =>
     Exchange.parse(
-      await b.client.request("POST", `${conv(id)}/messages`, {
+      await b.client.requestLong("POST", `${conv(id)}/messages`, {
         text: z.string().min(1).max(200_000).parse(text),
         knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
         allowed: z.boolean().optional().parse(allowed) ?? false,
       }),
     ),
-  "conversations.regenerate": async (b, id, allowed) =>
+  "conversations.regenerate": async (b, id, allowed, knowledgeIds) =>
     Exchange.parse(
-      await b.client.request("POST", `${conv(id)}/regenerate`, { allowed: z.boolean().optional().parse(allowed) ?? false }),
+      await b.client.requestLong("POST", `${conv(id)}/regenerate`, {
+        allowed: z.boolean().optional().parse(allowed) ?? false,
+        knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
+      }),
     ),
   "conversations.generation": async (b, id) =>
     GenerationState.parse(await b.client.request("GET", `${conv(id)}/generation`)),

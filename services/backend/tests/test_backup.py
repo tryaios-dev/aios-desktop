@@ -86,7 +86,7 @@ def test_ac_17_a_backup_restores_on_a_clean_device(
     device = fresh_device(settings, tmp_path)
     resp = device.post("/restore", json={"backup_path": folder, "recovery_key": key})
     assert resp.status_code == 200, resp.text
-    assert {p["name"] for p in device.get("/projects").json()} == {"My workspace", "Backed up"}
+    assert {p["name"] for p in device.get("/projects").json()} == {"My project", "Backed up"}
 
 
 def test_backup_event_is_content_free(client: TestClient, tmp_path: Path) -> None:

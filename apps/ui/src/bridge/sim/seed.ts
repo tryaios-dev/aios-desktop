@@ -96,7 +96,7 @@ const P = {
 export const SEED_PROJECTS: Project[] = [
   {
     id: P.workspace,
-    name: 'My workspace',
+    name: 'My project',
     classification: 'restricted',
     classification_source: 'project',
     company_ai_enabled: false,

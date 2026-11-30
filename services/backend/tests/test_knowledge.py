@@ -231,8 +231,52 @@ def test_a_question_asked_with_documents_sends_their_text(
     )
     assert resp.status_code == 200, resp.text
     sent = model.calls[-1]["messages"]
-    assert sent[0]["role"] == "system" and "The rent review is in March." in sent[0]["content"]
-    assert sent[-1] == {"role": "user", "content": "When is the rent review?"}
+    asked = sent[-1]
+    assert asked["role"] == "user" and "The rent review is in March." in asked["content"]
+    assert asked["content"].endswith("Question: When is the rent review?")  # the document first
+
+
+def test_a_long_document_sends_the_pages_that_answer(
+    chat: tuple[TestClient, FakeAnswers], tmp_path: Path
+) -> None:
+    """40 pages do not fit the local model at once: the page with the answer is sent."""
+    client, model = chat
+    filler = "planning budget review market team project quarter results growth customer " * 50
+    pages = [filler] * 40
+    pages[19] += " The meeting room is called ORANGE HALL."
+    pages[39] += " The secret code is BLUE-MANGO-4721."
+    big = tmp_path / "report.txt"
+    big.write_text("\n".join(pages), "utf-8")
+    doc = add(client, big)[0]
+    assert doc["status"] == "ready"
+    project = client.post("/projects", json={"name": "P", "classification": "internal"}).json()
+    conv = client.post(f"/projects/{project['id']}/conversations", json={}).json()
+    question = "What is the secret code on the last page?"
+    resp = client.post(
+        f"/conversations/{conv['id']}/messages",
+        json={"text": question, "knowledge_ids": [doc["id"]]},
+    )
+    assert resp.status_code == 200, resp.text
+    note = model.calls[-1]["messages"][-1]["content"]
+    # a text file has no pages: they are counted at 500 words, so the label is close, not exact
+    assert "BLUE-MANGO-4721" in note and "[Page 4" in note
+    assert "ORANGE HALL" not in note  # only what fits and matches, not the whole document
+
+
+def test_a_document_over_50_pages_is_not_read(client: TestClient, tmp_path: Path) -> None:
+    long = tmp_path / "book.txt"
+    long.write_text("word " * (51 * 500), "utf-8")
+    doc = add(client, long)[0]
+    assert doc["status"] == "failed" and "longer than 50 pages" in doc["problem"]
+    fifty = tmp_path / "fifty.txt"
+    fifty.write_text("word " * (50 * 500), "utf-8")
+    assert add(client, fifty)[0]["status"] == "ready"
+
+
+def test_a_pdf_keeps_its_page_numbers(client: TestClient, files: Path) -> None:
+    doc = next(d for d in add(client, files / "terms.pdf") if d["name"] == "terms.pdf")
+    text = client.get(f"/knowledge/{doc['id']}/text").json()["text"]
+    assert text.startswith("[Page 1]")
 
 
 def test_unknown_documents_are_refused(chat: tuple[TestClient, FakeAnswers]) -> None:
@@ -243,3 +287,21 @@ def test_unknown_documents_are_refused(chat: tuple[TestClient, FakeAnswers]) -> 
         f"/conversations/{conv['id']}/messages", json={"text": "Hi", "knowledge_ids": ["nope"]}
     )
     assert resp.status_code == 404 and resp.json() == {"error": "document_not_found"}
+
+
+def test_asking_again_uses_the_chosen_documents(
+    chat: tuple[TestClient, FakeAnswers], files: Path
+) -> None:
+    client, model = chat
+    doc = add(client, files / "notes.txt")[0]
+    project = client.post("/projects", json={"name": "P", "classification": "internal"}).json()
+    conv = client.post(f"/projects/{project['id']}/conversations", json={}).json()
+    url = f"/conversations/{conv['id']}"
+    client.post(f"{url}/messages", json={"text": "When is the rent review?"})
+    assert "The rent review is in March." not in model.calls[-1]["messages"][-1]["content"]
+    again = client.post(f"{url}/regenerate", json={"knowledge_ids": [doc["id"]]})
+    assert again.status_code == 200, again.text
+    sent = model.calls[-1]["messages"]
+    asked = sent[-1]
+    assert asked["role"] == "user" and "The rent review is in March." in asked["content"]
+    assert asked["content"].endswith("Question: When is the rent review?")  # the document first

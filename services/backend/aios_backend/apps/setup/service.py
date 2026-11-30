@@ -39,7 +39,7 @@ from db.session import Database
 from db.sqlcipher import backup_encrypted, integrity_ok
 
 SIGNING_ENTRY = "evidence-signing-seed"
-DEFAULT_PROJECT = "My workspace"
+DEFAULT_PROJECT = "My project"
 
 
 def _write_atomic(path: Path, data: bytes) -> None:

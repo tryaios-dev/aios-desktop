@@ -184,6 +184,11 @@ class KnowledgeDoc(Timestamps, Base):
     problem: Mapped[str | None] = mapped_column(String(300), nullable=True)
     text: Mapped[str] = mapped_column(Text, default="")
     data: Mapped[bytes] = mapped_column(LargeBinary)
+    # The whole document read by the local model, part by part (``aios_backend.digests``): a
+    # JSON list of {"pages": "1-5", "note": ...} and an overview of the whole document. None
+    # until it has been read; cleared when the document is read again.
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Skill(Timestamps, Base):

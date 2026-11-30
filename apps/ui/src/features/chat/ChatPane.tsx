@@ -28,6 +28,8 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
   const health = useStore((s) => s.health)
   // Which documents each question was asked with, by message. The stored map is selected as it is.
   const askedWith = useKnowledgeUse((s) => s.askedWith)
+  // Asking again uses the documents chosen in the composer now.
+  const chosenDocs = useKnowledgeUse((s) => s.chosen[conversation.id])
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [rename, setRename] = useState(false)
@@ -209,7 +211,7 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
                   isLast={lastAssistant?.id === m.id}
                   generating={busy}
                   phase={busy && generation?.message_id === m.id ? generation.phase : null}
-                  onRegenerate={() => api.conversations.regenerate(conversation.id)}
+                  onRegenerate={() => api.conversations.regenerate(conversation.id, conversation.current_provider === 'local' ? (chosenDocs ?? []) : [])}
                   onContinueLocally={() => api.conversations.offerContinueLocally(conversation.id, m.id)}
                   highlighted={highlightId === m.id}
                 />

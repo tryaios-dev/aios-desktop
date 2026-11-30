@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunStep, RunStepId } from './setupRun'
-import { ORDER, progress, type Facts } from './setupSteps'
+import { ORDER, progress, subSteps, type Facts } from './setupSteps'
 
 const run = (state: RunStep['state'], over: Partial<Record<RunStepId, RunStep>> = {}): Record<RunStepId, RunStep> => ({
   rules: { state },
@@ -106,5 +106,35 @@ describe('Setting up shows the real state of every part (test findings 4 and 5)'
     const p = progress(facts({ voice: null, run: run('done') }))
     expect(p.lines.map((l) => l.id)).not.toContain('voice')
     expect(p.total).toBe(7)
+  })
+})
+
+describe('Setting up shows the smaller jobs of the part being added (lead note)', () => {
+  it('the AI model: download with its own progress, then the check, then ready', () => {
+    const steps = subSteps('model', facts({ modelFraction: 0.3, modelDetail: '450 MB of 1.5 GB' }))
+    expect(steps.map((s) => [s.state, s.fraction])).toEqual([['current', 0.3], ['waiting', undefined], ['waiting', undefined]])
+    expect(steps[0]!.detail).toBe('450 MB of 1.5 GB')
+    const checking = subSteps('model', facts({ model: 'checking', modelFraction: 1 }))
+    expect(checking.map((s) => s.state)).toEqual(['done', 'current', 'waiting'])
+    expect(subSteps('model', facts({ model: 'ready' })).map((s) => s.state)).toEqual(['done', 'done', 'done'])
+  })
+
+  it('a paused or dropped download says so on its own line', () => {
+    expect(subSteps('model', facts({ model: 'paused' }))[0]!.state).toBe('paused')
+    expect(subSteps('model', facts({ model: 'dropped' }))[0]!.state).toBe('failed')
+    expect(subSteps('model', facts({ model: 'damaged' })).map((s) => s.state)).toEqual(['done', 'failed', 'waiting'])
+  })
+
+  it('voice: download, check, then on', () => {
+    const v = subSteps('voice', facts({ voice: { state: 'downloading', fraction: 0.5, detail: '90 MB of 180 MB' } }))
+    expect(v.map((s) => [s.state, s.fraction])).toEqual([['current', 0.5], ['waiting', undefined], ['waiting', undefined]])
+    expect(subSteps('voice', facts({ voice: VOICE_READY })).every((s) => s.state === 'done')).toBe(true)
+  })
+
+  it('a quick part lists what it puts in place, all with the state of the part', () => {
+    const running = subSteps('storage', facts({ run: run('waiting', { storage: { state: 'running' } }) }))
+    expect(running.map((s) => s.label)).toEqual(['Create the encryption key', 'Create the encrypted database', 'Write the recovery package'])
+    expect(running.every((s) => s.state === 'current')).toBe(true)
+    expect(subSteps('rules', facts({ run: run('done') })).every((s) => s.state === 'done')).toBe(true)
   })
 })

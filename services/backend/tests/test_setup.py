@@ -96,7 +96,7 @@ def test_ac_17_first_run_creates_store_package_and_default_project(
     status = client.get("/setup/status").json()
     assert status["first_run_complete"] is True and status["stream_id"] == out["stream_id"]
     projects = client.get("/projects").json()
-    assert [(p["name"], p["classification"]) for p in projects] == [("My workspace", "restricted")]
+    assert [(p["name"], p["classification"]) for p in projects] == [("My project", "restricted")]
     assert [e["event_type"] for e in client.get("/evidence").json()] == FIRST_RUN_EVENTS
 
 
@@ -168,7 +168,7 @@ def test_restore_on_a_clean_device(
 
     resp = device.post("/restore", json={"backup_path": str(folder), "recovery_key": key})
     assert resp.status_code == 200, resp.text
-    assert {p["name"] for p in device.get("/projects").json()} == {"My workspace", "Backed up"}
+    assert {p["name"] for p in device.get("/projects").json()} == {"My project", "Backed up"}
     assert device.get("/setup/status").json()["first_run_complete"] is True
     assert device.get("/evidence").json()[-1]["event_type"] == "continuation"
 

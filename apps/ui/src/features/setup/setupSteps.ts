@@ -109,6 +109,8 @@ function lineFor(id: LineId, f: Facts): Line | null {
 
 export interface Progress {
   lines: Line[]
+  /** Every part in the design order with its real state, waiting ones too (shown one by one). */
+  all: Line[]
   /** The line the title names: one that is running, else the first that needs the person. */
   featured: LineId | null
   ready: number
@@ -119,6 +121,11 @@ export interface Progress {
 }
 
 const SETTLED: LineState[] = ['done', 'skipped']
+
+/** Done, skipped, or failed but optional (voice): nothing more will happen to it now. */
+export function isSettled(l: Line): boolean {
+  return SETTLED.includes(l.state) || (l.state === 'failed' && !!LINES[l.id].optional)
+}
 
 /** How far the AI model is: the download is most of it, the check the rest. */
 function modelShare(f: Facts): number {
@@ -146,10 +153,88 @@ export function progress(f: Facts): Progress {
   return {
     // A part shows once it has started; the AI model from the start.
     lines: all.filter((l) => l.state !== 'waiting' || l.id === 'model'),
+    all,
     featured: finished ? null : (running ?? stuck ?? null)?.id ?? null,
     ready: counted.filter((l) => l.state === 'done').length,
     total: counted.length,
     percent,
     finished,
+  }
+}
+
+/** What each quick part puts in place, in plain words. */
+const PARTS: Record<Exclude<LineId, 'model' | 'voice'>, string[]> = {
+  storage: ['Create the encryption key', 'Create the encrypted database', 'Write the recovery package'],
+  documents: ['Reader for PDF, Word, Excel and PowerPoint files'],
+  knowledge: ['Create your first project', 'Open the documents list'],
+  memory: ['Keep summaries of long conversations'],
+  rules: ['Load the built-in rules', 'Nothing leaves this computer unless you say so'],
+  activity: ['Start the activity log', 'Write the first entry'],
+}
+
+/**
+ * The smaller jobs inside the part the title names, each with its own state and, for a
+ * download, its own progress: the title stays on the part while these change underneath it (the
+ * lead's note on Setting up). Worked out from the same facts as the lines, nothing invented.
+ */
+export interface SubStep {
+  label: string
+  state: LineState
+  /** 0 to 1, for a job that can say how far it is (a download). */
+  fraction?: number
+  detail?: string
+}
+
+export function subSteps(id: LineId, f: Facts): SubStep[] {
+  switch (id) {
+    case 'model': {
+      const m = f.model
+      if (m === 'skipped') return [{ label: 'AI model skipped for now', state: 'skipped', detail: 'Add one later from AI models' }]
+      const downloaded = m === 'checking' || m === 'ready' || m === 'damaged'
+      const getting: SubStep =
+        m === 'copying'
+          ? { label: 'Copy the model file from the installer', state: 'current', detail: f.modelDetail }
+          : {
+              label: 'Download the AI model',
+              state: downloaded ? 'done' : m === 'paused' ? 'paused' : m === 'dropped' || m === 'no-space' ? 'failed' : 'current',
+              fraction: downloaded ? 1 : f.modelFraction,
+              detail: downloaded ? undefined : f.modelDetail,
+            }
+      return [
+        getting,
+        {
+          label: 'Check it is the genuine, unmodified file',
+          state: m === 'checking' ? 'current' : m === 'ready' ? 'done' : m === 'damaged' ? 'failed' : 'waiting',
+          detail: m === 'damaged' ? 'It did not pass and was removed' : undefined,
+        },
+        { label: 'Get it ready to use on this computer', state: m === 'ready' ? 'done' : 'waiting' },
+      ]
+    }
+    case 'voice': {
+      const v = f.voice
+      if (!v) return []
+      const downloaded = v.state === 'checking' || v.state === 'ready'
+      return [
+        {
+          label: 'Download the speech model',
+          state: downloaded ? 'done' : v.state === 'failed' ? 'failed' : v.state === 'waiting' ? 'waiting' : 'current',
+          fraction: downloaded ? 1 : v.fraction,
+          detail: downloaded ? undefined : v.detail,
+        },
+        { label: 'Check it is the genuine, unmodified file', state: v.state === 'checking' ? 'current' : v.state === 'ready' ? 'done' : 'waiting' },
+        { label: 'Turn on speaking instead of typing', state: v.state === 'ready' ? 'done' : 'waiting' },
+      ]
+    }
+    default: {
+      // A quick part: what it puts in place, all at once with the part (the backend reports
+      // the part as one step, so its jobs share its state).
+      const line = lineFor(id, f)
+      if (!line) return []
+      return PARTS[id].map((label, i) => ({
+        label,
+        state: line.state,
+        detail: line.state === 'failed' && i === 0 ? line.detail : undefined,
+      }))
+    }
   }
 }

@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend import linked_config as linked
+from aios_backend import retrieval
 from aios_backend.apps.chat import repository as repo
 from aios_backend.apps.chat.answers import AnswerSource, ModelInfo
 from aios_backend.apps.chat.schemas import (
@@ -770,10 +771,19 @@ def _check_size(
 
 
 KNOWLEDGE_NOTE = (
-    "The person chose these documents from My secure knowledge for this question. Answer from "
-    "them when they are relevant and say which document you used.\n"
+    "Here is the document text the person attached from My secure knowledge. Answer the "
+    "question below from it and say which document and page you used.\n"
 )
 KNOWLEDGE_SHARE = 2  # documents take at most 1/2 of the context budget
+# On this computer the engine reads a long prompt slowly (a few tokens a second on a small CPU):
+# a document question sends at most this much of the document, the parts that match best.
+LOCAL_DOCUMENT_TOKENS = 2_000
+
+
+def _ask_with_documents(note: str | None, question: str) -> str:
+    """The question as the model reads it: the document text first, then the question. Small
+    models find a document in the question far more reliably than in a system note."""
+    return f"{note}\n\n---\nQuestion: {question}" if note else question
 
 
 SKILLS_NOTE = "Skills the person has turned on. Follow each one when it applies:\n"
@@ -786,11 +796,18 @@ def _skills_note(session: Session) -> str | None:
 
 
 def _knowledge_note(
-    session: Session, info: ModelInfo, knowledge_ids: list[str] | None
+    session: Session,
+    info: ModelInfo,
+    knowledge_ids: list[str] | None,
+    question: str = "",
+    provider: str = "local",
 ) -> str | None:
-    """The chosen documents' text as one note, cut to fit; unknown ids are refused."""
+    """The chosen documents as one note: whole when they fit, else the parts that answer the
+    question, by page (``aios_backend.retrieval``; up to 50 pages each). Unknown ids are
+    refused. Documents are used only on this computer: a conversation on the company server
+    or a linked cloud resource never sends them, whatever the window asks for."""
     ids = list(dict.fromkeys(knowledge_ids or []))
-    if not ids:
+    if not ids or provider != "local":
         return None
     docs = repo.knowledge_docs(session, ids)
     if len(docs) != len(ids):
@@ -799,13 +816,16 @@ def _knowledge_note(
     if not ready:
         return None
     room = context_budget(info.context_length) // KNOWLEDGE_SHARE - estimate_tokens(KNOWLEDGE_NOTE)
-    each = max(room // len(ready), 0) * 3  # about 3 characters a token
-    parts = []
-    for doc in ready:
-        body = doc.text.strip()
-        if len(body) > each:
-            body = body[:each].rstrip() + "\n[The rest of this document did not fit.]"
-        parts.append(f"--- {doc.name} ---\n{body}")
+    if provider == "local":
+        room = min(room, LOCAL_DOCUMENT_TOKENS)
+    room_chars = max(room, 0) * 3  # about 3 characters a token
+    chosen = retrieval.select(
+        [(d.name, d.text, d.pages) for d in ready],
+        question,
+        room_chars,
+        [retrieval.reading(d.overview, d.notes) for d in ready],
+    )
+    parts = [f"--- {name} ---\n{body}" for name, body in chosen]
     return KNOWLEDGE_NOTE + "\n\n".join(parts)
 
 
@@ -820,9 +840,10 @@ def _new_exchange(
 ) -> tuple[Message, Message, list[dict[str, str]]]:
     """Add the user's message and an empty answer; returns them with the context to send."""
     count = count or token_counter(answers, conv.current_provider, info.model_id)
-    notes = [n for n in (_skills_note(session), _knowledge_note(session, info, knowledge_ids)) if n]
-    extra = "\n\n".join(notes)
-    reserve = count(text) + (count(extra) if extra else 0)
+    extra = _skills_note(session) or ""
+    documents = _knowledge_note(session, info, knowledge_ids, text, conv.current_provider)
+    asked = _ask_with_documents(documents, text)
+    reserve = count(asked) + (count(extra) if extra else 0)
     history = list(repo.messages(session, conv.id))
     earlier = _fit_history(session, answers, info, conv, history, reserve=reserve, count=count)
     if extra:
@@ -841,7 +862,7 @@ def _new_exchange(
     repo.add(session, user, assistant)
     if not history and conv.title == NEW_TITLE:
         conv.title = truncate(text, 48)
-    return user, assistant, [*earlier, {"role": "user", "content": text}]
+    return user, assistant, [*earlier, {"role": "user", "content": asked}]
 
 
 def _message_common(conv: Conversation, info: ModelInfo) -> dict[str, str]:
@@ -894,6 +915,35 @@ def _regenerate_target(session: Session, conv: Conversation) -> tuple[Message, l
     return history[-1], history[:-1]
 
 
+def _again_context(
+    session: Session,
+    answers: AnswerSource,
+    info: ModelInfo,
+    conv: Conversation,
+    earlier: list[Message],
+    knowledge_ids: list[str] | None,
+) -> list[dict[str, str]]:
+    """The context for asking the last question again, with the same notes a new question gets:
+    the skills that are on and the documents chosen in the composer (``knowledge_ids``)."""
+    count = token_counter(answers, conv.current_provider, info.model_id)
+    question = next((m.content for m in reversed(earlier) if m.role == "user"), "")
+    extra = _skills_note(session) or ""
+    documents = _knowledge_note(session, info, knowledge_ids, question, conv.current_provider)
+    reserve = (count(extra) if extra else 0) + (count(documents) if documents else 0)
+    context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
+    if documents:
+        for i in range(len(context) - 1, -1, -1):  # the question being asked again
+            if context[i]["role"] == "user":
+                context[i] = {"role": "user", "content": _ask_with_documents(documents, question)}
+                break
+    if extra:
+        if context and context[0]["role"] == "system":
+            context[0] = {"role": "system", "content": f"{extra}\n\n{context[0]['content']}"}
+        else:
+            context.insert(0, {"role": "system", "content": extra})
+    return context
+
+
 def _keep_previous_version(last: Message) -> None:
     versions = json.loads(last.previous_versions or "[]")
     last.previous_versions = json.dumps([*versions, last.content])
@@ -907,8 +957,10 @@ def regenerate(
     generations: Generations,
     conversation_id: str,
     allowed: bool = False,
+    knowledge_ids: list[str] | None = None,
 ) -> Exchange:
-    """Answer the last question again; the old answer is kept in ``previous_versions`` (A-03)."""
+    """Answer the last question again; the old answer is kept in ``previous_versions`` (A-03).
+    ``knowledge_ids``: the documents to ask it with again (those chosen in the composer)."""
     conv = _conversation(session, conversation_id)
     last, earlier = _regenerate_target(session, conv)
     info = _ready_model(settings, answers, conv)
@@ -916,7 +968,7 @@ def regenerate(
     assert answers is not None
     if generations.busy():
         raise AppError("busy", 409)
-    context = _fit_history(session, answers, info, conv, earlier)
+    context = _again_context(session, answers, info, conv, earlier, knowledge_ids)
     _keep_previous_version(last)
     assistant_out = _generate(session, answers, generations, info, conv, last, context, True)
     return Exchange(user=None, assistant=assistant_out)
@@ -1065,6 +1117,7 @@ def stream_regenerate(
     generations: Generations,
     conversation_id: str,
     allowed: bool = False,
+    knowledge_ids: list[str] | None = None,
 ) -> Iterator[str]:
     with db.session() as session:
         conv = _conversation(session, conversation_id)
@@ -1074,7 +1127,7 @@ def stream_regenerate(
         assert answers is not None
         if generations.busy():
             raise AppError("busy", 409)
-        context = _fit_history(session, answers, info, conv, earlier)
+        context = _again_context(session, answers, info, conv, earlier, knowledge_ids)
         generation = _begin(generations, conv, last.id)
         try:
             _keep_previous_version(last)

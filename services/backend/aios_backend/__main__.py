@@ -25,6 +25,7 @@ import uvicorn
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.company import CompanyModels
 from aios_backend.config import Profile, Settings, load
+from aios_backend.digests import Digests
 from aios_backend.gateway.app import create_gateway_app
 from aios_backend.linked import LinkedResources
 from aios_backend.main import configure_logging, create_app
@@ -147,6 +148,9 @@ async def serve(
             resource=resource_side,
         )
         app.state.answers = router
+        # Long documents are read in full in the background, on this computer only.
+        digests = Digests(db, lambda: app.state.answers, app.state.generations)
+        digests.start()
         # The media app asks the router too: every model request goes through the gateway.
         app.state.media = router
 

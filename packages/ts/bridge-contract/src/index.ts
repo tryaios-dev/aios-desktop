@@ -154,6 +154,10 @@ export const KnowledgeDoc = z.object({
   added_at: z.string(),
   status: z.enum(["ready", "failed"]),
   problem: z.string().nullable().optional(),
+  /** The local model reads each document once, part by part, in the background. */
+  read_in_full: z.boolean().optional(),
+  parts_read: z.number().int().optional(),
+  parts: z.number().int().optional(),
 });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
 
@@ -871,7 +875,8 @@ export interface AiosBridge {
     /** `knowledgeIds`: documents from My secure knowledge whose text goes with the question. */
     /** ``allowed``: the person pressed "Allow once" (a linked resource asks every time). */
     send(id: string, text: string, knowledgeIds?: string[], allowed?: boolean): Promise<Exchange>;
-    regenerate(id: string, allowed?: boolean): Promise<Exchange>;
+    /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */
+    regenerate(id: string, allowed?: boolean, knowledgeIds?: string[]): Promise<Exchange>;
     /** GET /conversations/{id}/generation: answering now, its phase and the answer so far. */
     generation(id: string): Promise<GenerationState>;
     /** POST /conversations/{id}/stop: end the answer; the words so far are kept. */

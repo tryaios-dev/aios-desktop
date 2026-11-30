@@ -345,6 +345,9 @@ export function toKnowledgeDoc(d: LiveKnowledgeDoc): KnowledgeDoc {
     added_at: d.added_at,
     status: d.status,
     problem: d.problem ?? undefined,
+    read_in_full: d.read_in_full ?? undefined,
+    parts_read: d.parts_read ?? undefined,
+    parts: d.parts ?? undefined,
   };
 }
 

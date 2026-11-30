@@ -2286,6 +2286,16 @@
             ],
             "title": "Pages"
           },
+          "parts": {
+            "default": 0,
+            "title": "Parts",
+            "type": "integer"
+          },
+          "parts_read": {
+            "default": 0,
+            "title": "Parts Read",
+            "type": "integer"
+          },
           "problem": {
             "anyOf": [
               {
@@ -2296,6 +2306,11 @@
               }
             ],
             "title": "Problem"
+          },
+          "read_in_full": {
+            "default": false,
+            "title": "Read In Full",
+            "type": "boolean"
           },
           "size_bytes": {
             "title": "Size Bytes",
@@ -3692,6 +3707,21 @@
             "default": false,
             "title": "Allowed",
             "type": "boolean"
+          },
+          "knowledge_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Ids"
           }
         },
         "title": "RegenerateIn",
