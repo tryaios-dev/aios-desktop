@@ -172,10 +172,19 @@ Remove-Item Env:AIOS_ENV                     # back to dev
 | `uv run aios-backend reset-db --yes` | Deletes the dev database; `migrate` makes a fresh one. Without `--yes` it only says what it would delete |
 | `uv run aios-backend routes` | Lists every route |
 | `uv run aios-backend openapi` | Writes `contracts/local-api/openapi.json`; `--check` fails if it is out of date (CI) |
-| `uv run aios-backend company` / `resource` | Company AI server address and key, linked resources' keys (development only) |
+| `uv run aios-backend company set` | Saves the Company AI server address and model (default: DeepSeek), asks for the key and tests the server; `--no-check` skips the test |
+| `uv run aios-backend company key` / `check` / `clear` | Stores only the key; checks the server answers; removes the address and the key |
+| `uv run aios-backend resource key --id <resource>` | Stores the operator's API key for a linked resource (default `deepseek-v4`) after the provider accepts it (`--no-check` skips that); the person then presses Link on the Resources page |
+| `uv run aios-backend resource models --id <resource>` | Lists the model names a key can use there (`*` = one AIOS offers); the key is not stored |
+| `uv run aios-backend resource price --id <resource> --in <n> --out <n>` | What the company charges per million tokens read and written (`--per-second` for a video resource, `--model` for one model, `--clear` to count tokens only); the resource must be linked first |
+| `uv run aios-backend resource clear --id <resource>` | Removes the operator's stored key (a link the person made keeps its own key) |
 | `uv run aios-backend rebuild-search` | Rebuilds the full-text search index from the messages |
 | `pnpm check:py` | Lock file, ruff, import rules, mypy, OpenAPI file, contract vectors, Python tests |
 | `pnpm build:backend` | `build/out/backend/backend.exe` and `evidence-writer.exe` (PyInstaller) |
+
+API keys for `company` and `resource` are typed at the prompt or piped on stdin, never passed as
+arguments (they would end up in the shell history and the process list). They go to the key store;
+the output shows at most their length and last four characters.
 
 ### Add a column or table
 

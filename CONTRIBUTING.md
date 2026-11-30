@@ -17,6 +17,9 @@ with the [README](README.md). The rules below apply to every change.
 5. **Review.** Every pull request needs one approval. Paths listed in `.github/CODEOWNERS` need a
    member of `@tryaios-dev/security-reviewers`; GitHub requests them automatically. If no reviewer
    is available, the work waits. It is never merged unreviewed.
+   The ruleset (`tools/github/main-ruleset.json`) also means: a new push dismisses earlier approvals
+   and the last push needs its own approval, every review thread must be resolved before merging,
+   and `main` cannot be force-pushed or deleted.
 
 ## Rules that are easy to break
 
