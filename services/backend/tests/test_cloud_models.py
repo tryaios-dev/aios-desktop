@@ -204,6 +204,22 @@ def test_chatgpt_mistral_and_perplexity_are_asked_for_the_picked_model(
     assert pplx["_url"] == "https://api.perplexity.ai/orchestrator/v1/chat/completions"
 
 
+# ------------------------------------------------------------------ the names model
+def test_linking_a_cloud_model_loads_the_names_model_in_the_background(
+    resources: TestClient, keystore: dict[str, str]
+) -> None:
+    """At start-up the names model loads only with a cloud model linked; linking one loads it, so
+    the first masked message does not wait for it."""
+    started: list[str] = []
+    resources.app.state.masking_warm = lambda: started.append("warm")  # type: ignore[attr-defined]
+    resources.app.state.resource_check = lambda rid, key: "resource_key_rejected"  # type: ignore[attr-defined]
+    refused = resources.post("/resources/claude/link", json={"api_key": KEY})
+    assert refused.status_code == 400 and started == []
+    resources.app.state.resource_check = lambda rid, key: None  # type: ignore[attr-defined]
+    assert resources.post("/resources/claude/link", json={"api_key": KEY}).status_code == 200
+    assert started == ["warm"]
+
+
 # ------------------------------------------------------------------ picking a model
 def test_the_person_picks_the_model(resources: TestClient, answers: FakeAnswers) -> None:
     conv = _conversation(resources)

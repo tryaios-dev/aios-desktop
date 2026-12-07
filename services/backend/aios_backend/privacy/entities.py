@@ -14,6 +14,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
+from functools import cache
 from typing import Any
 
 from aios_common.logging import get_logger, log_event
@@ -84,16 +85,17 @@ _COMMON = frozenset(
 )  # fmt: skip
 
 
-def _stop_words() -> frozenset[str]:
+@cache
+def _not_names() -> frozenset[str]:
+    """Read when the first find is checked, not at import: importing spaCy holds Python's lock
+    for seconds (94 s with the model on a fresh install while the antivirus scanned them), and
+    the backend imports this module before it starts."""
     try:
         from spacy.lang.en.stop_words import STOP_WORDS as EN
         from spacy.lang.it.stop_words import STOP_WORDS as IT
     except ImportError:
-        return frozenset()
-    return frozenset(w.casefold() for w in (*EN, *IT))
-
-
-_NOT_NAMES = _COMMON | _stop_words()
+        return _COMMON
+    return _COMMON | frozenset(w.casefold() for w in (*EN, *IT))
 
 
 def _keep(text: str, category: str) -> bool:
@@ -101,10 +103,10 @@ def _keep(text: str, category: str) -> bool:
     single common word ("Keep", "Scrivi") the model read as a name."""
     if _CODE.search(text) or not any(c.isupper() for c in text):
         return False
-    words = text.split()
-    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in _NOT_NAMES:
+    words, not_names = text.split(), _not_names()
+    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in not_names:
         return False
-    if text.strip().casefold() in _NOT_NAMES:
+    if text.strip().casefold() in not_names:
         return False
     return not (category == "PLACE" and text.strip().casefold() in COUNTRIES)
 
@@ -175,11 +177,33 @@ def find(text: str) -> Iterator[tuple[int, int, str]]:
 
 
 def warm() -> None:
-    """Load the model ahead of the first message (backend start-up, in the background)."""
+    """Load the model ahead of the first message (in the background: see ``warm_soon``)."""
     try:
         _load()
+        _not_names()
     except Exception:
         log_event(log, "entity_model_unavailable")
+
+
+_warming: threading.Thread | None = None
+_warming_lock = threading.Lock()
+
+
+def warm_soon(when: Callable[[], bool] = lambda: True) -> None:
+    """Load the model in a background thread if ``when()`` (asked in that thread), unless it is
+    loaded or loading already. Loading holds Python's lock about a second at a time, so
+    backend.exe starts it only after READY, and only with a cloud model linked."""
+    global _warming
+
+    def run() -> None:
+        if when():
+            warm()
+
+    with _warming_lock:
+        if _model is not None or (_warming is not None and _warming.is_alive()):
+            return
+        _warming = threading.Thread(target=run, name="aios-masking-warm", daemon=True)
+        _warming.start()
 
 
 FINDER: Callable[[str], Iterator[tuple[int, int, str]]] = find

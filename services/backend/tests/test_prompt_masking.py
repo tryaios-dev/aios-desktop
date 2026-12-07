@@ -668,3 +668,13 @@ def test_the_operator_can_switch_prompt_masking_off(
             assert EMAIL in out and privacy.INSTRUCTION not in out
     finally:
         rules_module.ENABLED = True
+
+
+def test_a_single_stop_word_is_never_a_name() -> None:
+    """spaCy's English and Italian stop words, read when they are first needed (not at import)."""
+    pytest.importorskip("spacy")
+    from aios_backend.privacy import entities
+
+    assert not entities._keep("The", "PERSON") and not entities._keep("Questo", "PERSON")
+    assert not entities._keep("Keep", "PERSON")  # AIOS's own list
+    assert entities._keep("Marco Rossi", "PERSON")

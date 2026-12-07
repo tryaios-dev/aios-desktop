@@ -1,6 +1,7 @@
 """Start-up order of backend.exe (Process and IPC Contract v1, sections 4 and 8)."""
 
 import asyncio
+import dataclasses
 import json
 import os
 import socket
@@ -10,11 +11,14 @@ import threading
 from pathlib import Path
 
 import httpx
+import pytest
 from tests.conftest import LAUNCH_TOKEN
 
+from aios_backend import linked_config
 from aios_backend.__main__ import EXIT_BAD_HANDSHAKE, serve
 from aios_backend.config import Settings
 from aios_backend.gateway.app import GATEWAY_PURPOSE
+from aios_backend.privacy import entities as privacy_entities
 from aios_common.handshake import derive
 from db.session import Database
 
@@ -148,3 +152,101 @@ def test_ipc_51_backend_exits_when_its_parent_is_gone(settings: Settings, db: Da
         if parent.poll() is None:
             parent.kill()
     assert ready.is_set()
+
+
+# ------------------------------------------------------------------ names model after READY
+def test_importing_the_backend_does_not_import_spacy() -> None:
+    """spaCy is imported only when the names model loads (in the background, after READY). Its
+    import held Python's lock for seconds on a fresh install, while the antivirus scanned the files."""
+    out = subprocess.run(
+        [sys.executable, "-c", "import sys, aios_backend.__main__; print('spacy' in sys.modules)"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "False"
+
+
+@pytest.mark.parametrize(
+    ("linked", "masking", "loads"),
+    [(True, True, True), (False, True, False), (True, False, False)],
+    ids=["cloud-model-linked", "nothing-linked", "masking-switched-off"],
+)
+def test_names_model_loads_after_ready_and_only_with_a_cloud_model_linked(
+    settings: Settings,
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    linked: bool,
+    masking: bool,
+    loads: bool,
+) -> None:
+    """VM test findings: entity_model_loaded came 94 s after start, and READY only after it, past
+    Electron's 120 s limit. Loading the model holds Python's lock, so it starts after READY."""
+    order: list[str] = []
+    monkeypatch.setattr(privacy_entities, "_model", None)
+    monkeypatch.setattr(privacy_entities, "_warming", None)
+    monkeypatch.setattr(privacy_entities, "warm", lambda: order.append("model loaded"))
+    asked = threading.Event()
+
+    def any_linked() -> bool:
+        order.append("linked?")
+        asked.set()
+        return linked
+
+    monkeypatch.setattr(linked_config, "any_linked", any_linked)
+    settings = dataclasses.replace(settings, prompt_masking=masking)
+    announced = threading.Event()
+
+    def on_ready(*_: int) -> None:
+        order.append("READY")
+        announced.set()
+
+    loop = asyncio.new_event_loop()
+
+    def run() -> None:
+        try:
+            loop.run_until_complete(serve(settings, db, 0, on_ready))
+        except asyncio.CancelledError:
+            pass
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    try:
+        assert announced.wait(15), "READY never announced"
+        if masking:
+            assert asked.wait(10)
+            assert privacy_entities._warming is not None
+            privacy_entities._warming.join(10)
+            assert order == ["READY", "linked?", *(["model loaded"] if loads else [])]
+        else:
+            assert not asked.wait(1)  # switched off: nothing is loaded, nothing asked
+            assert order == ["READY"]
+    finally:
+        for task in asyncio.all_tasks(loop):
+            loop.call_soon_threadsafe(task.cancel)
+        thread.join(10)
+
+
+def test_the_names_model_is_loaded_by_one_thread_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow() -> None:
+        calls.append(1)
+        release.wait(10)
+
+    monkeypatch.setattr(privacy_entities, "_model", None)
+    monkeypatch.setattr(privacy_entities, "_warming", None)
+    monkeypatch.setattr(privacy_entities, "warm", slow)
+    privacy_entities.warm_soon()
+    first = privacy_entities._warming
+    privacy_entities.warm_soon()  # still loading: no second thread
+    assert privacy_entities._warming is first is not None
+    release.set()
+    first.join(10)
+    assert calls == [1]
+    monkeypatch.setattr(privacy_entities, "_model", object())
+    privacy_entities.warm_soon()  # loaded already: nothing to do
+    assert calls == [1]

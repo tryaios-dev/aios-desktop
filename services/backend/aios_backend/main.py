@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -173,11 +172,6 @@ def create_app(
         c for c in settings.masking_locked if c in privacy_rules.SWITCHABLE
     )
     privacy_rules.ORG_HIDE = settings.masking_hide
-    if local and settings.prompt_masking:
-        # Load the names-and-companies model now, so the first message does not wait for it.
-        threading.Thread(
-            target=privacy_entities.warm, name="aios-masking-warm", daemon=True
-        ).start()
     components = Components()
     local_models: LocalModels | None = None
     engine = EngineManager(
@@ -270,6 +264,11 @@ def create_app(
     app.state.answers = answers
     app.state.resource_check = linked.check  # a key is checked before it is stored
     app.state.resource_models = linked.chat_models  # and every chat model it can use offered
+    # Loads the names-and-companies model in the background, so the first masked message does
+    # not wait for it: backend.exe after READY with a cloud model linked, and when one is linked.
+    app.state.masking_warm = (
+        privacy_entities.warm_soon if local and settings.prompt_masking else None
+    )
     app.state.media = media
     app.state.generations = Generations()
     app.state.local_engine = local_engine
