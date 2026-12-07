@@ -205,6 +205,11 @@ def linked_ids() -> list[str]:
     return [rid for rid in RESOURCES if stored_key(rid)]
 
 
+def any_linked() -> bool:
+    """A chat or video resource is linked: what goes to it is masked (prompt masking)."""
+    return any(stored_key(rid) for rid in (*RESOURCES, *MEDIA))
+
+
 def linked_id() -> str | None:
     """The resource a conversation uses when the person did not pick one: the first linked."""
     return next(iter(linked_ids()), None)

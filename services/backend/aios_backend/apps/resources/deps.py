@@ -31,3 +31,13 @@ def get_model_list(request: Request) -> ModelList | None:
 
 
 Models = Annotated[ModelList | None, Depends(get_model_list)]
+
+
+def get_masking_warm(request: Request) -> Callable[[], None]:
+    """Loads the names model in the background (``entities.warm_soon``, handed in by
+    ``main.create_app``); does nothing in tests and with prompt masking switched off."""
+    warm: Callable[[], None] | None = getattr(request.app.state, "masking_warm", None)
+    return warm or (lambda: None)
+
+
+MaskingWarm = Annotated[Callable[[], None], Depends(get_masking_warm)]

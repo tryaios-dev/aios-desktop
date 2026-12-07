@@ -22,6 +22,7 @@ from collections.abc import Callable
 import psutil
 import uvicorn
 
+from aios_backend import linked_config
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.company import CompanyModels
 from aios_backend.config import Profile, Settings, load
@@ -158,6 +159,11 @@ async def serve(
         on_ready(sock.getsockname()[1])
     else:
         on_ready(sock.getsockname()[1], gateway_port)
+    if app.state.masking_warm is not None:
+        # Only now: loading the names model holds Python's lock about a second at a time, and on
+        # a fresh install (the antivirus scanning the new files) READY came only after it, past
+        # Electron's 120 s limit. Only with a cloud model linked: nothing else is masked.
+        app.state.masking_warm(linked_config.any_linked)
     if parent is not None:
         watcher = asyncio.create_task(watch_parent(parent, server))
     await task

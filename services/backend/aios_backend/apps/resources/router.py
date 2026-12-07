@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Response, status
 
 from aios_backend.apps.resources import service
-from aios_backend.apps.resources.deps import KeyCheck, Models
+from aios_backend.apps.resources.deps import KeyCheck, MaskingWarm, Models
 from aios_backend.apps.resources.schemas import LimitIn, LinkedResourceOut, LinkIn, PriceListOut
 from db.session import DbSession
 
@@ -27,9 +27,16 @@ def list_linked(session: DbSession) -> list[LinkedResourceOut]:
 
 @router.post("/resources/{resource_id}/link", summary="Check the API key, store it, link")
 def link(
-    resource_id: str, body: LinkIn, session: DbSession, check: KeyCheck, models: Models
+    resource_id: str,
+    body: LinkIn,
+    session: DbSession,
+    check: KeyCheck,
+    models: Models,
+    warm: MaskingWarm,
 ) -> LinkedResourceOut:
-    return service.link(session, resource_id, body.api_key, body.monthly_limit, check, models)
+    linked = service.link(session, resource_id, body.api_key, body.monthly_limit, check, models)
+    warm()  # what goes to it is masked: the names model loads now, not with the first message
+    return linked
 
 
 @router.delete(
