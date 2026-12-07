@@ -49,13 +49,13 @@ as possible so later design drops copy in. Its own docs (`docs/DEVELOPER-HANDOVE
 `PRODUCT-DESIGN.md`, `GLOSSARY.md`) are the reference.
 
 ```text
-main.tsx                 Loads the backend's data (hydrate), then mounts <App/>. A plain browser gets
-                         app/DesktopOnly.tsx ("Open AIOS in the desktop app")
+main.tsx                 Loads the data (hydrate), then mounts <App/>
 App.tsx                  Routes and the start-up gate (setup first; "cannot open your data")
-app/                     The shell: window frame, layout, menu, project header, global dialogs, toasts
+app/                     The shell: window frame, layout, sidebar, project header, global dialogs, toasts
 bridge/
-  index.ts               The ONLY file that touches window.aios
-  live.ts                Desktop app: loads the backend's data into the store; error messages
+  index.ts               The ONLY file that touches window.aios (falls back to sim/ in a plain browser)
+  live.ts                Loads the backend's data into the store; error messages
+  sim/                   Simulated backend with sample data, for `pnpm dev:ui` only
 lib/
   api.ts                 The seam: one function per local API endpoint (MVP 9.3), all through window.aios
   store.ts, extras.ts    App state (zustand): only what the backend returned, plus interface state
@@ -69,19 +69,23 @@ features/                One folder per area (below)
 
 ### Features
 
-| Feature | Route | In the desktop app |
-| --- | --- | --- |
-| `setup` | `#/setup`, `#/setup/restore` | Store and recovery key (shown once), default project; restore with the folder dialog |
-| `home` | `#/` | Reads projects, conversations, models and activity |
-| `chat` | `#/projects/:id`, `…/c/:conversationId` | Conversations, messages, moves to the company server, ask again. Answers need the local engine |
-| `activity` | `#/activity`, `#/projects/:id/activity` | The backend's events; verifiable copy written by the evidence writer |
-| `projects` | `#/projects/:id/settings` | Create, rename, archive, sensitivity label (reviewed copy), company server, project file save and add |
-| `models` | `#/models` | Catalogue, installed models, import of a .gguf file, remove, downloads, this computer's hardware |
-| `search` | `#/search`, Ctrl K | `GET /search` |
-| `settings` | `#/settings/:section` | Switches, update check, connections, hardware, speed test, health, diagnostic file, licences |
-| `knowledge`, `skills`, `resources`, `voice` | `#/knowledge`, `#/skills`, `#/resources` | **No backend yet.** Start empty and say "not in this build yet"; nothing is simulated |
+Every feature runs on the real backend in the desktop app.
 
-Backup (Settings › Backup and recovery, and setup step 4) is live: `PUT /backup/location` and `POST /backup` write a folder that restore accepts. A new recovery key has no backend yet.
+| Feature | Route | What the person can do |
+| --- | --- | --- |
+| `setup` | `#/setup`, `#/setup/restore` | Five steps: Welcome, This computer (hardware check, recommended model size), Setting up (store, model and speech model download or offline package, with pause and resume), Protect (recovery key shown once, backup folder), Ready. Restore a backup with its recovery key |
+| `home` | `#/` | Overview of projects, conversations, models and recent activity |
+| `chat` | `#/projects/:id`, `…/c/:conversationId` | Conversations with streamed answers, Stop, Ask again, rename, archive and change model. Move between Local, Company and a linked cloud model (leaving Local asks first). Pick knowledge documents, dictate with the microphone, see charts and Markdown. `chat/masking/`: preview of what a cloud model receives, Allow once, Always send, Hide this |
+| `activity` | `#/activity`, `#/projects/:id/activity` | The evidence log in plain words, filters, event detail, and a verifiable copy for an auditor (written by the evidence writer) |
+| `projects` | `#/projects/:id/settings` | Workspaces (switcher, create, rename). Create, rename, archive or delete a project, set the sensitivity label (lowering makes a reviewed copy), use Company AI, export and import a project file |
+| `media` | `#/projects/:id/media` | Make pictures and videos on the company server or a linked video model (asks first), follow running jobs, view, save a copy, cancel, delete |
+| `models` | `#/models` | Catalogue with the recommended size, downloads (pause, resume, cancel), import of a `.gguf`, installed models with their checks, remove, model update journey |
+| `knowledge` | `#/knowledge` | My secure knowledge: add files or a folder (with a preview), see the text AIOS read, retry, remove the encrypted copy |
+| `skills` | `#/skills` | Add a listed skill or a `.aios-skill` file, switch skills on and off, remove |
+| `resources` | `#/resources` | Link a cloud AI model with an API key, see dated list prices and estimated costs, set a monthly spending limit, unlink |
+| `voice` | (panels in chat) | Dictation (`useDictation`, audio worklet) and recordings to text for the Voice notes skill (`useRecording`) |
+| `search` | `#/search`, Ctrl K | Messages across every project, and knowledge documents by name |
+| `settings` | `#/settings/:section` | General (updates, version), Backup and recovery (back up now, restore, new recovery key), Privacy and connections (allowlist, prompt masking), This computer (hardware, speed test, Safe mode), Voice, Troubleshooting (health, diagnostic file), About (licences) |
 
 ### Data
 
@@ -92,9 +96,11 @@ backend returned: `lib/api.ts` sends each change through `window.aios` → Elect
 then `live.ts` reloads what the change touched. A failed call shows a toast in plain words
 (`MESSAGES` in `live.ts`). Reloads that answer out of order are dropped.
 
-**Plain browser (`pnpm dev:ui`):** there is no `window.aios`, so there is no data to show and the page
-says to open the desktop app. Nothing is simulated. Interface preferences (menu collapsed, last
-project, setup step) are kept in browser storage (`aios-ui-v1`).
+**Plain browser (`pnpm dev:ui`):** there is no `window.aios`, so `bridge/index.ts` uses the
+simulated backend in `bridge/sim/` (sample projects, a catalogue and canned answers). Use it for
+layout and design work only. The desktop app never uses the simulation. The simulated workspace
+and interface preferences (menu collapsed, last project, setup step) are kept in browser storage
+(`aios-ui-v1`), so clear the site data in DevTools to run setup again.
 
 ### End-to-end test
 
@@ -117,7 +123,7 @@ that repeats the question, so chat, evidence and search run before the engine ex
 
 | Command (repo root) | What it does |
 | --- | --- |
-| `pnpm dev:ui` | Vite dev server at http://localhost:5176; a plain browser shows "Open AIOS in the desktop app" |
+| `pnpm dev:ui` | Vite dev server at http://localhost:5176 with the simulated backend (instant reload) |
 | `pnpm dev:desktop` | Builds the UI, starts Electron + backend. No hot reload: run it again after changes |
 | `pnpm --filter @aios/ui typecheck` / `lint` / `test` | Checks for this package |
 | `pnpm test:e2e` | UI → preload → main → real backend, on a throw-away database |
