@@ -25,13 +25,13 @@ it found. The prototype simulates everything; its handover lists the open points
   part's findings stay as they were until it is read again (their last seen time does not move, so
   they still go after 14 days). A publisher that could not be read keeps the finding it had. Five
   rules: a program that names no publisher (or whose signature does not check out) connected since
-  the last check; remote-access ports (file sharing, Remote Desktop, SSH, VNC, remote management)
-  or a program with no publisher listening on the network; Windows Firewall off for the kind of
-  network connected now, with no other firewall on ("Changed" if it was on at the last check; the
-  other kinds show on or off with no finding, and if the kind connected could not be read, every
-  kind that is off counts); a folder shared since the last check; a shared folder whose
-  permissions could not be read. A publisher that could not be read is not a finding. A finding
-  keeps its label while what it is about is still seen (NS12).
+  the last check (at the first check, any that is connected); remote-access ports (file sharing,
+  Remote Desktop, SSH, VNC, remote management) or a program with no publisher listening on the
+  network; Windows Firewall off for the kind of network connected now, with no other firewall on
+  ("Changed" if it was on at the last check; the other kinds show on or off with no finding, and
+  if the kind connected could not be read, every kind that is off counts); a folder shared since
+  the last check; a shared folder whose permissions could not be read. A publisher that could not
+  be read is not a finding. A finding keeps its label while what it is about is still seen (NS12).
 - **Kept in its own encrypted file, not in chats.db.** `network-security.bin` next to chats.db,
   AES-256-GCM, with its own key in the OS key store and not in the Recovery Package. Backups copy
   chats.db, so they never hold a finding (R7). Deleting the findings deletes the file and its key.
@@ -57,9 +57,9 @@ it found. The prototype simulates everything; its handover lists the open points
 **Consequences.**
 - No administrator rights and no prompt: who can open a share is usually "Could not check".
 - A program that is connected only between two checks is missed (R8, said on the screen).
-- A program with no publisher that is already connected at the first check (after adding the
-  skill, or after deleting the findings) is listed but not flagged: the rule looks for what changed
-  since the check before. The screen's limits say so.
+- At the first check (after adding the skill, or after deleting the findings) every connected
+  program with no publisher is flagged, since one already running is the one most worth a look.
+  After that, only programs that newly connect are.
 - CI tests the rules, the store and the API with a fake reader, the parser of PowerShell's answer,
   and, on the Windows runner, the real script (publishers, firewall and shares come back). What a
   real computer shows, such as Store apps and changed firewall or shares, is tested on a Windows VM.

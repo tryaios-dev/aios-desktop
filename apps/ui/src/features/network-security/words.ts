@@ -37,7 +37,6 @@ export const DOES_NOT_DO = [
   'It is not antivirus. It does not look for harmful programs, and they can hide from it.',
   'It is not DDoS protection. It blocks nothing. It only reads.',
   'It checks at intervals while AIOS is open, so a short connection between two checks can be missed. It reads connections a program makes, not the short messages some programs send without one.',
-  'It flags what changed since the check before. A program with no publisher that was already connected at the first check, or when the findings were deleted, is listed under What AIOS saw but not flagged.',
 ]
 
 /** The four things a check reads, in the order it reads them. */

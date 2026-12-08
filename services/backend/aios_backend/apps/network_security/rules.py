@@ -6,8 +6,10 @@ rules are kept few on purpose: a Windows computer always has programs listening 
 use, and flagging those would hide what is worth a look.
 
 * ``unsigned_program_connected``: a program that names no publisher (or whose signature does not
-  check out) is connected, and was not connected at the last check. A program whose publisher
-  could not be read is not flagged: not knowing is not a finding.
+  check out) is connected, and was not connected at the last check. At the first check (after
+  adding the skill or deleting the findings) every such program counts: one already running is
+  the one most worth a look. A program whose publisher could not be read is not flagged: not
+  knowing is not a finding.
 * ``listening_on_network``: a program listens on the network on a port used to reach a computer
   from outside (file sharing, Remote Desktop, remote shells), or names no publisher.
 * ``firewall_off``: Windows Firewall is off for the kind of network the computer is connected
@@ -163,7 +165,7 @@ def findings(
         p = as_before(subject, c.program)
         if p.own or p.publisher.status not in NO_PUBLISHER:
             continue
-        new = previous is not None and p.key not in was_connected
+        new = previous is None or p.key not in was_connected
         if new or finding_id(subject) in kept:
             add(subject, "unsigned_program_connected", "new", program=p, remotes=c.remotes)
 

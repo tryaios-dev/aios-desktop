@@ -194,7 +194,7 @@ export function NetworkSecurityView() {
           {/* ---------------- What this skill does not do ---------------- */}
           <section aria-labelledby="network-limits">
             <SectionHeading id="network-limits" title="What this skill does not do">
-              Four limits worth knowing.
+              Three limits worth knowing.
             </SectionHeading>
             <SettingPanel className="mt-4">
               <NumberedList items={DOES_NOT_DO.map((text) => ({ title: <span className="font-normal text-ink-soft">{text}</span> }))} />

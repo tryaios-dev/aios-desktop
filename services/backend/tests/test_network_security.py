@@ -116,9 +116,12 @@ def test_an_ordinary_computer_has_nothing_to_report() -> None:
 
 
 def test_a_program_with_no_publisher_is_new_only_since_the_last_check() -> None:
+    # The first check flags one already connected: it may have been running before the skill.
     first = check(reading(connected=(Connected(UPDATER, (WEB,)),)))
-    assert first.findings == []  # the first check has nothing to compare with
+    assert kinds(first) == [("unsigned_program_connected", "new")]
+    assert kinds(check(reading(connected=(Connected(UPDATER, (WEB,)),)), first)) == kinds(first)
     second = check(reading(), first)
+    assert second.findings == []
     third = check(
         reading(connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,)))), second
     )
@@ -373,6 +376,7 @@ def test_the_model_gets_the_facts_as_data_without_keys() -> None:
     assert data["kind"] == "unsigned_program_connected"
     assert data["program"]["name"] == "updater.exe" and "key" not in data["program"]
     assert "id" not in data
+    assert "first_seen" not in data and "last_seen" not in data
 
 
 # ------------------------------------------------------------------ Windows' answer

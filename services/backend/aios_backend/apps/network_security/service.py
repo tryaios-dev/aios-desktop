@@ -462,8 +462,11 @@ class NetworkChecks:
 
 
 def facts(finding: FindingOut) -> str:
-    """The finding as the model reads it: its rule and what it is about, as JSON data."""
-    data = finding.model_dump(mode="json", exclude={"id", "last_seen"}, exclude_defaults=True)
+    """The finding as the model reads it: its rule and what it is about, as JSON data. No times:
+    the screen shows them, and a small model misreads a timestamp (an hour as a day)."""
+    data = finding.model_dump(
+        mode="json", exclude={"id", "first_seen", "last_seen"}, exclude_defaults=True
+    )
     if "remotes" in data:
         data["remotes"] = data["remotes"][:MAX_FACT_REMOTES]
     if "program" in data:
