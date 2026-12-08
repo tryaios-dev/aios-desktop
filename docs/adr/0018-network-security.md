@@ -20,7 +20,10 @@ it found. The prototype simulates everything; its handover lists the open points
   by SID. What could not be read is `null` with a reason code, never a guess (R6). UDP is not read:
   a UDP socket does not say where it talks to; the screen's limits say so.
 - **Rules make the findings; the model only explains.** Version 1 compares with the last check
-  only. Five rules: a program that names no publisher (or whose signature does not check out)
+  only; for a part that check could not read, with the last check that did read it, and that
+  part's findings stay as they were until it is read again (their last seen time does not move,
+  so they still go after 14 days). A publisher that could not be read keeps the finding it had.
+  Five rules: a program that names no publisher (or whose signature does not check out)
   connected since the last check; remote-access ports (file sharing, Remote Desktop, SSH, VNC,
   remote management) or a program with no publisher listening on the network; Windows Firewall off
   with no other firewall on ("Changed" if it was on at the last check); a folder shared since the

@@ -215,6 +215,8 @@ class NetworkChecks:
         if kept.snapshot is not None and kept.snapshot.checked_at < oldest:
             kept.snapshot = None
             changed = True
+        if kept.baseline is not None and rules.forget_old(kept.baseline, kept.read_at, now):
+            changed = True
         if kept.failed_at is not None and kept.failed_at < oldest:
             kept.failed_at = None
             changed = True
@@ -280,11 +282,10 @@ class NetworkChecks:
             return
         except Exception as exc:
             log_event(log, "network_check_failed", error_code=type(exc).__name__)
+        # The file or its key could not be written: logged, and the next check tries again.
         try:
             self._keep(run, stop, finding_id, reading)
-        except (
-            Exception
-        ) as exc:  # the file or its key could not be written: the next check tries again
+        except Exception as exc:
             log_event(log, "network_check_failed", error_code=type(exc).__name__)
 
     def _keep(
@@ -309,9 +310,11 @@ class NetworkChecks:
 
     def _finish(self, kept: Kept, reading: Reading, now: datetime, finding_id: str | None) -> None:
         snapshot = snapshot_of(reading, now)
-        rules.carry_first_seen(snapshot, kept.snapshot, now)
+        base = kept.baseline if kept.baseline is not None else kept.snapshot
+        rules.carry_first_seen(snapshot, base, now)
         before = {f.id: f.label for f in kept.findings}
-        found = rules.findings(snapshot, kept.snapshot, kept.findings, now)
+        found = rules.findings(snapshot, base, kept.findings, now)
+        kept.baseline, kept.read_at = rules.baseline(snapshot, base, kept.read_at, now)
         if any(before.get(f.id) != f.label for f in found):
             kept.unseen = True  # something new or changed: the dot in the menu (NS5)
         ids = {f.id for f in found}
@@ -320,7 +323,9 @@ class NetworkChecks:
         kept.explanations = [e for e in kept.explanations if e.finding_id in ids]
         kept.failed_at = None
         if finding_id is not None:
-            result = "still" if finding_id in ids else "gone"
+            # Kept only because its part could not be read: not seen again, so not known.
+            seen = {f.id for f in found if f.last_seen == now}
+            result = "still" if finding_id in seen else "failed" if finding_id in ids else "gone"
             self._recheck = RecheckOut(finding_id=finding_id, result=result, at=now)
         self._store.save(kept)
 

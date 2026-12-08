@@ -180,3 +180,7 @@ class Kept(BaseModel):
     explanations: list[ExplanationOut] = []
     unseen: bool = False
     failed_at: datetime | None = None
+    # What the next check compares with: each part as the last check that read it saw it, and
+    # when that was (rules.baseline). None in a file from before: the last check is used.
+    baseline: SnapshotOut | None = None
+    read_at: dict[Part, datetime] = {}

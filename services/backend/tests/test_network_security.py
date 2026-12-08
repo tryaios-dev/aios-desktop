@@ -42,6 +42,7 @@ from aios_common.platforms.network import (
     Remote,
     Share,
     Stopped,
+    Unchecked,
     place_of,
     scope_of,
 )
@@ -93,8 +94,10 @@ def check(read: Reading, previous: Kept | None = None, at: datetime = NOW) -> Ke
     """One check after ``previous``, as the service makes it."""
     kept = previous.model_copy(deep=True) if previous else Kept()
     snapshot = snapshot_of(read, at)
-    rules.carry_first_seen(snapshot, kept.snapshot, at)
-    kept.findings = rules.findings(snapshot, kept.snapshot, kept.findings, at)
+    base = kept.baseline if kept.baseline is not None else kept.snapshot
+    rules.carry_first_seen(snapshot, base, at)
+    kept.findings = rules.findings(snapshot, base, kept.findings, at)
+    kept.baseline, kept.read_at = rules.baseline(snapshot, base, kept.read_at, at)
     kept.snapshot = snapshot
     return kept
 
@@ -206,6 +209,91 @@ def test_a_share_read_at_last_is_not_kept_under_the_other_rule() -> None:
     fourth = check(reading(shares=(readable, replace(added, share_access=()))), third)
     assert kinds(fourth) == [("share_new", "new")]
     assert kinds(check(reading(shares=(readable,)), fourth)) == []
+
+
+PUBLIC_OFF = Firewall(
+    (
+        FirewallProfile("domain", True),
+        FirewallProfile("private", True),
+        FirewallProfile("public", False),
+    ),
+    (),
+)
+UNREAD_UPDATER = replace(UPDATER, publisher=Publisher("unknown"))
+
+
+def test_a_part_that_could_not_be_read_keeps_its_findings_and_its_comparison() -> None:
+    """PowerShell timed out at one check: publishers, firewall and shares were not read. The
+    findings stay as they were, and the next check still compares with what was last read."""
+    start = check(reading())
+    seen = reading(
+        connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,))),
+        firewall=PUBLIC_OFF,
+        shares=(Share("Projects", "D:\\Projects", (), ()),),
+    )
+    first = check(seen, start, NOW + timedelta(minutes=15))
+    expected = [
+        ("unsigned_program_connected", "new"),
+        ("share_new", "new"),
+        ("firewall_off", "changed"),
+    ]
+    assert sorted(kinds(first)) == sorted(expected)
+
+    timed_out = reading(
+        connected=(Connected(BROWSER, (WEB,)), Connected(UNREAD_UPDATER, (WEB,))),
+        firewall=None,
+        shares=None,
+    )
+    second = check(timed_out, first, NOW + timedelta(minutes=30))
+    assert sorted(kinds(second)) == sorted(expected)
+    by_kind = {f.kind: f for f in second.findings}
+    assert by_kind["firewall_off"].last_seen == NOW + timedelta(minutes=15)  # not seen again
+    assert by_kind["unsigned_program_connected"].program.publisher.status == "none"
+
+    # Read again: nothing comes back as new, and a folder shared meanwhile is spotted.
+    later = replace(seen, shares=(*seen.shares, Share("Extra", "D:\\Extra", (), ())))
+    third = check(later, second, NOW + timedelta(minutes=45))
+    assert sorted(kinds(third)) == sorted([*expected, ("share_new", "new")])
+    assert {f.share.name for f in third.findings if f.share} == {"Projects", "Extra"}
+
+
+def test_connections_that_could_not_be_read_keep_their_findings() -> None:
+    first = check(reading())
+    with_updater = reading(connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,))))
+    second = check(with_updater, first)
+    denied = replace(
+        reading(connected=(), listening=()),
+        unchecked=(
+            Unchecked("connected", "access_denied"),
+            Unchecked("listening", "access_denied"),
+        ),
+    )
+    third = check(denied, second)
+    assert kinds(third) == [("unsigned_program_connected", "new")]
+    fourth = check(with_updater, third)
+    assert kinds(fourth) == [("unsigned_program_connected", "new")]
+    assert not check(reading(), fourth).findings  # gone once it is no longer connected
+
+
+def test_a_kind_of_network_that_could_not_be_read_keeps_its_firewall_finding() -> None:
+    first = check(reading(firewall=PUBLIC_OFF))
+    unread = replace(
+        PUBLIC_OFF, profiles=(*PUBLIC_OFF.profiles[:2], FirewallProfile("public", None))
+    )
+    second = check(reading(firewall=unread), first)
+    assert kinds(second) == [("firewall_off", "firewall_off")]
+    # Read as on, then off again: "changed", compared with the last reading of it.
+    on = check(reading(), second)
+    assert kinds(check(reading(firewall=PUBLIC_OFF), on)) == [("firewall_off", "changed")]
+
+
+def test_what_a_part_last_read_is_forgotten_after_fourteen_days() -> None:
+    first = check(reading(shares=(Share("Projects", "D:\\Projects", (), ()),)))
+    assert first.baseline is not None and first.baseline.shares
+    later = NOW + timedelta(days=KEEP_DAYS + 1)
+    assert rules.forget_old(first.baseline, first.read_at, later)
+    assert first.baseline.shares is None and first.baseline.firewall is None
+    assert first.read_at == {}
 
 
 def test_first_seen_is_kept_no_longer_than_fourteen_days() -> None:
@@ -422,6 +510,18 @@ def test_check_again_says_whether_the_finding_is_still_seen(
     assert state["recheck"]["result"] == "gone" and state["findings"] == []
     missing = app_client.post("/network-security/check", json={"finding_id": "0" * 16})
     assert missing.json() == {"error": "finding_not_found"}
+
+
+def test_check_again_cannot_say_still_when_the_part_was_not_read(
+    app_client: TestClient, reader: FakeReader
+) -> None:
+    reader.reading = reading(firewall=PUBLIC_OFF)
+    app_client.post("/skills/network-security")
+    fid = settled(app_client, lambda s: bool(s["findings"]))["findings"][0]["id"]
+    reader.reading = reading(firewall=None)
+    app_client.post("/network-security/check", json={"finding_id": fid})
+    state = settled(app_client, lambda s: s["recheck"] is not None and s["running"] is None)
+    assert state["recheck"]["result"] == "failed" and state["findings"][0]["id"] == fid
 
 
 def test_a_check_that_fails_keeps_the_last_one(app_client: TestClient, reader: FakeReader) -> None:
