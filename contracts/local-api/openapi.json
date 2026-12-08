@@ -1926,6 +1926,25 @@
       },
       "FirewallOut": {
         "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "domain",
+                    "private",
+                    "public"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
           "others": {
             "anyOf": [
               {
