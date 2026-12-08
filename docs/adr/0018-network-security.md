@@ -9,26 +9,29 @@ skill that is not an instruction to the AI: it reads the computer on its own clo
 it found. The prototype simulates everything; its handover lists the open points (NS1–NS22).
 
 **Decision.**
-- **Reading, behind the platform layer.** `aios_common.platforms.network` reads TCP connections and
-  listening ports with psutil (no administrator rights). `windows_network` adds, in one Windows
-  PowerShell run per check, the publisher of each program (`Get-AuthenticodeSignature`; for a
-  file that is not signed itself, inside a Store or Windows package in the folders Windows keeps
-  them in, the package's publisher as the app names it, `Get-AppxPackage`), Windows
-  Firewall per kind of network as in force (`Get-NetFirewallProfile`, active store), other makers'
-  firewalls that Windows Security reports as on, and shared folders with who can open the share and
-  the files. Program paths go to PowerShell on its input, never in the command. Accounts are matched
-  by SID. What could not be read is `null` with a reason code, never a guess (R6). UDP is not read:
-  a UDP socket does not say where it talks to; the screen's limits say so.
+- **Reading, behind the platform layer.** `aios_common.platforms.network` reads TCP connections
+  and listening ports with psutil (no administrator rights). `windows_network` adds, in one
+  Windows PowerShell run per check, the publisher of each program (`Get-AuthenticodeSignature`;
+  for a file that is not signed itself, inside a Store or Windows package in the folders Windows
+  keeps them in, the package's publisher as the app names it, `Get-AppxPackage`), Windows Firewall
+  per kind of network as in force (`Get-NetFirewallProfile`, active store), the kind of each
+  network connected now (`Get-NetConnectionProfile`), other makers' firewalls that Windows
+  Security reports as on, and shared folders with who can open the share and the files. Program
+  paths go to PowerShell on its input, never in the command. Accounts are matched by SID. What
+  could not be read is `null` with a reason code, never a guess (R6). UDP is not read: a UDP
+  socket does not say where it talks to; the screen's limits say so.
 - **Rules make the findings; the model only explains.** Version 1 compares with the last check
   only; for a part that check could not read, with the last check that did read it, and that
-  part's findings stay as they were until it is read again (their last seen time does not move,
-  so they still go after 14 days). A publisher that could not be read keeps the finding it had.
-  Five rules: a program that names no publisher (or whose signature does not check out)
-  connected since the last check; remote-access ports (file sharing, Remote Desktop, SSH, VNC,
-  remote management) or a program with no publisher listening on the network; Windows Firewall off
-  with no other firewall on ("Changed" if it was on at the last check); a folder shared since the
-  last check; a shared folder whose permissions could not be read. A publisher that could not be
-  read is not a finding. A finding keeps its label while what it is about is still seen (NS12).
+  part's findings stay as they were until it is read again (their last seen time does not move, so
+  they still go after 14 days). A publisher that could not be read keeps the finding it had. Five
+  rules: a program that names no publisher (or whose signature does not check out) connected since
+  the last check; remote-access ports (file sharing, Remote Desktop, SSH, VNC, remote management)
+  or a program with no publisher listening on the network; Windows Firewall off for the kind of
+  network connected now, with no other firewall on ("Changed" if it was on at the last check; the
+  other kinds show on or off with no finding, and if the kind connected could not be read, every
+  kind that is off counts); a folder shared since the last check; a shared folder whose
+  permissions could not be read. A publisher that could not be read is not a finding. A finding
+  keeps its label while what it is about is still seen (NS12).
 - **Kept in its own encrypted file, not in chats.db.** `network-security.bin` next to chats.db,
   AES-256-GCM, with its own key in the OS key store and not in the Recovery Package. Backups copy
   chats.db, so they never hold a finding (R7). Deleting the findings deletes the file and its key.

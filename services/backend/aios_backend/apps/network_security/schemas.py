@@ -73,6 +73,8 @@ class FirewallProfileOut(BaseModel):
 class FirewallOut(BaseModel):
     profiles: list[FirewallProfileOut]
     others: list[str] | None  # other makers' firewalls that are on; null: could not be read
+    # The kinds of network connected now; null: could not be read (or kept before it was read).
+    current: list[FirewallKind] | None = None
 
 
 class AccessOut(BaseModel):

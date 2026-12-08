@@ -81,6 +81,10 @@ try {
     Where-Object { ($_.productState -band 0xF000) -eq 0x1000 } |
     ForEach-Object { [string]$_.displayName })
 } catch { $out.others_error = Why $_ }
+# The kind of each network connected now: Windows Firewall uses that kind's setting on it.
+try {
+  $out.networks = @(Get-NetConnectionProfile | ForEach-Object { [string]$_.NetworkCategory })
+} catch { $out.networks_error = Why $_ }
 try {
   $out.shares = @(Get-CimInstance -ClassName Win32_Share | Where-Object { $_.Type -eq 0 } |
     ForEach-Object {

@@ -184,6 +184,34 @@ def test_firewall_off_and_switched_off_since_the_last_check() -> None:
     assert unsure.findings[0].others_unknown is True
 
 
+def test_firewall_off_counts_only_for_the_kind_of_network_connected_now() -> None:
+    public_off = Firewall(
+        (
+            FirewallProfile("domain", True),
+            FirewallProfile("private", True),
+            FirewallProfile("public", False),
+        ),
+        (),
+    )
+    at_home = replace(public_off, current=("private",))
+    first = check(reading(firewall=at_home))
+    assert first.findings == []  # public is off, but this is a private network
+    assert first.snapshot is not None and first.snapshot.firewall is not None
+    assert [p.on for p in first.snapshot.firewall.profiles] == [True, True, False]  # still shown
+    # Connected to a public network (a café): now it counts.
+    cafe = check(reading(firewall=replace(public_off, current=("private", "public"))), first)
+    assert kinds(cafe) == [("firewall_off", "firewall_off")]
+    assert cafe.findings[0].firewall == "public"
+    # Back home: the finding goes. Offline: nothing counts.
+    assert check(reading(firewall=at_home), cafe).findings == []
+    assert check(reading(firewall=replace(public_off, current=())), cafe).findings == []
+    # A kind that could not be read keeps its finding only while connected to it.
+    unread = replace(
+        public_off, profiles=(*public_off.profiles[:2], FirewallProfile("public", None))
+    )
+    assert check(reading(firewall=replace(unread, current=("private",))), cafe).findings == []
+
+
 def test_shared_folders() -> None:
     readable = Share("Photos", "D:\\Photos", (), ())
     first = check(reading(shares=(CLIENTS, readable)))
@@ -334,7 +362,7 @@ def test_the_windows_script_reads_publishers_firewall_and_shares() -> None:
     extras = parse(raw)
     assert set(extras.publishers) == set(paths)
     assert all(p.status == "named" and p.name for p in extras.publishers.values()), raw
-    assert extras.firewall is not None
+    assert extras.firewall is not None and extras.firewall.current is not None, raw
     assert extras.shares is not None
 
 
@@ -364,6 +392,7 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
                 {"name": "Public", "enabled": "False"},
             ],
             "others": [],
+            "networks": "Private",  # a list of one, as the item itself
             # PowerShell writes a list of one as the item itself.
             "shares": {
                 "name": "Clients",
@@ -386,6 +415,7 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
         "C:\\e.exe": "unknown",
     }
     assert out.firewall is not None and out.firewall.others == ()
+    assert out.firewall.current == ("private",)
     assert [(p.kind, p.on) for p in out.firewall.profiles] == [
         ("domain", True),
         ("private", True),
@@ -407,6 +437,11 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
 def test_windows_answer_with_parts_that_failed() -> None:
     out = parse({"signatures": [], "firewall_error": "failed", "shares_error": "access_denied"})
     assert out.firewall is None and out.shares is None
+    # Which network is connected could not be read: every kind that is off counts.
+    firewall = parse({"firewall": [{"name": "Public", "enabled": "False"}], "networks_error": "x"})
+    assert firewall.firewall is not None and firewall.firewall.current is None
+    offline = parse({"firewall": [], "networks": []}).firewall
+    assert offline is not None and offline.current == ()
     assert [(u.part, u.reason) for u in out.unchecked] == [
         ("firewall", "failed"),
         ("sharing", "access_denied"),

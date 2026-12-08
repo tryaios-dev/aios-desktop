@@ -6,9 +6,9 @@ One Windows PowerShell run per check reads, all at once:
   which also checks the signatures of Windows' own catalog-signed files; a Microsoft Store app's
   file that is not signed itself takes the publisher of its signed package, ``Get-AppxPackage``);
 * Windows Firewall for each kind of network, as it is in force (``Get-NetFirewallProfile``,
-  the active store, so a company's policy counts), and firewalls of other makers that Windows
-  Security reports as on (``root/SecurityCenter2``): with one of those, Windows Firewall is off
-  by design;
+  the active store, so a company's policy counts), the kind of each network connected now
+  (``Get-NetConnectionProfile``), and firewalls of other makers that Windows Security reports as
+  on (``root/SecurityCenter2``): with one of those, Windows Firewall is off by design;
 * shared folders (``Win32_Share``, ordinary folders only, not Windows' own hidden ones), who can
   open each share (``Get-SmbShareAccess``, usually for an administrator only) and who can open
   its files (the folder's permissions).
@@ -48,6 +48,12 @@ from aios_common.platforms.network import (
 
 TIMEOUT_S = 60.0
 _KINDS: dict[str, FirewallKind] = {"domain": "domain", "private": "private", "public": "public"}
+# Get-NetConnectionProfile's NetworkCategory, as the firewall's kind of network.
+_CATEGORIES: dict[str, FirewallKind] = {
+    "DomainAuthenticated": "domain",
+    "Private": "private",
+    "Public": "public",
+}
 _SIGNATURE: dict[str, PublisherStatus] = {
     "Valid": "named",
     "NotSigned": "none",
@@ -224,9 +230,14 @@ def parse(data: dict[str, Any]) -> Extras:
             )
         else:
             others = tuple(n for n in (_str(x) for x in _list(data.get("others"))) if n)
+        current: tuple[FirewallKind, ...] | None = None
+        if "networks_error" not in data and isinstance(data.get("networks"), list | str):
+            found = {_CATEGORIES.get(str(n)) for n in _list(data["networks"])}
+            current = tuple(k for k in _KINDS.values() if k in found)
         out.firewall = Firewall(
             tuple(FirewallProfile(k, profiles.get(k)) for k in _KINDS.values()),
             others,
+            current,
         )
         for kind in _KINDS.values():
             if profiles.get(kind) is None:

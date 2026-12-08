@@ -10,8 +10,10 @@ use, and flagging those would hide what is worth a look.
   could not be read is not flagged: not knowing is not a finding.
 * ``listening_on_network``: a program listens on the network on a port used to reach a computer
   from outside (file sharing, Remote Desktop, remote shells), or names no publisher.
-* ``firewall_off``: Windows Firewall is off for a kind of network and no other maker's firewall
-  is on. "changed" if it was on at the last check.
+* ``firewall_off``: Windows Firewall is off for the kind of network the computer is connected
+  to now, and no other maker's firewall is on. "changed" if it was on at the last check. The other
+  kinds show on or off, with no finding. If the kind of network could not be read, every kind
+  that is off counts.
 * ``share_new`` / ``share_unchecked``: a folder shared since the last check, or one whose
   permissions could not be read.
 
@@ -23,6 +25,7 @@ finding it had.
 
 import hashlib
 from datetime import datetime, timedelta
+from typing import get_args
 
 from aios_backend.apps.network_security.schemas import (
     FindingKind,
@@ -31,7 +34,9 @@ from aios_backend.apps.network_security.schemas import (
     ProgramOut,
     SnapshotOut,
 )
-from aios_common.platforms.network import Part
+from aios_common.platforms.network import FirewallKind, Part
+
+KINDS: tuple[FirewallKind, ...] = get_args(FirewallKind)
 
 KEEP_DAYS = 14
 # Ports used to reach a computer from outside: FTP, SSH, Telnet, file sharing (NetBIOS, SMB),
@@ -185,12 +190,14 @@ def findings(
             ports=sorted(found),
         )
 
-    # Windows Firewall off, with no other maker's firewall on.
+    # Windows Firewall off for the kind of network connected now, with no other firewall on.
     fw = snapshot.firewall
+    # The kinds that count: those connected now, or all if that could not be read.
+    counted = set(KINDS if fw is None or fw.current is None else fw.current)
     if fw is None:
         carry("firewall_off")
     else:  # a kind of network that could not be read keeps its finding
-        unread = {p.kind for p in fw.profiles if p.on is None}
+        unread = {p.kind for p in fw.profiles if p.on is None} & counted
         out.extend(f for f in before if f.kind == "firewall_off" and f.firewall in unread)
     if fw is not None and not fw.others:
         was_on = (
@@ -199,7 +206,7 @@ def findings(
             else set()
         )
         for profile in fw.profiles:
-            if profile.on is False:
+            if profile.on is False and profile.kind in counted:
                 fresh: Label = "changed" if profile.kind in was_on else "firewall_off"
                 subject = f"firewall:{profile.kind}"
                 # Switched off again after being on: "changed" again, not the old label.
