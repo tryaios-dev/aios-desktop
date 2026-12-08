@@ -159,7 +159,12 @@ def findings(
     # A program that names no publisher, connected since the last check.
     if not sockets_read(snapshot):
         carry("unsigned_program_connected", "listening_on_network")
-    was_connected = {c.program.key for c in previous.connected} if previous else set()
+    # A program whose publisher could not be read then was not checked then: it can still be new.
+    was_connected = (
+        {c.program.key for c in previous.connected if c.program.publisher.status != "unknown"}
+        if previous
+        else set()
+    )
     for c in snapshot.connected:
         subject = f"connected:{c.program.key}"
         p = as_before(subject, c.program)

@@ -142,6 +142,12 @@ def test_a_publisher_that_could_not_be_read_is_not_a_finding() -> None:
     second = check(reading(connected=(Connected(HIDDEN, (WEB,)),)), first)
     assert second.findings == []
     assert second.snapshot.connected[0].program.publisher.status == "unknown"
+    # A program first seen when its publisher could not be read, then read as naming none:
+    # flagged then, since it was never checked before.
+    unread = check(reading(connected=(Connected(UNREAD_UPDATER, (WEB,)),)), first)
+    assert unread.findings == []
+    read = check(reading(connected=(Connected(UPDATER, (WEB,)),)), unread)
+    assert kinds(read) == [("unsigned_program_connected", "new")]
 
 
 def test_remote_access_and_unsigned_programs_listening_on_the_network() -> None:
