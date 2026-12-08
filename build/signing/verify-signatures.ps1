@@ -1,10 +1,10 @@
-# Post-build check (B-04): every PE file (.exe, .dll, .node) in the output must carry a valid
-# Authenticode signature. Any unsigned or invalid file fails the job.
+# Post-build check (B-04): every PE file (.exe, .dll, .node) and PowerShell script (.ps1) in the
+# output must carry a valid Authenticode signature. Any unsigned or invalid file fails the job.
 #   powershell -File build/signing/verify-signatures.ps1 apps/desktop/release
 param([Parameter(Mandatory = $true)][string]$Folder)
 $ErrorActionPreference = "Stop"
 
-$files = Get-ChildItem -Path $Folder -Recurse -Include *.exe, *.dll, *.node -File
+$files = Get-ChildItem -Path $Folder -Recurse -Include *.exe, *.dll, *.node, *.ps1 -File
 if ($files.Count -eq 0) { throw "no PE files found under $Folder" }
 
 $bad = @()

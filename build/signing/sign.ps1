@@ -1,4 +1,4 @@
-# Signs every .exe and .dll under a folder with Azure Artifact Signing (B-04).
+# Signs every .exe, .dll and .ps1 under a folder with Azure Artifact Signing (B-04).
 #   powershell -File build/signing/sign.ps1 build/out/backend
 #
 # No secrets in this file or in the repository. The CI job provides, as MASKED variables:
@@ -19,7 +19,7 @@ $metadata = Join-Path $env:TEMP "aios-sign-metadata.json"
 
 try {
   $files = if (Test-Path $Folder -PathType Leaf) { @(Get-Item $Folder) }
-           else { @(Get-ChildItem -Path $Folder -Recurse -Include *.exe, *.dll -File) }
+           else { @(Get-ChildItem -Path $Folder -Recurse -Include *.exe, *.dll, *.ps1 -File) }
   foreach ($f in $files) {
     Write-Host "sign $($f.FullName)"
     & $env:AIOS_SIGNTOOL sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 `

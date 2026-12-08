@@ -60,8 +60,11 @@ it found. The prototype simulates everything; its handover lists the open points
 - CI tests the rules, the store and the API with a fake reader, the parser of PowerShell's answer,
   and, on the Windows runner, the real script (publishers, firewall and shares come back). What a
   real computer shows, such as Store apps and changed firewall or shares, is tested on a Windows VM.
-- The script is passed as `-EncodedCommand` with `-ExecutionPolicy Bypass`, which endpoint
-  security tools may flag. Shipping it as a signed `.ps1` with the signed build would avoid that.
+- The script ships as a file (`aios_common/platforms/network-check.ps1`) run with `-File`, not as
+  an encoded command, which endpoint security tools often flag. Until the app is signed it needs
+  `-ExecutionPolicy Bypass`, and where a company policy allows only signed scripts it does not run:
+  publishers, firewall and shares are then "Could not check". The release build signs it with the
+  `.exe` files (`build/signing/sign.ps1`, checked by `verify-signatures.ps1`); Bypass then goes.
 
 **Where.** `packages/py/aios-common/src/aios_common/platforms/network.py`, `windows_network.py`;
 `services/backend/aios_backend/apps/network_security/`; `apps/ui/src/features/network-security/`,

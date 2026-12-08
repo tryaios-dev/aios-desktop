@@ -46,7 +46,7 @@ from aios_common.platforms.network import (
     place_of,
     scope_of,
 )
-from aios_common.platforms.windows_network import parse, run_powershell
+from aios_common.platforms.windows_network import SCRIPT_PATH, parse, run_powershell
 from db.session import Database
 
 NOW = datetime(2026, 12, 4, 9, 40, tzinfo=UTC)
@@ -314,6 +314,14 @@ def test_places_and_scopes() -> None:
     assert scope_of("127.0.0.1") == "this_computer" and scope_of("::1") == "this_computer"
     assert scope_of("0.0.0.0") == "network" and scope_of("::") == "network"  # noqa: S104
     assert scope_of("192.168.1.20") == "network"
+
+
+def test_the_windows_script_ships_as_a_plain_file() -> None:
+    """Run with -File (not an encoded command), so it must be in the build; Windows PowerShell
+    5.1 reads a file without a byte order mark as the local code page, so it stays ASCII."""
+    SCRIPT_PATH.read_bytes().decode("ascii")
+    spec = Path(__file__).resolve().parents[3] / "build" / "pyinstaller" / "backend.spec"
+    assert '"platforms/*.ps1"' in spec.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
