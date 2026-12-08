@@ -1,0 +1,156 @@
+"""The rules that turn what a check read into findings. No AI model: rules make the findings.
+
+Version 1 compares with the last check only (no history). A finding, once made, stays while what
+it is about is still seen, with the label it got then; it goes when that is no longer seen. The
+rules are kept few on purpose: a Windows computer always has programs listening for Windows' own
+use, and flagging those would hide what is worth a look.
+
+* ``unsigned_program_connected``: a program that names no publisher (or whose signature does not
+  check out) is connected, and was not connected at the last check. A program whose publisher
+  could not be read is not flagged: not knowing is not a finding.
+* ``listening_on_network``: a program listens on the network on a port used to reach a computer
+  from outside (file sharing, Remote Desktop, remote shells), or names no publisher.
+* ``firewall_off``: Windows Firewall is off for a kind of network and no other maker's firewall
+  is on. "changed" if it was on at the last check.
+* ``share_new`` / ``share_unchecked``: a folder shared since the last check, or one whose
+  permissions could not be read.
+"""
+
+import hashlib
+from datetime import datetime, timedelta
+
+from aios_backend.apps.network_security.schemas import (
+    FindingKind,
+    FindingOut,
+    Label,
+    ProgramOut,
+    SnapshotOut,
+)
+
+KEEP_DAYS = 14
+# Ports used to reach a computer from outside: FTP, SSH, Telnet, file sharing (NetBIOS, SMB),
+# Remote Desktop, VNC, remote PowerShell.
+REMOTE_ACCESS_PORTS = frozenset({21, 22, 23, 139, 445, 3389, 5900, 5985, 5986})
+NO_PUBLISHER = frozenset({"none", "invalid"})
+_ORDER: dict[Label, int] = {
+    "new": 0,
+    "changed": 1,
+    "firewall_off": 2,
+    "listening": 3,
+    "unchecked": 4,
+}
+
+
+def finding_id(subject: str) -> str:
+    return hashlib.sha256(subject.encode("utf-8")).hexdigest()[:16]
+
+
+def carry_first_seen(snapshot: SnapshotOut, previous: SnapshotOut | None, now: datetime) -> None:
+    """When each program was first seen, carried from the last check while it is still seen.
+    Older than ``KEEP_DAYS``: null ("14 days ago or more"), so no older date is kept."""
+    before: dict[str, datetime | None] = {}
+    if previous is not None:
+        for p in [c.program for c in previous.connected] + [x.program for x in previous.listening]:
+            before[p.key] = p.first_seen
+    oldest = now - timedelta(days=KEEP_DAYS)
+    for p in [c.program for c in snapshot.connected] + [x.program for x in snapshot.listening]:
+        seen = before[p.key] if p.key in before else now
+        p.first_seen = seen if seen is not None and seen >= oldest else None
+
+
+def findings(
+    snapshot: SnapshotOut, previous: SnapshotOut | None, before: list[FindingOut], now: datetime
+) -> list[FindingOut]:
+    kept = {f.id: f for f in before}
+    out: list[FindingOut] = []
+
+    def add(
+        subject: str, kind: FindingKind, fresh: Label, *, keep: bool = True, **facts: object
+    ) -> None:
+        fid = finding_id(subject)
+        old = kept.get(fid)
+        out.append(
+            FindingOut.model_validate(
+                {
+                    "id": fid,
+                    "kind": kind,
+                    "label": old.label if old is not None and keep else fresh,
+                    "first_seen": old.first_seen if old is not None else now,
+                    "last_seen": now,
+                    **facts,
+                }
+            )
+        )
+
+    # A program that names no publisher, connected since the last check.
+    was_connected = {c.program.key for c in previous.connected} if previous else set()
+    for c in snapshot.connected:
+        p = c.program
+        if p.own or p.publisher.status not in NO_PUBLISHER:
+            continue
+        subject = f"connected:{p.key}"
+        new = previous is not None and p.key not in was_connected
+        if new or finding_id(subject) in kept:
+            add(subject, "unsigned_program_connected", "new", program=p, remotes=c.remotes)
+
+    # Programs listening on the network, one finding per program.
+    was_listening = (
+        {x.program.key for x in previous.listening if x.scope == "network"} if previous else set()
+    )
+    ports: dict[str, tuple[ProgramOut, list[int]]] = {}
+    for x in snapshot.listening:
+        if x.scope != "network" or x.program.own:
+            continue
+        ports.setdefault(x.program.key, (x.program, []))[1].append(x.port)
+    for key, (program, found) in ports.items():
+        flagged = any(port in REMOTE_ACCESS_PORTS for port in found)
+        if not flagged and program.publisher.status not in NO_PUBLISHER:
+            continue
+        label: Label = "new" if previous is not None and key not in was_listening else "listening"
+        add(
+            f"listening:{key}",
+            "listening_on_network",
+            label,
+            program=program,
+            ports=sorted(found),
+        )
+
+    # Windows Firewall off, with no other maker's firewall on.
+    fw = snapshot.firewall
+    if fw is not None and not fw.others:
+        was_on = (
+            {p.kind for p in previous.firewall.profiles if p.on}
+            if previous is not None and previous.firewall is not None
+            else set()
+        )
+        for profile in fw.profiles:
+            if profile.on is False:
+                fresh: Label = "changed" if profile.kind in was_on else "firewall_off"
+                subject = f"firewall:{profile.kind}"
+                # Switched off again after being on: "changed" again, not the old label.
+                add(
+                    subject,
+                    "firewall_off",
+                    fresh,
+                    keep=fresh != "changed",
+                    firewall=profile.kind,
+                    others_unknown=fw.others is None,
+                )
+
+    # Shared folders: new since the last check, or permissions that could not be read.
+    if snapshot.shares is not None:
+        had = (
+            {s.name.lower() for s in previous.shares}
+            if previous is not None and previous.shares is not None
+            else None
+        )
+        for share in snapshot.shares:
+            # Each rule has its own subject, so a finding never comes back under the other rule.
+            name = share.name.lower()
+            shared_since = f"share_new:{name}"
+            if (had is not None and name not in had) or finding_id(shared_since) in kept:
+                add(shared_since, "share_new", "new", share=share)  # still new until it is gone
+            elif share.share_access is None or share.file_access is None:
+                add(f"share_unchecked:{name}", "share_unchecked", "unchecked", share=share)
+
+    return sorted(out, key=lambda f: (_ORDER[f.label], f.first_seen))

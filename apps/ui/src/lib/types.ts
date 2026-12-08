@@ -251,6 +251,10 @@ export type EventType =
   | 'media_deleted'
   /* A recording turned into text on this computer (the Voice notes skill). Proposed, like the ones above. */
   | 'recording_transcribed'
+  /* A skill that keeps findings (Network security): switched on or off, findings deleted. Proposed, like the ones above. */
+  | 'skill_turned_on'
+  | 'skill_turned_off'
+  | 'skill_findings_deleted'
 
 export interface EvidenceEvent {
   seq: number
@@ -463,7 +467,7 @@ export interface SkillEntry {
   line: string
   /** A fuller sentence for the detail view. */
   detail: string
-  category: 'Writing' | 'Documents' | 'Numbers' | 'Voice' | 'Languages' | 'Images'
+  category: 'Writing' | 'Documents' | 'Numbers' | 'Voice' | 'Languages' | 'Images' | 'Security'
   publisher: string
   licence: string
   open_source: boolean
@@ -479,6 +483,21 @@ export interface SkillEntry {
   own?: boolean
   /** False: listed, but it cannot be added in this build yet. */
   available?: boolean
+
+  /* The rest apply to a skill that is not used by asking and has a screen of its own (Network security). */
+
+  /** The title of the example box on its card. "Try asking" when missing. */
+  example_label?: string
+  /** Its code ships inside AIOS, so nothing is downloaded when it is added: no size and no download step. */
+  bundled?: boolean
+  /** What it never does. Listed in the review, under "It never". */
+  never?: string[]
+  /** What it keeps and for how long, in one sentence. Shown in the review. */
+  keeps?: string
+  /** Its own screen. The menu shows a line for it while the skill is added. */
+  page?: { to: string; open_label: string }
+  /** What removing it does, in the Remove dialog. */
+  removal?: string
 }
 
 export interface InstalledSkill {
@@ -588,4 +607,103 @@ export interface PriceList {
   /** More than 30 days old and no newer list could be fetched. */
   stale: boolean
   providers: ProviderPrices[]
+}
+
+/* ---------------- Network security: what its screen shows ---------------- */
+/*
+ * The backend sends codes and data (@aios/bridge-contract NetworkState); features/network-security/view.ts
+ * words them into these shapes, so every sentence the screen shows is written in one place.
+ */
+
+/** A value that could not be read. Never a blank, never a guess. */
+export type Checked<T> = T | null
+
+export type NetworkPlace = 'internet' | 'local_network'
+
+export interface NetworkAddress {
+  address: string
+  port: number
+  place: NetworkPlace
+}
+
+/** One line of "What AIOS saw". */
+interface SeenProgram {
+  /** The line's id; a finding points at it in `rows`. */
+  id: string
+  /** What a person would call it: the service it runs, or the program. */
+  name: string
+  /** The program's file. */
+  file: string
+  /** Who published it, in words: a name, "No publisher named", or "Could not check". */
+  publisher: string
+  /** Its folder, or "Could not check". */
+  folder: string
+  /** Null: 14 days ago or more (nothing older is kept). */
+  first_seen: string | null
+  last_seen: string
+}
+
+export interface ConnectedProgram extends SeenProgram {
+  addresses: NetworkAddress[]
+  /** Addresses beyond those listed. */
+  more: number
+}
+
+export interface ListeningProgram extends SeenProgram {
+  port: number
+  scope: 'this_computer' | 'network'
+}
+
+export interface FirewallProfile {
+  network: 'domain' | 'private' | 'public'
+  on: Checked<boolean>
+}
+
+export interface SharedFolder {
+  id: string
+  name: string
+  path: string
+  share_access: Checked<string>
+  file_access: Checked<string>
+}
+
+export interface UncheckedItem {
+  id: string
+  what: string
+  why: string
+}
+
+export interface NetworkSnapshot {
+  checked_at: string
+  connected: ConnectedProgram[]
+  listening: ListeningProgram[]
+  firewall: FirewallProfile[]
+  /** Null: which folders are shared could not be read. */
+  shares: Checked<SharedFolder[]>
+  /** Other makers' firewalls that are on. Null: could not be read. */
+  other_firewalls: Checked<string[]>
+  unchecked: UncheckedItem[]
+}
+
+export type FindingLabel = 'new' | 'changed' | 'listening' | 'firewall_off' | 'unchecked'
+
+/** What a finding is about, for its icon. */
+export type FindingSubject = 'program' | 'listening' | 'firewall' | 'share'
+
+export interface NetworkFinding {
+  id: string
+  label: FindingLabel
+  subject: FindingSubject
+  /** One sentence: what was seen. */
+  sentence: string
+  first_step: string
+  facts: { k: string; v: string; mono?: boolean }[]
+  first_seen: string
+  last_seen: string
+  why: string
+  certain: string
+  not_verified: string
+  steps: string[]
+  /** The lines of "What AIOS saw" this finding is about. */
+  rows: string[]
 }

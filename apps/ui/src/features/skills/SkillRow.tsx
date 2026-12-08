@@ -1,4 +1,4 @@
-import { Ellipsis, ListChecks, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Ellipsis, ListChecks, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { relativeTime } from '@/lib/format'
 import type { InstalledSkill, SkillEntry } from '@/lib/types'
@@ -22,7 +22,7 @@ export interface OwnedSkill {
  * One line of "Your AI can already". Skills that come with AIOS say so and
  * have no controls. Added skills can be switched off, looked into and removed.
  */
-export function SkillRow({ skill, justAdded, onToggle, onView, onRemove }: { skill: OwnedSkill; /** It arrived while this page was open. */ justAdded: boolean; onToggle: (enabled: boolean) => void; onView: () => void; onRemove: () => void }) {
+export function SkillRow({ skill, justAdded, onToggle, onView, onRemove, onOpen }: { skill: OwnedSkill; /** It arrived while this page was open. */ justAdded: boolean; onToggle: (enabled: boolean) => void; onView: () => void; onRemove: () => void; /** Go to the skill's own screen, for a skill that has one. */ onOpen?: () => void }) {
   const { entry, installed, own } = skill
   const off = !!installed && !installed.enabled
 
@@ -57,6 +57,11 @@ export function SkillRow({ skill, justAdded, onToggle, onView, onRemove }: { ski
               </IconButton>
             </MenuTrigger>
             <MenuContent>
+              {entry.page && onOpen && (
+                <MenuItem icon={<ArrowUpRight />} onSelect={onOpen}>
+                  {entry.page.open_label}
+                </MenuItem>
+              )}
               <MenuItem icon={<ListChecks />} onSelect={onView}>
                 What it can use
               </MenuItem>

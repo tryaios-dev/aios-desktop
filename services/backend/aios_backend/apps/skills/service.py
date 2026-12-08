@@ -51,6 +51,12 @@ def _entry_out(e: catalogue.Entry, present: Present = frozenset()) -> SkillEntry
         example=e.example,
         included=e.included,
         available=e.needs is None or e.needs in present,
+        bundled=e.bundled,
+        page=e.page,
+        example_label=e.example_label,
+        never=list(e.never),
+        keeps=e.keeps,
+        removal=e.removal,
     )
 
 
@@ -140,6 +146,10 @@ def _skill(session: Session, skill_id: str) -> Skill:
 
 def set_enabled(session: Session, skill_id: str, enabled: bool) -> InstalledSkillOut:
     skill = _skill(session, skill_id)
+    entry = catalogue.BY_ID.get(skill.id)
+    if skill.enabled != enabled and not skill.own and entry is not None and entry.page:
+        # A skill that keeps findings: switching it is in the activity record (NS3).
+        _record(session, "skill_turned_on" if enabled else "skill_turned_off", skill)
     skill.enabled = enabled
     session.flush()
     return _installed_out(skill)

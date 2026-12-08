@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import type { NetworkFinding, NetworkSnapshot } from '@aios/bridge-contract'
+import { accessWords, findingView, snapshotView } from './view'
+import { COULD_NOT_CHECK } from './words'
+
+const AT = '2026-12-04T09:40:00Z'
+const UPDATER = { key: 'c:\\programdata\\updater\\updater.exe', name: 'updater.exe', path: 'C:\\ProgramData\\Updater\\updater.exe', publisher: { status: 'none' as const }, first_seen: AT }
+const HIDDEN = { key: 'name:hidden.exe', name: 'hidden.exe', path: null, publisher: { status: 'unknown' as const }, first_seen: null }
+const base = { first_seen: AT, last_seen: AT }
+
+describe('Network security in words', () => {
+  it('words every kind of finding with a sentence, a first step and steps, and never a verdict', () => {
+    const findings: NetworkFinding[] = [
+      { id: '1', kind: 'unsigned_program_connected', label: 'new', ...base, program: UPDATER, remotes: [{ address: '203.0.113.142', port: 8443, place: 'internet' }] },
+      { id: '2', kind: 'listening_on_network', label: 'listening', ...base, program: { ...HIDDEN, name: 'System' }, ports: [139, 445] },
+      { id: '3', kind: 'firewall_off', label: 'changed', ...base, firewall: 'public', others_unknown: true },
+      { id: '4', kind: 'share_unchecked', label: 'unchecked', ...base, share: { name: 'Clients', path: 'D:\\Shared\\Clients', share_access: null, file_access: [] } },
+      { id: '5', kind: 'share_new', label: 'new', ...base, share: { name: 'Projects', path: 'D:\\Projects', share_access: [], file_access: [] } },
+    ]
+    for (const f of findings) {
+      const v = findingView(f)
+      expect(v.sentence.length).toBeGreaterThan(20)
+      expect(v.first_step).not.toBe('')
+      expect(v.steps.length).toBeGreaterThan(1)
+      expect(v.rows.length).toBeGreaterThan(0)
+      expect(JSON.stringify(v)).not.toMatch(/\b(safe|secure|protected|threat|attack|hacker|scan|score)\b/i)
+    }
+    const [updater, sharing, firewall, clients] = findings.map(findingView)
+    expect(updater.sentence).toContain('updater.exe')
+    expect(updater.facts.find((x) => x.k === 'Publisher')?.v).toBe('No publisher named')
+    expect(sharing.sentence).toBe('File sharing is listening on your network. Whether other devices can reach it is not verified.')
+    expect(firewall.sentence).toBe('The firewall for public networks was switched off since the last check.')
+    expect(firewall.not_verified).toContain('another firewall')
+    expect(clients.facts.find((x) => x.k === 'Who can open the share')?.v).toBe(COULD_NOT_CHECK)
+  })
+
+  it('says "Could not check" for what was not read, never a blank', () => {
+    const snap: NetworkSnapshot = {
+      checked_at: AT,
+      connected: [{ program: HIDDEN, remotes: [{ address: '198.51.100.7', port: 443, place: 'internet' }] }],
+      listening: [],
+      firewall: null,
+      shares: null,
+      unchecked: [
+        { part: 'firewall', reason: 'failed' },
+        { part: 'sharing', reason: 'needs_administrator', item: 'Clients' },
+      ],
+    }
+    const v = snapshotView(snap)
+    expect(v.connected[0]).toMatchObject({ publisher: COULD_NOT_CHECK, folder: COULD_NOT_CHECK, first_seen: null })
+    expect(v.firewall.map((p) => p.on)).toEqual([null, null, null])
+    expect(v.shares).toBeNull()
+    expect(v.unchecked.map((u) => u.what)).toEqual([expect.any(String), 'Who can open the Clients folder'])
+    expect(v.unchecked[1].why).toMatch(/administrator/)
+  })
+
+  it('names accounts by SID, in any language', () => {
+    expect(accessWords([{ who: 'Jeder', sid: 'S-1-1-0', rights: 'read' }])).toBe('Everyone, to read')
+    expect(accessWords([])).toBe('Nobody')
+    expect(accessWords(null)).toBeNull()
+  })
+})

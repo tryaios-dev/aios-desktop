@@ -105,14 +105,14 @@ allow_indirect_imports = true
 name = "Backend apps never import each other (same rule as apps/ui/src/features)"
 type = "independence"
 modules = [
-    "aios_backend.apps.chat", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
+    "aios_backend.apps.chat", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
 ]
 
 [[tool.importlinter.contracts]]
 name = "App layers: router -> service -> repository -> models"
 type = "layers"
 containers = [
-    "aios_backend.apps.chat", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
+    "aios_backend.apps.chat", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
 ]
 layers = ["router", "service", "repository", "models"]
 
@@ -139,6 +139,7 @@ source_modules = [
     "aios_backend.apps.evidence.router",
     "aios_backend.apps.knowledge.router",
     "aios_backend.apps.models.router",
+    "aios_backend.apps.network_security.router",
     "aios_backend.apps.projects.router",
     "aios_backend.apps.search.router",
     "aios_backend.apps.settings.router",

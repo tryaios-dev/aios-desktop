@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ArrowUp, Building2, ChevronDown, Cloud, Cpu, Lock, MonitorSmartphone, Square } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useExtras } from '@/lib/extras'
+import { refreshNetwork, useExplaining } from '@/lib/networkSecurity'
 import { selectCompanyModelName, useStore } from '@/lib/store'
 import { isChatResource, resourceForModel, resourceModels, type Conversation, type LinkedResource } from '@/lib/types'
 import { cn } from '@/lib/cn'
@@ -63,6 +64,10 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
   const pendingText = useStore((s) => s.continueLocally?.pending_text ?? s.modelChoice?.pending_text)
   const busy = !!generation && generation.conversation_id === conversation.id
   const otherBusy = !!generation && generation.conversation_id !== conversation.id
+  // A Network security explanation holds the AI model too: sending waits for it.
+  const explaining = useExplaining()
+  const waiting = otherBusy || explaining
+  const waitingWords = otherBusy ? 'Another conversation is still being answered' : 'AIOS is explaining a Network security finding'
   // Cloud AI models linked on the Resources page: offered next to the Company server.
   const all = useExtras((s) => s.linkedResources)
   const linked = useMemo(() => all.filter(isChatResource), [all])
@@ -218,7 +223,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
 
   /** ``review``: open the question on Review (the line under the box). */
   const send = async (review = false) => {
-    if (!text.trim() || busy || otherBusy || disabled) return
+    if (!text.trim() || busy || waiting || disabled) return
     setMaskFailed(false)
     const sent = text
     const names = isCompany ? [] : chosenDocs.map((d) => d.name)
@@ -244,6 +249,11 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
       // Nothing left this computer: the message stays in the box, with no "send anyway".
       sending.current = null
       setMaskFailed(true)
+    } else if (result.reason === 'busy') {
+      // Something else took the AI model first (an explanation started a moment ago): the line under
+      // the box says so once the state is fetched.
+      sending.current = null
+      void refreshNetwork()
     } else if (result.reason === 'no_model') {
       sending.current = null
       navigate('/models')
@@ -253,7 +263,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
   }
 
   const sample = sampleId ? STARTERS.find((x) => x.id === sampleId && x.example === text) : undefined
-  const canSend = !!text.trim() && !busy && !otherBusy && !disabled
+  const canSend = !!text.trim() && !busy && !waiting && !disabled
   const placeholder = disabled ? 'This project is archived' : isResource ? `Write a message for ${resourceName}` : isCompany ? 'Write a message for the company server' : currentModel ? 'Ask a question, or paste text to work on' : 'Choose an AI model to start'
 
   return (
@@ -445,7 +455,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
                       Stop
                     </Button>
                   ) : (
-                    <Tooltip content={otherBusy ? 'Another conversation is still being answered' : 'Send (Enter)'}>
+                    <Tooltip content={waiting ? waitingWords : 'Send (Enter)'}>
                       <button
                         onClick={() => void send()}
                         disabled={!canSend}
@@ -468,8 +478,8 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
               'Restore the project to carry on here.'
             ) : busy ? (
               'Answering. Stop ends it early and keeps what is written so far.'
-            ) : otherBusy ? (
-              'Another conversation is still being answered. You can send here when it finishes.'
+            ) : waiting ? (
+              `${waitingWords}. You can send here when it finishes.`
             ) : (
               <>
                 <Kbd>Enter</Kbd> to send

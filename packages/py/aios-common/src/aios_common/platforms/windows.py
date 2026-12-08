@@ -10,10 +10,15 @@ import os
 import platform
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from aios_common.platforms.base import ChildJob, Hardware, Platform, physical_cores
 from aios_common.platforms.smbios import Memory, parse_memory
+
+if TYPE_CHECKING:
+    from aios_common.platforms.network import NetworkReader
 
 GIB = 1024**3
 CPU_KEY = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
@@ -70,6 +75,11 @@ class WindowsPlatform(Platform):
         from aios_common.platforms.windows_job import KillOnCloseJob
 
         return KillOnCloseJob()
+
+    def network_reader(self, own_pids: Iterable[int] = ()) -> "NetworkReader":
+        from aios_common.platforms.windows_network import WindowsNetworkReader
+
+        return WindowsNetworkReader(own_pids)
 
     def hardware(self, disk: Path) -> Hardware:
         disk.mkdir(parents=True, exist_ok=True)

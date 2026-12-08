@@ -198,6 +198,18 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
       const s = skillOf(p)
       return { ...base, kind: 'extending', what: `Removed the skill ${s ? `\u201c${s.name}\u201d` : ''} from your AI`.replace('  ', ' ') }
     }
+    case 'skill_turned_off': {
+      const s = skillOf(p)
+      return { ...base, kind: 'extending', what: `Turned off ${s ? `the skill \u201c${s.name}\u201d` : 'a skill'}. It stopped checking at once` }
+    }
+    case 'skill_turned_on': {
+      const s = skillOf(p)
+      return { ...base, kind: 'extending', what: `Turned on ${s ? `the skill \u201c${s.name}\u201d` : 'a skill'}` }
+    }
+    case 'skill_findings_deleted': {
+      const s = skillOf(p)
+      return { ...base, kind: 'extending', what: `Deleted the findings kept by ${s ? `the skill \u201c${s.name}\u201d` : 'a skill'}` }
+    }
     case 'resource_linked':
       return { ...base, kind: 'extending', what: `Linked ${p.resource ? String(p.resource) : 'a resource'} to your AI. Nothing was sent`, about: typeof p.provider === 'string' ? p.provider : undefined }
     case 'resource_unlinked':

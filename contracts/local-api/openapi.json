@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "AccessOut": {
+        "properties": {
+          "rights": {
+            "enum": [
+              "read",
+              "change",
+              "full"
+            ],
+            "title": "Rights",
+            "type": "string"
+          },
+          "sid": {
+            "title": "Sid",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "sid",
+          "rights"
+        ],
+        "title": "AccessOut",
+        "type": "object"
+      },
       "AddFilesIn": {
         "description": "Files chosen in the system file dialog (or dropped on the page), each an absolute path.",
         "properties": {
@@ -414,6 +442,26 @@
         "title": "CatalogueOut",
         "type": "object"
       },
+      "CheckIn": {
+        "description": "``finding_id``: \"Check again\" on that finding (a whole check, then its result).",
+        "properties": {
+          "finding_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          }
+        },
+        "title": "CheckIn",
+        "type": "object"
+      },
       "Checkpoint": {
         "properties": {
           "created_at": {
@@ -595,6 +643,31 @@
         ],
         "title": "ComponentState",
         "type": "string"
+      },
+      "ConnectedOut": {
+        "properties": {
+          "more_remotes": {
+            "default": 0,
+            "title": "More Remotes",
+            "type": "integer"
+          },
+          "program": {
+            "$ref": "#/components/schemas/ProgramOut"
+          },
+          "remotes": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteOut"
+            },
+            "title": "Remotes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "program",
+          "remotes"
+        ],
+        "title": "ConnectedOut",
+        "type": "object"
       },
       "ContinueIn": {
         "description": "Exactly one: the interrupted answer to continue, or the message that could not be sent.",
@@ -1582,6 +1655,53 @@
         "title": "Exchange",
         "type": "object"
       },
+      "ExplainingOut": {
+        "properties": {
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "text"
+        ],
+        "title": "ExplainingOut",
+        "type": "object"
+      },
+      "ExplanationOut": {
+        "properties": {
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "made_at": {
+            "format": "date-time",
+            "title": "Made At",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "text",
+          "model_id",
+          "made_at"
+        ],
+        "title": "ExplanationOut",
+        "type": "object"
+      },
       "ExportIn": {
         "description": "``path``: where Electron main's save dialog says to write the ``.aiosproj`` file.",
         "properties": {
@@ -1685,6 +1805,112 @@
         "title": "FallbackOut",
         "type": "object"
       },
+      "FindingOut": {
+        "properties": {
+          "firewall": {
+            "anyOf": [
+              {
+                "enum": [
+                  "domain",
+                  "private",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firewall"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "unsigned_program_connected",
+              "listening_on_network",
+              "firewall_off",
+              "share_new",
+              "share_unchecked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "enum": [
+              "new",
+              "changed",
+              "listening",
+              "firewall_off",
+              "unchecked"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "others_unknown": {
+            "default": false,
+            "title": "Others Unknown",
+            "type": "boolean"
+          },
+          "ports": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ports",
+            "type": "array"
+          },
+          "program": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remotes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RemoteOut"
+            },
+            "title": "Remotes",
+            "type": "array"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "first_seen",
+          "last_seen"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
       "FinishedText": {
         "properties": {
           "text": {
@@ -1696,6 +1922,67 @@
           "text"
         ],
         "title": "FinishedText",
+        "type": "object"
+      },
+      "FirewallOut": {
+        "properties": {
+          "others": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Others"
+          },
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/FirewallProfileOut"
+            },
+            "title": "Profiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles",
+          "others"
+        ],
+        "title": "FirewallOut",
+        "type": "object"
+      },
+      "FirewallProfileOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "domain",
+              "private",
+              "public"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          }
+        },
+        "required": [
+          "kind",
+          "on"
+        ],
+        "title": "FirewallProfileOut",
         "type": "object"
       },
       "FolderFileOut": {
@@ -2539,6 +2826,32 @@
           "uses"
         ],
         "title": "LinkedResourceOut",
+        "type": "object"
+      },
+      "ListeningOut": {
+        "properties": {
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "program": {
+            "$ref": "#/components/schemas/ProgramOut"
+          },
+          "scope": {
+            "enum": [
+              "this_computer",
+              "network"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program",
+          "port",
+          "scope"
+        ],
+        "title": "ListeningOut",
         "type": "object"
       },
       "MaskChoiceIn": {
@@ -3840,6 +4153,112 @@
         "title": "ModelStatus",
         "type": "object"
       },
+      "NetworkStateOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "boolean"
+          },
+          "explaining": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplainingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explanations": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanationOut"
+            },
+            "title": "Explanations",
+            "type": "array"
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed At"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "interval_s": {
+            "title": "Interval S",
+            "type": "integer"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unseen": {
+            "title": "Unseen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "added",
+          "on",
+          "running",
+          "last_check",
+          "findings",
+          "explanations",
+          "explaining",
+          "unseen",
+          "failed_at",
+          "recheck",
+          "interval_s",
+          "keep_days"
+        ],
+        "title": "NetworkStateOut",
+        "type": "object"
+      },
       "OpenIn": {
         "description": "The computer's languages as the window sees them, main first: used while none are\nchosen in Settings > Voice.",
         "properties": {
@@ -3996,6 +4415,65 @@
           "providers"
         ],
         "title": "PriceListOut",
+        "type": "object"
+      },
+      "ProgramOut": {
+        "properties": {
+          "first_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "own": {
+            "default": false,
+            "title": "Own",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "publisher": {
+            "$ref": "#/components/schemas/PublisherOut"
+          },
+          "services": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path",
+          "publisher"
+        ],
+        "title": "ProgramOut",
         "type": "object"
       },
       "ProjectCreate": {
@@ -4328,6 +4806,66 @@
         "title": "ProvidersStatus",
         "type": "object"
       },
+      "PublisherOut": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "enum": [
+              "named",
+              "none",
+              "invalid",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "PublisherOut",
+        "type": "object"
+      },
+      "RecheckOut": {
+        "description": "The result of \"Check again\" on one finding.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "still",
+              "gone",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "result",
+          "at"
+        ],
+        "title": "RecheckOut",
+        "type": "object"
+      },
       "Reclassify": {
         "properties": {
           "to": {
@@ -4512,6 +5050,33 @@
         "title": "RegenerateIn",
         "type": "object"
       },
+      "RemoteOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "internet",
+              "local_network"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "port",
+          "place"
+        ],
+        "title": "RemoteOut",
+        "type": "object"
+      },
       "ResourceModelOut": {
         "description": "One model of a linked resource: what the person can pick in a conversation, and what it\nused this calendar month (UTC) at the company's price for it.",
         "properties": {
@@ -4623,6 +5188,56 @@
           "stream_id"
         ],
         "title": "Restored",
+        "type": "object"
+      },
+      "RunningOut": {
+        "properties": {
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "part": {
+            "enum": [
+              "connected",
+              "listening",
+              "firewall",
+              "sharing"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "enum": [
+                "connected",
+                "listening",
+                "firewall",
+                "sharing"
+              ],
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "part",
+          "parts"
+        ],
+        "title": "RunningOut",
         "type": "object"
       },
       "SearchHit": {
@@ -5025,11 +5640,71 @@
         "title": "SetupStatus",
         "type": "object"
       },
+      "ShareOut": {
+        "properties": {
+          "file_access": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccessOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Access"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "share_access": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AccessOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Access"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "share_access",
+          "file_access"
+        ],
+        "title": "ShareOut",
+        "type": "object"
+      },
       "SkillEntryOut": {
         "properties": {
           "available": {
             "default": true,
             "title": "Available",
+            "type": "boolean"
+          },
+          "bundled": {
+            "default": false,
+            "title": "Bundled",
             "type": "boolean"
           },
           "category": {
@@ -5044,6 +5719,17 @@
             "title": "Example",
             "type": "string"
           },
+          "example_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Label"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -5052,6 +5738,17 @@
             "default": false,
             "title": "Included",
             "type": "boolean"
+          },
+          "keeps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keeps"
           },
           "licence": {
             "title": "Licence",
@@ -5065,6 +5762,14 @@
             "title": "Name",
             "type": "string"
           },
+          "never": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Never",
+            "type": "array"
+          },
           "open_source": {
             "title": "Open Source",
             "type": "boolean"
@@ -5074,9 +5779,31 @@
             "title": "Own",
             "type": "boolean"
           },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
           "publisher": {
             "title": "Publisher",
             "type": "string"
+          },
+          "removal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removal"
           },
           "size_bytes": {
             "title": "Size Bytes",
@@ -5173,6 +5900,71 @@
           "installed"
         ],
         "title": "SkillsOut",
+        "type": "object"
+      },
+      "SnapshotOut": {
+        "description": "Everything the last finished check read, whether or not it led to a finding.",
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "connected": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedOut"
+            },
+            "title": "Connected",
+            "type": "array"
+          },
+          "firewall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirewallOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "listening": {
+            "items": {
+              "$ref": "#/components/schemas/ListeningOut"
+            },
+            "title": "Listening",
+            "type": "array"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ShareOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "unchecked": {
+            "items": {
+              "$ref": "#/components/schemas/UncheckedOut"
+            },
+            "title": "Unchecked",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "connected",
+          "listening",
+          "firewall",
+          "shares",
+          "unchecked"
+        ],
+        "title": "SnapshotOut",
         "type": "object"
       },
       "StoreCreated": {
@@ -5441,6 +6233,48 @@
           }
         },
         "title": "TakeIn",
+        "type": "object"
+      },
+      "UncheckedOut": {
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "part": {
+            "enum": [
+              "connected",
+              "listening",
+              "firewall",
+              "sharing"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "needs_administrator",
+              "access_denied",
+              "not_this_os",
+              "timeout",
+              "failed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "reason"
+        ],
+        "title": "UncheckedOut",
         "type": "object"
       },
       "UpdateAvailable": {
@@ -8094,6 +8928,138 @@
         "summary": "One installed model with its verification checks",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/network-security": {
+      "get": {
+        "operationId": "get_state_network_security_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The last check, the findings kept, a check under way",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/check": {
+      "post": {
+        "operationId": "check_network_security_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check now, or check one finding again",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/findings": {
+      "delete": {
+        "operationId": "delete_findings_network_security_findings_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete every finding and explanation kept; the next check starts from nothing",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/findings/{finding_id}/explain": {
+      "post": {
+        "operationId": "explain_network_security_findings__finding_id__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain a finding with the AI model on this computer; not a conversation",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/seen": {
+      "post": {
+        "operationId": "seen_network_security_seen_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The screen was opened: what is new is no longer marked in the menu",
+        "tags": [
+          "network-security"
         ]
       }
     },

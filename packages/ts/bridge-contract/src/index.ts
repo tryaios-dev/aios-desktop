@@ -195,7 +195,7 @@ export const SkillEntry = z.object({
   name: z.string(),
   line: z.string(),
   detail: z.string(),
-  category: z.enum(["Writing", "Documents", "Numbers", "Voice", "Languages", "Images"]),
+  category: z.enum(["Writing", "Documents", "Numbers", "Voice", "Languages", "Images", "Security"]),
   publisher: z.string(),
   licence: z.string(),
   open_source: z.boolean(),
@@ -207,6 +207,13 @@ export const SkillEntry = z.object({
   own: z.boolean().optional(),
   /** False: listed, but it cannot be added in this build yet. */
   available: z.boolean().optional(),
+  /** A skill with a screen of its own (Network security): ships inside AIOS, nothing to download. */
+  bundled: z.boolean().optional(),
+  page: z.string().nullish(),
+  example_label: z.string().nullish(),
+  never: z.array(z.string()).optional(),
+  keeps: z.string().nullish(),
+  removal: z.string().nullish(),
 });
 export type SkillEntry = z.infer<typeof SkillEntry>;
 export const InstalledSkill = z.object({ id: z.string(), installed_at: z.string(), enabled: z.boolean() });
@@ -216,6 +223,108 @@ export type Skills = z.infer<typeof Skills>;
 /** What a .aios-skill file holds, shown before it is added. */
 export const SkillFileCheck = z.object({ entry: SkillEntry, file_name: z.string(), already_added: z.boolean() });
 export type SkillFileCheck = z.infer<typeof SkillFileCheck>;
+
+/*
+ * Network security (services/backend/aios_backend/apps/network_security/schemas.py). The backend
+ * sends what was read and which rule made each finding; the UI writes every sentence.
+ */
+const NetworkPart = z.enum(["connected", "listening", "firewall", "sharing"]);
+const NetworkPublisher = z.object({
+  status: z.enum(["named", "none", "invalid", "unknown"]),
+  name: z.string().nullish(),
+});
+const NetworkProgram = z.object({
+  key: z.string(),
+  name: z.string(),
+  path: z.string().nullable(),
+  services: z.array(z.string()).optional(),
+  publisher: NetworkPublisher,
+  own: z.boolean().optional(),
+  first_seen: z.string().nullish(),
+});
+const NetworkRemote = z.object({
+  address: z.string(),
+  port: z.number().int(),
+  place: z.enum(["internet", "local_network"]),
+});
+const NetworkAccess = z.object({ who: z.string(), sid: z.string(), rights: z.enum(["read", "change", "full"]) });
+const NetworkShare = z.object({
+  name: z.string(),
+  path: z.string().nullable(),
+  share_access: z.array(NetworkAccess).nullable(),
+  file_access: z.array(NetworkAccess).nullable(),
+});
+const FirewallKind = z.enum(["domain", "private", "public"]);
+export const NetworkSnapshot = z.object({
+  checked_at: z.string(),
+  connected: z.array(
+    z.object({ program: NetworkProgram, remotes: z.array(NetworkRemote), more_remotes: z.number().int().optional() }),
+  ),
+  listening: z.array(
+    z.object({ program: NetworkProgram, port: z.number().int(), scope: z.enum(["this_computer", "network"]) }),
+  ),
+  firewall: z
+    .object({
+      profiles: z.array(z.object({ kind: FirewallKind, on: z.boolean().nullable() })),
+      others: z.array(z.string()).nullable(),
+    })
+    .nullable(),
+  shares: z.array(NetworkShare).nullable(),
+  unchecked: z.array(
+    z.object({
+      part: NetworkPart,
+      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed"]),
+      item: z.string().nullish(),
+    }),
+  ),
+});
+export type NetworkSnapshot = z.infer<typeof NetworkSnapshot>;
+export const NetworkFinding = z.object({
+  id: z.string(),
+  kind: z.enum([
+    "unsigned_program_connected",
+    "listening_on_network",
+    "firewall_off",
+    "share_new",
+    "share_unchecked",
+  ]),
+  label: z.enum(["new", "changed", "listening", "firewall_off", "unchecked"]),
+  first_seen: z.string(),
+  last_seen: z.string(),
+  program: NetworkProgram.nullish(),
+  remotes: z.array(NetworkRemote).optional(),
+  ports: z.array(z.number().int()).optional(),
+  firewall: FirewallKind.nullish(),
+  others_unknown: z.boolean().optional(),
+  share: NetworkShare.nullish(),
+});
+export type NetworkFinding = z.infer<typeof NetworkFinding>;
+export const NetworkState = z.object({
+  added: z.boolean(),
+  on: z.boolean(),
+  running: z
+    .object({
+      started_at: z.string(),
+      part: NetworkPart,
+      parts: z.array(NetworkPart),
+      finding_id: z.string().nullish(),
+    })
+    .nullable(),
+  last_check: NetworkSnapshot.nullable(),
+  findings: z.array(NetworkFinding),
+  explanations: z.array(
+    z.object({ finding_id: z.string(), text: z.string(), model_id: z.string(), made_at: z.string() }),
+  ),
+  explaining: z.object({ finding_id: z.string(), text: z.string() }).nullable(),
+  unseen: z.boolean(),
+  failed_at: z.string().nullable(),
+  recheck: z
+    .object({ finding_id: z.string(), result: z.enum(["still", "gone", "failed"]), at: z.string() })
+    .nullable(),
+  interval_s: z.number().int(),
+  keep_days: z.number().int(),
+});
+export type NetworkState = z.infer<typeof NetworkState>;
 
 /** A folder the user picked in the system dialog, with what main found in it. */
 /** Where backups go, chosen in the system folder dialog; null clears it ("Set up later"). */
@@ -1131,6 +1240,18 @@ export interface AiosBridge {
     /** What the file holds; adds nothing. */
     checkFile(path: string): Promise<SkillFileCheck>;
     installFile(path: string): Promise<InstalledSkill>;
+  };
+  /** Network security: checks only while the skill is added and on; it changes nothing. */
+  networkSecurity: {
+    state(): Promise<NetworkState>;
+    /** Check now; with a finding's id, "Check again" on that finding. */
+    check(findingId?: string): Promise<NetworkState>;
+    /** The screen was opened: what is new is no longer marked in the menu. */
+    seen(): Promise<void>;
+    /** The AI model on this computer explains one finding; not a conversation. */
+    explain(findingId: string): Promise<NetworkState>;
+    /** Deletes every finding and explanation kept. */
+    deleteFindings(): Promise<void>;
   };
   /** My secure knowledge: documents copied into the encrypted store and read so the AI can use them. */
   knowledge: {

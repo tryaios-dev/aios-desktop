@@ -569,6 +569,13 @@ export async function refreshSkills(): Promise<void> {
       included: e.included ?? undefined,
       own: e.own ?? undefined,
       available: e.available ?? undefined,
+      // A skill with a screen of its own (Network security).
+      bundled: e.bundled ?? undefined,
+      example_label: e.example_label ?? undefined,
+      never: e.never?.length ? e.never : undefined,
+      keeps: e.keeps ?? undefined,
+      removal: e.removal ?? undefined,
+      page: e.page ? { to: e.page, open_label: `Open ${e.name}` } : undefined,
     })),
     installedSkills: installed,
   });

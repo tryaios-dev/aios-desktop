@@ -36,6 +36,7 @@ import puzzlePiece from './puzzle-piece.svg'
 import receipt from './receipt.svg'
 import table from './table.svg'
 import video from './video.svg'
+import wifi from './wifi.svg'
 import arrowSquareDown from './arrow-square-down.svg'
 import arrowSync from './arrow-sync.svg'
 import botSparkle from './bot-sparkle.svg'
@@ -84,6 +85,7 @@ export const SKILL_ICON: Record<string, string> = {
   translate: globe,
   voice: mic,
   charts: chartMultiple,
+  'network-security': wifi,
   'own-invoice-reader': receipt,
 }
 
@@ -95,6 +97,7 @@ export const SKILL_CATEGORY_ICON: Record<string, string> = {
   Voice: mic,
   Languages: globe,
   Images: image,
+  Security: wifi,
 }
 
 export const OWN_SKILL_ICON = puzzlePiece
@@ -159,6 +162,8 @@ export const ART = {
   voice: mic,
   sent: send,
   home,
+  /** Network security, wherever the skill appears: its card, its row, the menu, Home and Activity. Not a shield: shields stand for Backup and for Privacy and connections. */
+  network: wifi,
 } as const
 
 /** One icon per ready-made request, by starter id. */

@@ -37,6 +37,7 @@ import {
 } from '@/bridge/live'
 import { useStore } from './store'
 import { useExtras } from './extras'
+import { networkActions } from './networkSecurity'
 import { askAllowOnce } from './allowOnce'
 import { kindOf } from '@/data/knowledge'
 import type {
@@ -810,7 +811,8 @@ export const api = {
     setEnabled: (id: string, enabled: boolean) => {
       // The switch moves at once; the backend's answer follows.
       useExtras.setState((x) => ({ installedSkills: x.installedSkills.map((k) => (k.id === id ? { ...k, enabled } : k)) }))
-      return change('Skill not changed', () => bridge().skills.setEnabled(id, enabled), refreshSkills)
+      // Switching a skill that keeps findings is noted in Activity.
+      return change('Skill not changed', () => bridge().skills.setEnabled(id, enabled), () => Promise.all([refreshSkills(), refreshEvents()]))
     },
     remove: (id: string) => change('Skill not removed', () => bridge().skills.remove(id), () => Promise.all([refreshSkills(), refreshEvents()])),
     /** The system file dialog; null when cancelled. */
@@ -832,6 +834,18 @@ export const api = {
       }
     },
     installFile: (path: string) => change('Skill not added', () => bridge().skills.installFile(path), () => Promise.all([refreshSkills(), refreshEvents()])),
+  },
+
+  /**
+   * Network security: GET /network-security, POST /network-security/check, POST .../findings/{id}/explain,
+   * DELETE /network-security/findings. The backend reads this computer; nothing here changes it.
+   */
+  networkSecurity: {
+    ...networkActions,
+    deleteFindings: async () => {
+      await networkActions.deleteFindings()
+      await refreshEvents()
+    },
   },
 
   /**

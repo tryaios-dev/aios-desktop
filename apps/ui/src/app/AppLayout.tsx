@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { watchNetwork } from '@/lib/networkSecurity'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { Menu as MenuIcon, Search } from 'lucide-react'
 import { useStore } from '@/lib/store'
@@ -19,6 +20,9 @@ export function AppLayout() {
   const rail = useMediaQuery(BP.rail)
   const compact = useMediaQuery(BP.compact)
   const [menuOpen, setMenuOpen] = useState(false)
+
+  // Network security: follow the backend's checks while the app is open (the menu's dot, Home).
+  useEffect(() => watchNetwork(), [])
 
   // Close the sheet sidebar after navigating on small screens.
   useEffect(() => {

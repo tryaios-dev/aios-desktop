@@ -108,6 +108,28 @@ export function RadioCard({ value, title, description, meta, disabled, children,
   )
 }
 
+/* ---------------- Segmented control ---------------- */
+
+/**
+ * A short row of choices where one is always chosen and the page below changes with it: the three
+ * lists of Network security. It is a radio group, so the arrow keys move the choice.
+ */
+export function Segmented<T extends string>({ value, onValueChange, options, label, className }: { value: T; onValueChange: (value: T) => void; options: Array<{ value: T; label: React.ReactNode }>; /** What is being chosen, for screen readers. */ label: string; className?: string }) {
+  return (
+    <RRadio.Root value={value} onValueChange={(v) => onValueChange(v as T)} orientation="horizontal" aria-label={label} className={cn('inline-flex h-8 shrink-0 items-center rounded-md border border-line bg-paper-deep p-0.5', className)}>
+      {options.map((option) => (
+        <RRadio.Item
+          key={option.value}
+          value={option.value}
+          className="inline-flex h-6.5 select-none items-center rounded-sm px-3 text-sm font-medium text-ink-soft transition-[background-color,color,box-shadow] duration-(--duration-micro) ease-(--ease-out) hover:text-ink data-[state=checked]:bg-white data-[state=checked]:text-ink data-[state=checked]:shadow-[0_0_0_1px_var(--color-line),0_1px_2px_rgba(22,33,27,0.06)]"
+        >
+          {option.label}
+        </RRadio.Item>
+      ))}
+    </RRadio.Root>
+  )
+}
+
 /* ---------------- Select ---------------- */
 
 export interface SelectOption {

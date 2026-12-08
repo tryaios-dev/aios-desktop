@@ -93,6 +93,13 @@ const bridge: AiosBridge = {
     checkPrices: () => invoke("resources.checkPrices"),
     openPage: (url) => invoke("resources.openPage", url),
   },
+  networkSecurity: {
+    state: () => invoke("networkSecurity.state"),
+    check: (findingId) => invoke("networkSecurity.check", findingId),
+    seen: () => invoke("networkSecurity.seen"),
+    explain: (findingId) => invoke("networkSecurity.explain", findingId),
+    deleteFindings: () => invoke("networkSecurity.deleteFindings"),
+  },
   skills: {
     list: () => invoke("skills.list"),
     install: (id) => invoke("skills.install", id),

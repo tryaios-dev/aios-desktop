@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router'
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { api } from '@/lib/api'
@@ -21,6 +22,7 @@ const EASE: [number, number, number, number] = [0.2, 0.7, 0.2, 1]
  * of your own.
  */
 export function SkillsView() {
+  const navigate = useNavigate()
   const installed = useExtras((s) => s.installedSkills)
   const installs = useExtras((s) => s.skillInstalls)
   // From the backend (GET /skills): what AIOS lists, and what was added from a file.
@@ -114,6 +116,9 @@ export function SkillsView() {
                       justAdded={addedHere.has(skill.entry.id)}
                       onToggle={(enabled) => setEnabled(skill, enabled)}
                       onView={() => review.show({ skill: skill.entry, mode: 'view' })}
+                      onOpen={() => {
+                        if (skill.entry.page) navigate(skill.entry.page.to)
+                      }}
                       onRemove={() => removal.show(skill)}
                     />
                   </motion.li>

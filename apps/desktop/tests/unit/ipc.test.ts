@@ -104,6 +104,19 @@ describe("workspaces", () => {
   });
 });
 
+describe("network security", () => {
+  it("passes only a finding id shaped like the backend's, so it cannot change the path", async () => {
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const request = vi.fn().mockResolvedValue(undefined);
+    const backend = { apiPort: 1, client: { request } } as never;
+    await expect(handlers["networkSecurity.explain"]!(backend, "../../skills/x")).rejects.toThrow();
+    await expect(handlers["networkSecurity.check"]!(backend, "nope")).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    await handlers["networkSecurity.deleteFindings"]!(backend);
+    expect(request).toHaveBeenCalledWith("DELETE", "/network-security/findings");
+  });
+});
+
 describe("backend client", () => {
   afterEach(() => vi.unstubAllGlobals());
 

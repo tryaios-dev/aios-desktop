@@ -62,6 +62,9 @@ export const EVENT_META: Record<EventType, EventMeta> = {
   knowledge_removed: { label: 'Knowledge removed', icon: Trash2 },
   skill_installed: { label: 'Skill installed', icon: Package },
   skill_removed: { label: 'Skill removed', icon: Trash2 },
+  skill_turned_on: { label: 'Skill turned on', icon: Power },
+  skill_turned_off: { label: 'Skill turned off', icon: Power },
+  skill_findings_deleted: { label: 'Skill findings deleted', icon: Trash2 },
   resource_linked: { label: 'Resource linked', icon: ArrowRightLeft },
   resource_unlinked: { label: 'Resource unlinked', icon: ArrowRightLeft },
   disclosure: { label: 'Disclosure', icon: ShieldAlert },
@@ -196,6 +199,12 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       return [str(p.skill) ?? 'Skill', str(p.publisher), p.version ? `v${String(p.version)}` : undefined, str(p.licence)].filter(Boolean).join(' · ')
     case 'skill_removed':
       return `${str(p.skill) ?? 'Skill'} · removed`
+    case 'skill_turned_on':
+      return `${str(p.skill) ?? str(p.skill_id) ?? 'Skill'} · turned on`
+    case 'skill_turned_off':
+      return `${str(p.skill) ?? str(p.skill_id) ?? 'Skill'} · turned off, checks stopped`
+    case 'skill_findings_deleted':
+      return `${str(p.skill) ?? str(p.skill_id) ?? 'Skill'} · kept findings deleted, none recorded here`
     case 'resource_linked':
       return `${[str(p.resource) ?? 'Resource', str(p.provider)].filter(Boolean).join(' · ')} · linked, nothing sent`
     case 'resource_unlinked':

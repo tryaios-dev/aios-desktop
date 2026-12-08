@@ -9,7 +9,7 @@ import { Callout } from '@/components/ui/feedback'
 import { ConfirmDialog, Dialog } from '@/components/ui/overlays'
 import { ProgressBar } from '@/components/app/InstallProgress'
 import { DrawnCheck } from '@/features/settings/shared'
-import { RunsHere, SkillFacts, SkillTile, UsesList } from './SkillParts'
+import { KeepsNote, NeverList, RunsHere, SkillFacts, SkillTile, UsesList } from './SkillParts'
 import { SmoothHeight, Steps } from './shared'
 
 /* ---------------- Review before adding ---------------- */
@@ -52,6 +52,12 @@ export function SkillReviewDialog({ open, onOpenChange, skill, mode, onAdd }: { 
       <div className="flex flex-col gap-4 pt-1">
         <UsesList uses={skill.uses} />
         <RunsHere />
+        {/*
+          A skill that works by itself also says what it never does and what it keeps.
+          The notice for company computers belongs here, between these two, once legal has written it. It is not drawn yet.
+        */}
+        {skill.never && <NeverList items={skill.never} />}
+        {skill.keeps && <KeepsNote>{skill.keeps}</KeepsNote>}
         <SkillFacts skill={skill} className="pt-1" />
       </div>
     </Dialog>
@@ -67,7 +73,7 @@ export function RemoveSkillDialog({ open, onOpenChange, skill, onConfirm }: { op
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${skill.name}?`}
-      description="Your AI will no longer be able to do this. Your conversations and documents are not touched, and you can add the skill again at any time."
+      description={skill.removal ?? 'Your AI will no longer be able to do this. Your conversations and documents are not touched, and you can add the skill again at any time.'}
       confirmLabel="Remove skill"
       cancelLabel="Keep it"
       confirmVariant="destructive"
@@ -102,7 +108,8 @@ export function OwnSkillDialog({ open, onOpenChange, onAdd }: { open: boolean; o
     setStep(check ? 'review' : 'choose')
   }
 
-  const OWN_SKILL = chosen?.check.entry
+  // A skill from a file is used by asking: it has none of the fields of a skill with a screen of its own.
+  const OWN_SKILL = chosen ? { ...chosen.check.entry, example_label: undefined, page: undefined, keeps: undefined, removal: undefined, never: undefined } : undefined
   const OWN_SKILL_FILE = { name: chosen?.check.file_name ?? fileName, size_bytes: OWN_SKILL?.size_bytes ?? 0 }
   const wasAdded = chosen?.check.already_added ?? false
 

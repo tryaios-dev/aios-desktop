@@ -11,7 +11,7 @@ PUBLISHER = "AIOS"
 INCLUDED = "Included"
 LICENCE = "Apache-2.0"
 CONVERSATION = "The conversation you are in"
-CATEGORIES = ("Writing", "Documents", "Numbers", "Voice", "Languages", "Images")
+CATEGORIES = ("Writing", "Documents", "Numbers", "Voice", "Languages", "Images", "Security")
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,14 @@ class Entry:
     publisher: str = PUBLISHER
     licence: str | None = None
     download_bytes: int | None = None
+    # A skill that is not used by asking and has a screen of its own (Network security): its code
+    # ships inside AIOS, so nothing is downloaded and it has no size; it is off until added.
+    bundled: bool = False
+    page: str | None = None  # the screen's address in the app
+    example_label: str | None = None  # the example box's title; "Try asking" when None
+    never: tuple[str, ...] = ()  # what it never does, shown before it is added
+    keeps: str | None = None  # what it keeps and for how long
+    removal: str | None = None  # what removing it does
 
     @property
     def size_bytes(self) -> int:
@@ -158,6 +166,47 @@ SKILLS: tuple[Entry, ...] = (
         publisher="Whisper community build",
         licence="MIT",
         download_bytes=190_085_487,
+    ),
+    Entry(
+        # aios_backend/apps/network_security; ADR 0018.
+        id="network-security",
+        name="Network security",
+        line=(
+            "See what on this computer is talking to the internet, and what is listening on "
+            "your network."
+        ),
+        detail=(
+            "Shows, in plain words, what on this computer is talking to the internet, what is "
+            "listening on the network and what has changed. It explains each finding and gives "
+            "the steps to fix it. It changes nothing by itself."
+        ),
+        category="Security",
+        uses=(
+            "The programs on this computer that are connected to the internet or your network "
+            "(name, publisher, folder, address and port)",
+            "The programs that are waiting for connections, and on which port",
+            "Whether the firewall is on or off",
+            "Shared folders and who can open them",
+        ),
+        example=(
+            "A program that names no publisher, updater.exe, connected to the internet since the "
+            "last check."
+        ),
+        example_label="You will see things like",
+        instruction="",
+        bundled=True,
+        page="/network-security",
+        never=(
+            "Reads what is inside your files or your network traffic. No screenshots, no "
+            "keystrokes.",
+            "Changes anything, or asks for administrator rights. You make any fix yourself.",
+            "Replaces antivirus or DDoS protection. It can miss short connections and malware.",
+        ),
+        keeps="Findings are kept encrypted on this computer for 14 days, then deleted.",
+        removal=(
+            "AIOS stops checking and deletes the findings it has kept. Nothing else on this "
+            "computer is changed. You can add the skill again at any time."
+        ),
     ),
     Entry(
         id="charts",

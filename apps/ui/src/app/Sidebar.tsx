@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { newerVersionOut } from '@/data/catalogue'
 import { useStore } from '@/lib/store'
 import { useExtras } from '@/lib/extras'
+import { useNetwork, useNetworkSkill } from '@/lib/networkSecurity'
 import { backupStatus, KEYS } from '@/lib/words'
 import { Wordmark } from '@/components/ui/brand'
 import { IconButton } from '@/components/ui/button'
@@ -59,6 +60,11 @@ export function Sidebar({ mode = 'full', onCollapse, onExpand }: { mode?: Sideba
   // and that newer version is not installed yet.
   const newModel = !!newerVersionOut(installedModels)
   const newModelUnseen = newModel && !modelsSeen
+
+  // Network security has a line only while the skill is added. Off, the line stays and says so.
+  // A dot marks something new or changed since the screen was last opened; opening the screen clears it.
+  const network = useNetworkSkill()
+  const networkNews = useNetwork((s) => s.unseen)
 
   const engine = useEngineStatus()
   const backup = backupStatus(settings)
@@ -126,6 +132,19 @@ export function Sidebar({ mode = 'full', onCollapse, onExpand }: { mode?: Sideba
         <SideLink to="/models" icon={ART.model} label="AI models" active={path.startsWith('/models')} collapsed={collapsed} tag={newModel ? { label: 'New', fresh: newModelUnseen, title: newModelUnseen ? 'A newer AI model is out' : 'A newer AI model is available' } : undefined} />
         <SideLink to="/skills" icon={ART.skills} label="Add skills to my AI" active={path.startsWith('/skills')} collapsed={collapsed} />
         <SideLink to="/resources" icon={ART.resources} label="Add resources to my AI" active={path.startsWith('/resources')} collapsed={collapsed} />
+        {network.added && (
+          <SideLink
+            to="/network-security"
+            icon={ART.network}
+            label="Network security"
+            active={path.startsWith('/network-security')}
+            collapsed={collapsed}
+            dimmed={!network.on}
+            tag={network.on ? undefined : { label: 'Off', tone: 'neutral', fresh: false, title: 'Switched off. Nothing is being checked' }}
+            dot={network.on && networkNews}
+            dotLabel="Something new since you last looked"
+          />
+        )}
       </nav>
 
       {/* Projects */}
@@ -241,6 +260,8 @@ interface SideTag {
   /** Not yet seen: solid green with a soft pulse. Seen: a quiet outline. */
   fresh: boolean
   title: string
+  /** Green is news (New). Neutral is a state (Off). */
+  tone?: 'green' | 'neutral'
 }
 
 /** One row of the menu, shared by the main lines and the projects so they line up and behave alike. */
@@ -253,7 +274,8 @@ function Count({ on, children }: { on: boolean; children: React.ReactNode }) {
   return <span className={cn('flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-2xs tabular transition-colors duration-(--duration-micro)', on ? 'bg-green-wash text-green-dark' : 'bg-ink-6 text-ink-50')}>{children}</span>
 }
 
-function SideLink({ to, icon, label, active, collapsed, dot, dotLabel, tag }: { to: string; /** A colour icon from `ART`. */ icon: string; label: string; active: boolean; collapsed: boolean; dot?: boolean; dotLabel?: string; tag?: SideTag }) {
+function SideLink({ to, icon, label, active, collapsed, dot, dotLabel, tag, dimmed }: { to: string; /** A colour icon from `ART`. */ icon: string; label: string; active: boolean; collapsed: boolean; dot?: boolean; dotLabel?: string; tag?: SideTag; /** The thing is switched off: its icon is greyed. */ dimmed?: boolean }) {
+  const neutral = tag?.tone === 'neutral'
   const inner = (
     <NavLink
       to={to}
@@ -275,7 +297,10 @@ function SideLink({ to, icon, label, active, collapsed, dot, dotLabel, tag }: { 
           alt=""
           aria-hidden
           draggable={false}
-          className={cn('size-5 transition-[filter,opacity,transform] duration-(--duration-panel) ease-(--ease-out) group-hover:scale-110', active ? '' : 'opacity-85 saturate-[0.7] group-hover:opacity-100 group-hover:saturate-100')}
+          className={cn(
+            'size-5 transition-[filter,opacity,transform] duration-(--duration-panel) ease-(--ease-out) group-hover:scale-110',
+            dimmed ? 'opacity-55 grayscale' : active ? '' : 'opacity-85 saturate-[0.7] group-hover:opacity-100 group-hover:saturate-100',
+          )}
         />
       </span>
       <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{label}</span>
@@ -287,7 +312,7 @@ function SideLink({ to, icon, label, active, collapsed, dot, dotLabel, tag }: { 
             title={tag.title}
             className={cn(
               'relative inline-flex h-[18px] shrink-0 items-center rounded-full px-1.5 text-2xs font-semibold leading-none tracking-wide transition-colors duration-(--duration-panel)',
-              tag.fresh ? 'bg-green text-white' : 'border border-green/40 text-green',
+              neutral ? 'border border-line-strong text-ink-50' : tag.fresh ? 'bg-green text-white' : 'border border-green/40 text-green',
             )}
           >
             {tag.fresh && <span aria-hidden className="tag-pulse absolute inset-0 rounded-full bg-green" />}

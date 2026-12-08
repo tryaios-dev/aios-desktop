@@ -1,6 +1,7 @@
 """The tables added in migration 0006: search index, package history, evidence receipts and
 writer state, saved downloads and engine fallbacks."""
 
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -201,8 +202,16 @@ def test_a_paused_download_is_listed_after_a_restart(
         after.post(f"/models/downloads/{tiny_entry.id}/resume")
         wait_for(after, tiny_entry.id, "done")
         assert mirror.offsets[-1] == paused["received_bytes"]
-        with db.session() as s:  # a finished download leaves no row behind
-            assert s.execute(text("SELECT count(*) FROM model_downloads")).scalar() == 0
+        # A finished download leaves no row behind. The row goes just after "done" shows (the
+        # worker reports the status, then deletes it), so a slow runner may need a moment.
+        deadline = time.monotonic() + 5
+        while True:
+            with db.session() as s:
+                rows = s.execute(text("SELECT count(*) FROM model_downloads")).scalar()
+            if rows == 0 or time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        assert rows == 0
 
 
 def test_an_interrupted_download_comes_back_paused_and_cancel_forgets_it(

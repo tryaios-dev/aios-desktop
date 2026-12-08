@@ -21,6 +21,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from tests.conftest import LAUNCH_TOKEN, LOOPBACK
+from tests.engine_support import install_test_model
 from tests.test_setup import first_run
 
 from aios_backend.__main__ import bind_loopback
@@ -181,3 +182,35 @@ def _check_stopped_and_ask_again(real: TestClient, conv: str) -> None:
     assert again.json()["assistant"]["status"] == "complete"
     assert real.app.state.engine._engine.process.pid == engine.process.pid  # type: ignore[attr-defined]
     assert real.get("/health").json()["engine"] == "ok"
+
+
+@pytest.mark.parametrize("path", ["direct", "gateway"])
+def test_removing_network_security_mid_explanation_frees_the_model_for_chat(
+    settings: Settings, db: Database, tmp_path: Path, path: str
+) -> None:
+    """Removed before the explanation's first word (the model still loading or reading): chat
+    can answer within about a second, not once that first word arrives."""
+    from tests.test_network_security import CLIENTS, FakeReader, reading, settled
+
+    s = dataclasses.replace(
+        settings, engine_root=Path(str(SERVER)).parent.parent, models_dir=tmp_path / "models"
+    )
+    install_test_model(db, Path(str(MODEL)), "test-model")
+    reader = FakeReader()
+    reader.reading = reading(shares=(CLIENTS,))
+    app = create_app(s, db, local=True, network_reader=lambda: reader)
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(app, client=LOOPBACK, headers=headers) as c:
+        conv = _conversation(c)
+        with through_the_gateway(c) if path == "gateway" else nullcontext():
+            c.post("/skills/network-security")
+            fid = settled(c, lambda st: bool(st["findings"]))["findings"][0]["id"]
+            c.post(f"/network-security/findings/{fid}/explain")
+            c.delete("/skills/network-security")
+            started = time.monotonic()
+            while app.state.generations.busy():
+                assert time.monotonic() - started < 2, "the explanation kept the model"
+                time.sleep(0.02)
+            answer = c.post(f"/conversations/{conv}/messages", json={"text": "Say hello."})
+            assert answer.status_code in (200, 201), answer.text
+            assert answer.json()["assistant"]["status"] == "complete"

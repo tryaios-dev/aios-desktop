@@ -30,6 +30,30 @@ export interface PlatformText {
   sep: string;
   /** Where the microphone is switched on. */
   soundSettings: string;
+  /** Network security: the OS's own names for what it reads and where its steps send a person. */
+  network: NetworkText;
+}
+
+export interface NetworkText {
+  /** What AIOS calls the firewall on its own screens. */
+  firewall: string;
+  /** The switch as the OS's security app labels it. */
+  firewallSwitch: string;
+  securityApp: string;
+  firewallPage: string;
+  networks: { domain: string; private: string; public: string };
+  taskManager: string;
+  taskManagerKeys: string;
+  fileExplorer: string;
+  installedApps: string;
+  remoteDesktop: string;
+  remoteDesktopPage: string;
+  fileSharing: string;
+  sharingPage: string;
+  /** Who can open a folder, named by the account's SID (the same in every language). */
+  accounts: Record<string, string>;
+  /** Why something could not be read, by the backend's reason code. */
+  reasons: { needs_administrator: string; access_denied: string; not_this_os: string; timeout: string; failed: string };
 }
 
 const WINDOWS: PlatformText = {
@@ -52,6 +76,39 @@ const WINDOWS: PlatformText = {
   installer: "Setup.exe",
   sep: "\\",
   soundSettings: "Windows sound settings",
+  network: {
+    firewall: "Windows Firewall",
+    firewallSwitch: "Microsoft Defender Firewall",
+    securityApp: "Windows Security",
+    firewallPage: "Firewall & network protection",
+    networks: { domain: "Domain network", private: "Private network", public: "Public network" },
+    taskManager: "Task Manager",
+    taskManagerKeys: "Ctrl+Shift+Esc",
+    fileExplorer: "File Explorer",
+    installedApps: "Settings › Apps › Installed apps",
+    remoteDesktop: "Remote Desktop",
+    remoteDesktopPage: "Settings › System › Remote Desktop",
+    fileSharing: "File and printer sharing",
+    sharingPage: "Settings › Network & internet › Advanced network settings › Advanced sharing settings",
+    accounts: {
+      "S-1-1-0": "Everyone",
+      "S-1-5-7": "Anyone, without signing in",
+      "S-1-5-11": "Everyone who signs in",
+      "S-1-5-32-545": "Users of this computer",
+      "S-1-5-32-544": "Administrators of this computer",
+      "S-1-5-32-546": "Guests",
+      "S-1-5-18": "Windows itself",
+      "S-1-3-0": "The owner of each file",
+    },
+    reasons: {
+      needs_administrator:
+        "Windows shows this only to an administrator. AIOS never asks for administrator rights, so it could not read it.",
+      access_denied: "Windows did not let AIOS read it.",
+      not_this_os: "Only Windows has this, and this computer is not running Windows.",
+      timeout: "Windows did not answer in time. The next check tries again.",
+      failed: "Windows answered with an error. The next check tries again.",
+    },
+  },
 };
 
 /** Platforms AIOS ships for, by id. Add an entry when another OS is ported. */

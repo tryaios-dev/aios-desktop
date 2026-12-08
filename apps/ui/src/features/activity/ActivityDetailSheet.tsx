@@ -30,6 +30,8 @@ export function ActivityDetailSheet({ row, open, onOpenChange, lookups, installe
   const isQuestion = event.event_type === 'request' && event.payload?.purpose !== 'summary'
   const aboutKnowledge = event.event_type === 'knowledge_added' || event.event_type === 'knowledge_removed'
   const sentToResource = event.event_type === 'disclosure'
+  // A skill that keeps findings (Network security): the record notes what the person did, never a finding.
+  const aboutFindings = event.payload?.skill_id === 'network-security'
   // For something sent to a linked resource: which resource it went through, when the record names it.
   const through = sentToResource && typeof event.payload?.resource === 'string' && event.payload.resource !== line.where ? event.payload.resource : null
 
@@ -94,6 +96,7 @@ export function ActivityDetailSheet({ row, open, onOpenChange, lookups, installe
         {isQuestion && <p className="mt-5 text-sm leading-5 text-ink-soft">The question and the answer are not stored here. A fingerprint of each is, so either can be proved later.</p>}
         {event.event_type === 'refusal' && <p className="mt-5 text-sm leading-5 text-ink-soft">Nothing was sent to the AI. The message stayed in the message box, ready to be sent in two parts.</p>}
         {aboutKnowledge && <p className="mt-5 text-sm leading-5 text-ink-soft">The activity record notes that this happened. It never holds what is in a document.</p>}
+        {aboutFindings && <p className="mt-5 text-sm leading-5 text-ink-soft">The activity record notes that this happened. It never holds a finding.</p>}
         {sentToResource && <p className="mt-5 text-sm leading-5 text-ink-soft">AIOS asked first, and sent this only after you allowed it. What was sent is not stored in the activity record.</p>}
 
         <Collapsible.Root key={event.seq} defaultOpen={expert} className="mt-6">

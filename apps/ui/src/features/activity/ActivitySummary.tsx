@@ -81,7 +81,7 @@ export function ActivitySummary({ rows, lastSealedAt, paused, onShowLeft, classN
   )
 }
 
-function Fact({ label, icon, className, children }: { label: string; icon?: ReactNode; className?: string; children: ReactNode }) {
+export function Fact({ label, icon, className, children }: { label: string; icon?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={cn('border-line-soft px-5 py-3.5 not-first:border-t @xl:not-first:border-t-0 @3xl:px-6', className)}>
       <dt className="label-mono">{label}</dt>

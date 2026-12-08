@@ -12,6 +12,7 @@ import { MediaView } from '@/features/media/MediaView'
 import { SearchView } from '@/features/search/SearchView'
 import { ModelsView } from '@/features/models/ModelsView'
 import { KnowledgeView } from '@/features/knowledge/KnowledgeView'
+import { NetworkSecurityView } from '@/features/network-security/NetworkSecurityView'
 import { SkillsView } from '@/features/skills/SkillsView'
 import { ResourcesView } from '@/features/resources/ResourcesView'
 import { SettingsView } from '@/features/settings/SettingsView'
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="knowledge" element={<KnowledgeView />} />
           <Route path="models" element={<ModelsView />} />
           <Route path="skills" element={<SkillsView />} />
+          <Route path="network-security" element={<NetworkSecurityView />} />
           <Route path="resources" element={<ResourcesView />} />
           <Route path="settings/:section?" element={<SettingsView />} />
           <Route path="*" element={<Navigate to="/" replace />} />

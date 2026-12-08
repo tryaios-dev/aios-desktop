@@ -1,4 +1,5 @@
-import { Plus } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { ArrowRight, Plus } from 'lucide-react'
 import { OWN_SKILL_ICON } from '@/assets/icons'
 import { cn } from '@/lib/cn'
 import { formatBytes } from '@/lib/format'
@@ -21,9 +22,11 @@ const COVER = 'static active:translate-y-0 after:absolute after:inset-0 after:ro
  * leave the page, so nothing vanishes from under the pointer.
  */
 export function SkillCard({ skill, install, added, onReview }: { skill: SkillEntry; install?: SkillInstall; added: boolean; onReview: () => void }) {
+  const navigate = useNavigate()
   const state = install ? 'adding' : added ? 'added' : 'available'
   const pct = install ? Math.floor(install.progress * 100) : 0
   const checking = install?.stage === 'checking'
+  const page = skill.page
 
   return (
     <article className={cn(CARD, state === 'available' ? CARD_LIVE : state === 'added' ? 'border-green/45' : 'border-line')}>
@@ -38,10 +41,10 @@ export function SkillCard({ skill, install, added, onReview }: { skill: SkillEnt
         </div>
       </div>
 
-      {/* How you would ask for it, set like a message you might send. */}
+      {/* How you would ask for it, set like a message you might send. A skill that is not used by asking shows what it will tell you instead. */}
       <figure className="mt-4 rounded-[14px] rounded-tl-[4px] border border-line-soft bg-paper-raised px-3.5 py-2.5">
-        <figcaption className="label-mono">Try asking</figcaption>
-        <blockquote className="mt-1 text-sm leading-5 text-ink">“{skill.example}”</blockquote>
+        <figcaption className="label-mono">{skill.example_label ?? 'Try asking'}</figcaption>
+        <blockquote className="mt-1 text-sm leading-5 text-ink">{skill.example_label ? skill.example : `“${skill.example}”`}</blockquote>
       </figure>
 
       <div className="mt-auto pt-4">
@@ -52,7 +55,8 @@ export function SkillCard({ skill, install, added, onReview }: { skill: SkillEnt
                 <p className="truncate text-sm leading-5 text-ink-soft">{skill.publisher}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Badge tone={skill.open_source ? 'green' : 'neutral'}>{skill.open_source ? `Open source · ${skill.licence}` : skill.licence}</Badge>
-                  <span className="font-mono text-xs tracking-[0.02em] tabular text-ink-50">{formatBytes(skill.size_bytes)}</span>
+                  {/* No size for a skill that ships inside AIOS: nothing is downloaded. */}
+                  {!skill.bundled && <span className="font-mono text-xs tracking-[0.02em] tabular text-ink-50">{formatBytes(skill.size_bytes)}</span>}
                 </p>
               </div>
               <Button variant="outline" size="sm" leading={<Plus className="size-3.5" strokeWidth={2.25} />} className={cn(COVER, 'shrink-0')} onClick={onReview} aria-label={`Add ${skill.name}`}>
@@ -77,7 +81,7 @@ export function SkillCard({ skill, install, added, onReview }: { skill: SkillEnt
             </div>
           )}
 
-          {state === 'added' && (
+          {state === 'added' && !page && (
             <p role="status" className="flex w-full animate-fade items-center gap-2.5 text-sm leading-5">
               <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-green text-white">
                 <DrawnTick className="size-3" />
@@ -85,6 +89,23 @@ export function SkillCard({ skill, install, added, onReview }: { skill: SkillEnt
               <span className="font-medium text-ink">Added</span>
               <span className="min-w-0 text-ink-soft">It is in your list above, turned on.</span>
             </p>
+          )}
+
+          {/* A skill with a screen of its own says where that screen is, and takes you there. */}
+          {state === 'added' && page && (
+            <div className="flex w-full animate-fade flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+              <p role="status" className="flex min-w-0 flex-1 items-start gap-2.5 text-sm leading-5">
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-green text-white">
+                  <DrawnTick className="size-3" />
+                </span>
+                <span className="min-w-0">
+                  <span className="font-medium text-ink">Added.</span> <span className="text-ink-soft">{skill.name} is now in the menu on the left.</span>
+                </span>
+              </p>
+              <Button variant="outline" size="sm" trailing={<ArrowRight className="size-3.5" />} className="shrink-0" onClick={() => navigate(page.to)}>
+                {page.open_label}
+              </Button>
+            </div>
           )}
         </div>
       </div>

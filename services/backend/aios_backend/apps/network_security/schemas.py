@@ -1,0 +1,182 @@
+"""Bodies for Network security (UI types in apps/ui/src/lib/types.ts, ``Network*``).
+
+The backend sends what was read and which rule made each finding, as codes and data. The UI
+writes every sentence (features/network-security/words.ts), so wording lives in one place and
+nothing here reads like content. The same models are what the encrypted file keeps.
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from aios_common.platforms.network import (
+    FirewallKind,
+    Part,
+    Place,
+    PublisherStatus,
+    Reason,
+    Rights,
+    Scope,
+)
+
+FindingKind = Literal[
+    "unsigned_program_connected",  # a program that names no publisher, connected since the last check
+    "listening_on_network",  # remote access, or a program that names no publisher, listening
+    "firewall_off",  # Windows Firewall off for a kind of network, and no other firewall on
+    "share_new",  # a folder shared since the last check
+    "share_unchecked",  # a shared folder whose permissions could not be read
+]
+# How the finding is marked. "new": not there at the last check. "changed": was different.
+Label = Literal["new", "changed", "listening", "firewall_off", "unchecked"]
+
+
+class PublisherOut(BaseModel):
+    status: PublisherStatus
+    name: str | None = None
+
+
+class ProgramOut(BaseModel):
+    key: str
+    name: str
+    path: str | None  # null: could not be read
+    services: list[str] = []
+    publisher: PublisherOut
+    own: bool = False
+    # When a check first saw it connected or listening, kept while it stays; at most 14 days ago.
+    first_seen: datetime | None = None
+
+
+class RemoteOut(BaseModel):
+    address: str
+    port: int
+    place: Place
+
+
+class ConnectedOut(BaseModel):
+    program: ProgramOut
+    remotes: list[RemoteOut]
+    more_remotes: int = 0
+
+
+class ListeningOut(BaseModel):
+    program: ProgramOut
+    port: int
+    scope: Scope
+
+
+class FirewallProfileOut(BaseModel):
+    kind: FirewallKind
+    on: bool | None
+
+
+class FirewallOut(BaseModel):
+    profiles: list[FirewallProfileOut]
+    others: list[str] | None  # other makers' firewalls that are on; null: could not be read
+
+
+class AccessOut(BaseModel):
+    who: str
+    sid: str
+    rights: Rights
+
+
+class ShareOut(BaseModel):
+    name: str
+    path: str | None
+    share_access: list[AccessOut] | None
+    file_access: list[AccessOut] | None
+
+
+class UncheckedOut(BaseModel):
+    part: Part
+    reason: Reason
+    item: str | None = None
+
+
+class SnapshotOut(BaseModel):
+    """Everything the last finished check read, whether or not it led to a finding."""
+
+    checked_at: datetime
+    connected: list[ConnectedOut]
+    listening: list[ListeningOut]
+    firewall: FirewallOut | None
+    shares: list[ShareOut] | None
+    unchecked: list[UncheckedOut]
+
+
+class FindingOut(BaseModel):
+    id: str
+    kind: FindingKind
+    label: Label
+    first_seen: datetime
+    last_seen: datetime
+    # What it is about; which fields are set depends on ``kind``.
+    program: ProgramOut | None = None
+    remotes: list[RemoteOut] = []
+    ports: list[int] = []
+    firewall: FirewallKind | None = None
+    # Whether another maker's firewall could be read (firewall_off): if not, it is not certain.
+    others_unknown: bool = False
+    share: ShareOut | None = None
+
+
+class ExplanationOut(BaseModel):
+    finding_id: str
+    text: str
+    model_id: str
+    made_at: datetime
+
+
+class RecheckOut(BaseModel):
+    """The result of "Check again" on one finding."""
+
+    finding_id: str
+    result: Literal["still", "gone", "failed"]
+    at: datetime
+
+
+class RunningOut(BaseModel):
+    started_at: datetime
+    part: Part
+    parts: list[Part]
+    finding_id: str | None = None  # "Check again" on this finding
+
+
+class ExplainingOut(BaseModel):
+    finding_id: str
+    text: str  # so far
+
+
+class NetworkStateOut(BaseModel):
+    added: bool
+    on: bool
+    running: RunningOut | None
+    last_check: SnapshotOut | None
+    findings: list[FindingOut]
+    explanations: list[ExplanationOut]
+    explaining: ExplainingOut | None
+    # Something new or changed since the screen was last opened (the dot in the menu).
+    unseen: bool
+    # The last check did not finish; what is shown is from ``last_check``.
+    failed_at: datetime | None
+    recheck: RecheckOut | None
+    interval_s: int
+    keep_days: int
+
+
+class CheckIn(BaseModel):
+    """``finding_id``: "Check again" on that finding (a whole check, then its result)."""
+
+    finding_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class Kept(BaseModel):
+    """What the encrypted file holds."""
+
+    version: int = 1
+    snapshot: SnapshotOut | None = None
+    findings: list[FindingOut] = []
+    explanations: list[ExplanationOut] = []
+    unseen: bool = False
+    failed_at: datetime | None = None

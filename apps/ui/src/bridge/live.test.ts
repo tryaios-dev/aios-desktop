@@ -144,6 +144,7 @@ function fakeBridge() {
     knowledge: { ...unused(), list: vi.fn(async () => []), pathOf: vi.fn(() => "") },
     resources: { ...unused(), list: vi.fn(async () => []) },
     skills: { ...unused(), list: vi.fn(async () => ({ catalogue: [], installed: [] })) },
+    networkSecurity: unused(),
     evidence: {
       ...unused(),
       list: vi.fn(async () => []),

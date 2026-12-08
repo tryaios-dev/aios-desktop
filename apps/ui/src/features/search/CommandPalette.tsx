@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router'
 import { Dialog as RDialog } from 'radix-ui'
-import { ArrowRight, CornerDownLeft, Cpu, House, LibraryBig, MessageSquare, MessageSquarePlus, Puzzle, ScrollText, Search, Settings2, Zap } from 'lucide-react'
+import { ArrowRight, CornerDownLeft, Cpu, House, LibraryBig, MessageSquare, MessageSquarePlus, Puzzle, ScrollText, Search, Settings2, Wifi, Zap } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useExtras } from '@/lib/extras'
+import { useNetworkSkill } from '@/lib/networkSecurity'
 import { useStore, useStoreShallow } from '@/lib/store'
 import type { Conversation, KnowledgeDoc, Project, SearchHit } from '@/lib/types'
 import { cn } from '@/lib/cn'
@@ -90,6 +91,7 @@ export function CommandPalette() {
   const projectMatch = matchPath('/projects/:projectId/*', location.pathname) ?? matchPath('/projects/:projectId', location.pathname)
   const currentProject = projectMatch?.params.projectId ? projectById.get(projectMatch.params.projectId) : undefined
 
+  const networkAdded = useNetworkSkill().added
   const actions = useMemo<Item[]>(() => {
     const list: Item[] = []
     if (currentProject && !currentProject.archived) {
@@ -99,6 +101,8 @@ export function CommandPalette() {
     list.push({ kind: 'action', id: 'open-knowledge', label: 'Open My secure knowledge', icon: <LibraryBig /> })
     list.push({ kind: 'action', id: 'open-skills', label: 'Add skills to my AI', icon: <Puzzle /> })
     list.push({ kind: 'action', id: 'open-resources', label: 'Add resources to my AI', icon: <Zap /> })
+    // While the skill is added. Findings are never search results.
+    if (networkAdded) list.push({ kind: 'action', id: 'open-network', label: 'Open Network security', icon: <Wifi /> })
     list.push({ kind: 'action', id: 'open-settings', label: 'Open Settings', icon: <Settings2 /> })
     list.push({ kind: 'action', id: 'open-activity', label: 'Open Activity', icon: <ScrollText /> })
     list.push({ kind: 'action', id: 'go-home', label: 'Go to Home', icon: <House /> })
@@ -106,7 +110,7 @@ export function CommandPalette() {
     const filtered = q ? list.filter((a) => a.kind === 'action' && a.label.toLowerCase().includes(q)) : list
     if (needle) filtered.push({ kind: 'action', id: 'search-everything', label: `Search everything for "${needle}"`, detail: 'All results, with filters', icon: <ArrowRight /> })
     return filtered
-  }, [currentProject, needle])
+  }, [currentProject, needle, networkAdded])
 
   const conversationItems = useMemo<Item[]>(
     () => conversations.map((c) => ({ kind: 'conversation', id: `c-${c.id}`, conversation: c, project: projectById.get(c.project_id) })),
@@ -164,6 +168,8 @@ export function CommandPalette() {
       go('/skills')
     } else if (item.id === 'open-resources') {
       go('/resources')
+    } else if (item.id === 'open-network') {
+      go('/network-security')
     } else if (item.id === 'open-settings') {
       go('/settings/general')
     } else if (item.id === 'open-activity') {

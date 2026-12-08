@@ -7,10 +7,15 @@ it has passed the release checks (docs/platforms.md). No other backend code chan
 
 import subprocess
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import psutil
+
+if TYPE_CHECKING:
+    from aios_common.platforms.network import NetworkReader
 
 
 class UnsupportedPlatform(RuntimeError):
@@ -91,3 +96,11 @@ class Platform(ABC):
     def kill_on_close_job(self) -> ChildJob:
         """A job whose processes die with this process (IPC-50). Base: none."""
         return ChildJob()
+
+    def network_reader(self, own_pids: Iterable[int] = ()) -> "NetworkReader":
+        """What the Network security skill reads (connections, listening ports, firewall,
+        shared folders), never with administrator rights. ``own_pids``: AIOS's own processes,
+        shown as one program. Base: connections and ports only."""
+        from aios_common.platforms.network import NetworkReader
+
+        return NetworkReader(own_pids)

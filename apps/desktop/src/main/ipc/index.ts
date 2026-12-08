@@ -5,6 +5,7 @@ import { chatHandlers, evidenceHandlers, searchHandlers } from "./chat.js";
 import { knowledgeHandlers } from "./knowledge.js";
 import { mediaHandlers } from "./media.js";
 import { modelsHandlers } from "./models.js";
+import { networkSecurityHandlers } from "./networkSecurity.js";
 import { projectsHandlers, workspacesHandlers } from "./projects.js";
 import { resourcesHandlers } from "./resources.js";
 import { settingsHandlers } from "./settings.js";
@@ -27,6 +28,7 @@ export const handlers: Record<string, Handler> = {
   ...evidenceHandlers,
   ...knowledgeHandlers,
   ...skillsHandlers,
+  ...networkSecurityHandlers,
   ...resourcesHandlers,
   ...modelsHandlers,
   ...voiceHandlers,

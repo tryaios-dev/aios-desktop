@@ -21,6 +21,9 @@ from aios_backend.apps.models.downloads import Downloads
 from aios_backend.apps.models.engine import LocalEngine
 from aios_backend.apps.models.mirror import ModelMirror
 from aios_backend.apps.models.router import router as models_router
+from aios_backend.apps.network_security import repository as network_repository
+from aios_backend.apps.network_security import service as network_service
+from aios_backend.apps.network_security.router import router as network_router
 from aios_backend.apps.projects.router import router as projects_router
 from aios_backend.apps.resources import service as resources_service
 from aios_backend.apps.resources.router import router as resources_router
@@ -33,7 +36,7 @@ from aios_backend.apps.voice.router import router as voice_router
 from aios_backend.apps.voice.service import Recordings as VoiceRecordings
 from aios_backend.apps.voice.service import Sessions as VoiceSessions
 from aios_backend.components import Components, ComponentState
-from aios_backend.config import Settings
+from aios_backend.config import Profile, Settings
 from aios_backend.engine import EngineManager
 from aios_backend.errors import AppError
 from aios_backend.evidence import process as writer_process
@@ -48,8 +51,10 @@ from aios_backend.routes import VERSION
 from aios_backend.routes import router as system_router
 from aios_backend.runtime import Generations
 from aios_backend.voice import VoiceManager
+from aios_common import platforms
 from aios_common.asgi_auth import LoopbackTokenMiddleware
 from aios_common.logging import file_handler, get_logger, log_event
+from aios_common.platforms.network import NetworkReader
 from db.session import Database
 from db.sqlcipher import DatabaseKeyMissing
 
@@ -149,6 +154,7 @@ def create_app(
     signing_seed: Callable[[], bytes] | None = None,
     local: bool = False,
     media: MediaSource | None = None,
+    network_reader: Callable[[], NetworkReader] | None = None,
 ) -> FastAPI:
     """The seams below are None until their modules exist; the endpoints then answer 409/503.
 
@@ -160,6 +166,8 @@ def create_app(
     Without either, evidence stays queued in the outbox (pending) and export answers 503.
     ``media``: what makes pictures and videos (R-7): the provider router in front of the company
     server's media service (backend.exe), or a fake in tests. None: ``media_unavailable``.
+    ``network_reader``: what the Network security skill reads (tests pass a fake); by default
+    this computer, through the platform layer.
     ``local``: answer with the installed model through the engine and download models from
     their origin (backend.exe, ``aios-backend serve``); seams passed explicitly still win.
     """
@@ -205,6 +213,7 @@ def create_app(
         await asyncio.to_thread(remember_resource_models, database)
         await manager.startup()  # ends orphaned engines (IPC-52), starts the watcher
         await voice.startup()  # the same for whisper-server (IPC-38)
+        app.state.network.start()  # checks only while the Network security skill is on
         # Memory, processor, disk: milliseconds, read before the app asks, so it shows them.
         engine_api = app.state.local_engine
         await asyncio.to_thread(reread_hardware, database, settings, engine_api, False)
@@ -239,6 +248,7 @@ def create_app(
                 log_event(log, "shutdown_checkpoint_failed", error_code=type(exc).__name__)
         if child is not None:
             child.stop()
+        await asyncio.to_thread(app.state.network.close)
         await app.state.voice_sessions.close()
         await app.state.voice_recordings.close()
         await voice.shutdown()
@@ -278,6 +288,15 @@ def create_app(
     # fixed development seed. Tests that rotate keys pass their own.
     app.state.signing_seed = signing_seed
     app.state.downloads = Downloads()
+    desktop = settings.profile == Profile.DESKTOP
+    app.state.network = network_service.NetworkChecks(
+        database,
+        network_repository.Store(settings),
+        network_reader
+        or (lambda: platforms.current().network_reader(network_service.own_pids(desktop))),
+        app.state.generations,
+        lambda: app.state.answers,
+    )
     register_error_handlers(app)
     app.include_router(system_router)
     for router in (
@@ -293,6 +312,7 @@ def create_app(
         skills_router,
         resources_router,
         voice_router,
+        network_router,
     ):
         app.include_router(router)
     app.add_middleware(LoopbackTokenMiddleware, public_paths=settings.public_paths)

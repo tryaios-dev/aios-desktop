@@ -22,6 +22,13 @@ class SkillEntryOut(BaseModel):
     own: bool = False
     # False: listed, but it cannot be added in this build yet.
     available: bool = True
+    # A skill with a screen of its own (Network security); see catalogue.Entry.
+    bundled: bool = False
+    page: str | None = None
+    example_label: str | None = None
+    never: list[str] = []
+    keeps: str | None = None
+    removal: str | None = None
 
 
 class InstalledSkillOut(BaseModel):

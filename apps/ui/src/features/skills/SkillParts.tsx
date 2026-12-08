@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Ban, FileAudio, FileText, Laptop, MessageSquareText, Mic, Sheet } from 'lucide-react'
+import { Ban, BrickWall, Clock, Ear, FileAudio, FileText, FolderOpen, Globe, Laptop, MessageSquareText, Mic, Minus, Sheet } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { SKILL_CATEGORY_ICON, SKILL_ICON } from '@/assets/icons'
 import { formatBytes } from '@/lib/format'
@@ -33,6 +33,11 @@ export function SkillTile({ id, category, size = 'md', dimmed, className }: { /*
 
 function iconForUse(use: string): ReactNode {
   const text = use.toLowerCase()
+  // What Network security reads: connected programs, programs that listen, the firewall, shared folders.
+  if (text.includes('connected to')) return <Globe />
+  if (text.includes('waiting for connections')) return <Ear />
+  if (text.includes('firewall')) return <BrickWall />
+  if (text.includes('shared folder')) return <FolderOpen />
   if (text.includes('microphone')) return <Mic />
   if (text.includes('recording')) return <FileAudio />
   if (text.includes('spreadsheet')) return <Sheet />
@@ -78,6 +83,40 @@ export function RunsHere({ className }: { className?: string }) {
   )
 }
 
+/* ---------------- What it never does, and what it keeps ---------------- */
+
+/**
+ * For a skill that works by itself: the things it never does, set as plainly as what it can use.
+ * Neutral, not red: these are limits the skill keeps to, not warnings.
+ */
+export function NeverList({ items, className }: { items: string[]; className?: string }) {
+  return (
+    <section className={className}>
+      <h3 className="label-mono">It never</h3>
+      <ul className="mt-2 overflow-hidden rounded-lg border border-line bg-white">
+        {items.map((item) => (
+          <li key={item} className="flex items-start gap-3 border-b border-line-soft px-3.5 py-2.5 last:border-b-0">
+            <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md border border-line-soft bg-paper-raised text-ink-50 [&>svg]:size-3.5 [&>svg]:stroke-[1.75]">
+              <Minus />
+            </span>
+            <span className="min-w-0 flex-1 py-1 text-sm leading-5 text-ink">{item}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** What a skill keeps and for how long, in one quiet line. */
+export function KeepsNote({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <p className={cn('flex items-center gap-2.5 rounded-lg border border-line bg-paper-raised px-3.5 py-2.5 text-sm leading-5 text-ink-soft', className)}>
+      <Clock className="size-4 shrink-0 text-ink-50" strokeWidth={1.75} aria-hidden />
+      {children}
+    </p>
+  )
+}
+
 /* ---------------- Who made it ---------------- */
 
 export function SkillFacts({ skill, className }: { skill: SkillEntry; className?: string }) {
@@ -93,7 +132,8 @@ export function SkillFacts({ skill, className }: { skill: SkillEntry; className?
       ),
     },
     { k: 'Version', v: skill.version, mono: true },
-    { k: 'Size', v: formatBytes(skill.size_bytes), mono: true },
+    // A skill that ships inside AIOS has no size: nothing is downloaded when it is added.
+    ...(skill.bundled ? [] : [{ k: 'Size', v: formatBytes(skill.size_bytes), mono: true }]),
   ]
   return (
     <dl className={cn('grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4', className)}>
