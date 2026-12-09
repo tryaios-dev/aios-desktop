@@ -76,6 +76,8 @@ class Conversation(Timestamps, Base):
     model_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False)
     last_message_preview: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Search the web, switched on for this conversation only (F1, R1): off in every new one.
+    web_search: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Fields this version does not understand, kept from an imported Project Package and written
     # back on export (MVP 9.5), plus the original classification source of an imported item.
     extensions: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
@@ -298,6 +300,32 @@ class LinkedResource(Timestamps, Base):
     # The chat models its key can use, as the provider listed them at link time: a JSON list of
     # model ids (None: not known; the resource's own models are offered).
     models: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A web search service's search language (Staan's market, Brave's search_lang); None for a
+    # model, or the service's default.
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class WebSearch(Base):
+    """One search sent to a web search service (B8): it counts once towards the month's usage
+    and the monthly limit, and its words and pages stay with the answer that used them. Kept
+    when the conversation or the message goes (``SET NULL``): the month's count must not drop.
+    Never the page text, only each page's title and address."""
+
+    __tablename__ = "web_searches"
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True)
+    service: Mapped[str] = mapped_column(String(32), index=True)  # staan | brave
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # The answer that used it, set when the answer is written; None until then, or for the key
+    # check made when the service was linked.
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    words: Mapped[str] = mapped_column(Text)  # exactly what was sent, after the person's check
+    pages: Mapped[str] = mapped_column(Text, default="[]")  # JSON: [{"title", "url"}]
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
 class LinkedModelPrice(Timestamps, Base):

@@ -1,12 +1,14 @@
 import { clipboard, shell } from "electron";
 import { z } from "zod";
-import { Id, LinkedResource, PriceList } from "@aios/bridge-contract";
+import { Id, LinkedResource, PriceList, SearchService } from "@aios/bridge-contract";
 import type { Handler } from "./index.js";
 
 const resource = (id: unknown) => `/resources/${encodeURIComponent(Id.parse(id))}`;
 const limit = z.number().min(0).max(100_000).nullable();
 // Printable, no spaces: what an API key (bearer token) can hold. Same rule as the backend.
 const apiKey = z.string().regex(/^[\x21-\x7e]{16,512}$/);
+// A web search service's search language code (Staan's market, Brave's search_lang).
+const language = z.string().regex(/^[a-z]{2}(-[a-z]{2,4})?$/);
 
 /**
  * The providers' own sites (price pages and API key pages, from the price list). Only these open,
@@ -27,6 +29,10 @@ const PROVIDER_SITES = new Set([
   "platform.moonshot.ai",
   "docs.perplexity.ai",
   "www.perplexity.ai",
+  "staan.ai",
+  "docs.staan.ai",
+  "brave.com",
+  "api-dashboard.search.brave.com",
 ]);
 const providerPage = z
   .string()
@@ -44,12 +50,14 @@ export const resourcesHandlers: Record<string, Handler> = {
   "resources.list": async (b) => z.array(LinkedResource).parse(await b.client.request("GET", "/resources")),
   // The key the person copied (Option 1: their own account; AIOS provides no key). The clipboard is
   // emptied only when its key was sent.
-  "resources.link": async (b, id, monthlyLimit) => {
+  "resources.link": async (b, id, monthlyLimit, searchLanguage) => {
+    const chosen = language.optional().parse(searchLanguage ?? undefined);
     const key = apiKey.safeParse(clipboard.readText().trim());
     const linked = LinkedResource.parse(
       await b.client.request("POST", `${resource(id)}/link`, {
         api_key: key.success ? key.data : null,
         monthly_limit: limit.parse(monthlyLimit),
+        ...(chosen ? { language: chosen } : {}),
       }),
     );
     if (key.success) clipboard.clear();
@@ -62,6 +70,12 @@ export const resourcesHandlers: Record<string, Handler> = {
     LinkedResource.parse(
       await b.client.request("PATCH", resource(id), { monthly_limit: limit.parse(monthlyLimit) }),
     ),
+  "resources.setLanguage": async (b, id, searchLanguage) =>
+    LinkedResource.parse(
+      await b.client.request("PATCH", `${resource(id)}/language`, { language: language.parse(searchLanguage) }),
+    ),
+  "resources.searchServices": async (b) =>
+    z.array(SearchService).parse(await b.client.request("GET", "/resources/search-services")),
   "resources.prices": async (b) => PriceList.parse(await b.client.request("GET", "/resources/prices")),
   "resources.checkPrices": async (b) =>
     PriceList.parse(await b.client.request("POST", "/resources/prices/check")),

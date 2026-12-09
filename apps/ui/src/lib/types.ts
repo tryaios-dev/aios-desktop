@@ -304,7 +304,8 @@ export interface AllowlistEntry {
   id?: string
   host: string
   purpose: string
-  kind: 'fixed' | 'configured' | 'linked'
+  /** 'search': a web search service, open only while it is linked and web search is allowed. */
+  kind: 'fixed' | 'configured' | 'linked' | 'search'
   enabled: boolean
 }
 
@@ -312,6 +313,8 @@ export interface Settings {
   update_check: boolean
   catalogue_check: boolean
   safe_mode_cpu: boolean
+  /** Web search for the whole app (R1). Missing (an older backend): on. */
+  allow_web_search?: boolean
   default_model_id: string | null
   /** Voice: the languages the person speaks, main first (Whisper codes). Null until chosen. */
   voice_languages: string[] | null
@@ -427,6 +430,8 @@ export interface UpdateNotice {
 /** Where the first-run wizard was when the app last closed (decision D13). */
 export interface SetupProgress {
   step: number
+  /** The step by name. Missing (saved by an older version): `step` counts the steps of that version. */
+  stepId?: string
   /** The key was shown but the user had not confirmed saving it. A new key is issued on return. */
   keyShownUnconfirmed: boolean
 }
@@ -506,7 +511,7 @@ export interface InstalledSkill {
   enabled: boolean
 }
 
-export type ResourceKind = 'model' | 'video'
+export type ResourceKind = 'model' | 'video' | 'search'
 
 export interface ResourceEntry {
   id: string
@@ -527,7 +532,10 @@ export interface ResourceEntry {
 }
 
 /** A linked resource a conversation can be moved to (not a video resource). */
-export const isChatResource = (r: { kind?: string }) => r.kind !== 'video'
+export const isChatResource = (r: { kind?: string }) => r.kind !== 'video' && r.kind !== 'search'
+
+/** A linked web search service (Staan, Brave Search). */
+export const isSearchResource = (r: { kind?: string }) => r.kind === 'search'
 
 /** One model of a linked resource (Claude Opus, GPT-6.2 Sol, ...) with its usage this month. */
 export interface ResourceModel {
@@ -559,7 +567,7 @@ export interface LinkedResource {
   name?: string
   model_id?: string
   linked_at: string
-  /** Monthly spending limit in US dollars; null means none was set. */
+  /** Monthly spending limit in `currency` (US dollars when missing); null means none was set. */
   monthly_limit: number | null
   /** This month: tokens x the company's price per million tokens (0 while no price is set). */
   spent: number
@@ -570,8 +578,16 @@ export interface LinkedResource {
   /** The company's price per million tokens; null: not set. */
   price_in?: number | null
   price_out?: number | null
-  /** "chat" (missing: chat) or "video": makes videos in Images & video. */
-  kind?: 'chat' | 'video'
+  /** "chat" (missing: chat), "video": makes videos in Images & video, or "search": a web search
+   * service (uses = searches; spent = this month's searches at list price, free part included). */
+  kind?: 'chat' | 'video' | 'search'
+  currency?: 'EUR' | 'USD'
+  /** A web search service, this month: searches, and what is left to pay above the free part. */
+  searches?: number
+  to_pay?: number
+  /** A web search service's search language: its code and name. */
+  language?: string | null
+  language_name?: string | null
   /** This calendar month, a video resource: videos made and their seconds. */
   videos?: number
   video_seconds?: number
@@ -599,6 +615,25 @@ export interface ProviderPrices {
   headline: string | null
   note: string | null
   models: ModelPrice[]
+}
+
+/** A web search service a person can link (Staan, Brave Search), at its list price. */
+export interface SearchService {
+  id: string
+  name: string
+  company: string
+  host: string
+  currency: 'EUR' | 'USD'
+  /** One search with page text. */
+  price: number
+  /** Given free each month, in `currency`. */
+  free: number
+  /** The monthly limits to choose from; the first is the free part. */
+  limits: number[]
+  languages: Array<{ code: string; name: string }>
+  default_language: string
+  /** YYYY-MM-DD */
+  checked: string
 }
 
 export interface PriceList {

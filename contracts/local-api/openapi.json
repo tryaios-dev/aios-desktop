@@ -95,7 +95,8 @@
             "enum": [
               "fixed",
               "configured",
-              "linked"
+              "linked",
+              "search"
             ],
             "title": "Kind",
             "type": "string"
@@ -2643,6 +2644,22 @@
         "title": "KnowledgeDocOut",
         "type": "object"
       },
+      "LanguageIn": {
+        "description": "A web search service's new search language, used from the next search.",
+        "properties": {
+          "language": {
+            "maxLength": 16,
+            "minLength": 2,
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "LanguageIn",
+        "type": "object"
+      },
       "Licence": {
         "properties": {
           "licence": {
@@ -2667,7 +2684,7 @@
         "type": "object"
       },
       "LimitIn": {
-        "description": "A new monthly spending limit in US dollars; null: no limit.",
+        "description": "A new monthly spending limit in the resource's currency (US dollars, or euros for Staan);\nnull: no limit (not offered for a web search service).",
         "properties": {
           "monthly_limit": {
             "anyOf": [
@@ -2701,6 +2718,19 @@
             ],
             "title": "Api Key"
           },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "monthly_limit": {
             "anyOf": [
               {
@@ -2720,6 +2750,15 @@
       },
       "LinkedResourceOut": {
         "properties": {
+          "currency": {
+            "default": "USD",
+            "enum": [
+              "EUR",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2728,10 +2767,33 @@
             "default": "chat",
             "enum": [
               "chat",
-              "video"
+              "video",
+              "search"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "language_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Name"
           },
           "linked_at": {
             "format": "date-time",
@@ -2787,8 +2849,18 @@
             ],
             "title": "Price Out"
           },
+          "searches": {
+            "default": 0,
+            "title": "Searches",
+            "type": "integer"
+          },
           "spent": {
             "title": "Spent",
+            "type": "number"
+          },
+          "to_pay": {
+            "default": 0.0,
+            "title": "To Pay",
             "type": "number"
           },
           "tokens_in": {
@@ -5283,6 +5355,99 @@
         "title": "SearchHit",
         "type": "object"
       },
+      "SearchLanguageOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "SearchLanguageOut",
+        "type": "object"
+      },
+      "SearchServiceOut": {
+        "description": "A web search service a person can link, with its list price (AIOS adds nothing).",
+        "properties": {
+          "checked": {
+            "format": "date",
+            "title": "Checked",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "EUR",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "default_language": {
+            "title": "Default Language",
+            "type": "string"
+          },
+          "free": {
+            "title": "Free",
+            "type": "number"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/SearchLanguageOut"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "company",
+          "host",
+          "currency",
+          "price",
+          "free",
+          "limits",
+          "languages",
+          "default_language",
+          "checked"
+        ],
+        "title": "SearchServiceOut",
+        "type": "object"
+      },
       "SendIn": {
         "properties": {
           "allowed": {
@@ -5321,6 +5486,11 @@
       },
       "SettingsOut": {
         "properties": {
+          "allow_web_search": {
+            "default": true,
+            "title": "Allow Web Search",
+            "type": "boolean"
+          },
           "app_version": {
             "title": "App Version",
             "type": "string"
@@ -5431,6 +5601,17 @@
       "SettingsPatch": {
         "description": "Only the fields sent change. ``default_model_id: null`` clears the default.",
         "properties": {
+          "allow_web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Web Search"
+          },
           "catalogue_check": {
             "anyOf": [
               {
@@ -9839,7 +10020,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "The cloud AI models linked to this AIOS",
+        "summary": "The cloud AI models and web search services linked",
         "tags": [
           "resources"
         ]
@@ -9882,6 +10063,31 @@
           }
         },
         "summary": "Try to fetch a newer price list (Check again)",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/resources/search-services": {
+      "get": {
+        "operationId": "search_services_resources_search_services_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchServiceOut"
+                  },
+                  "title": "Response Search Services Resources Search Services Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The web search services a person can link, with list prices and languages",
         "tags": [
           "resources"
         ]
@@ -9967,6 +10173,58 @@
           }
         },
         "summary": "Change the monthly spending limit",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/resources/{resource_id}/language": {
+      "patch": {
+        "operationId": "set_language_resources__resource_id__language_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedResourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change a web search service's search language (from the next search)",
         "tags": [
           "resources"
         ]

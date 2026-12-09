@@ -47,8 +47,8 @@ def record_update_check(body: UpdateCheckIn, session: DbSession) -> SettingsOut:
 
 
 @router.get("/system/network", summary="Every host AIOS may connect to")
-def network(settings: AppSettings) -> list[AllowlistEntry]:
-    return service.allowlist(settings)
+def network(session: DbSession, settings: AppSettings) -> list[AllowlistEntry]:
+    return service.network(session, settings)
 
 
 @router.post(

@@ -86,9 +86,11 @@ const bridge: AiosBridge = {
   },
   resources: {
     list: () => invoke("resources.list"),
-    link: (id, monthlyLimit) => invoke("resources.link", id, monthlyLimit),
+    link: (id, monthlyLimit, language) => invoke("resources.link", id, monthlyLimit, language),
     unlink: (id) => invoke("resources.unlink", id),
     setLimit: (id, monthlyLimit) => invoke("resources.setLimit", id, monthlyLimit),
+    setLanguage: (id, language) => invoke("resources.setLanguage", id, language),
+    searchServices: () => invoke("resources.searchServices"),
     prices: () => invoke("resources.prices"),
     checkPrices: () => invoke("resources.checkPrices"),
     openPage: (url) => invoke("resources.openPage", url),

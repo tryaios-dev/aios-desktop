@@ -42,6 +42,7 @@ EDITABLE = (
     "update_check",
     "catalogue_check",
     "safe_mode_cpu",
+    "allow_web_search",
     "default_model_id",
     "voice_languages",
 )
@@ -63,6 +64,7 @@ def get(session: Session) -> SettingsOut:
         update_check=row.update_check,
         catalogue_check=row.catalogue_check,
         safe_mode_cpu=row.safe_mode_cpu,
+        allow_web_search=row.allow_web_search,
         default_model_id=row.default_model_id,
         voice_languages=row.voice_languages.split(",") if row.voice_languages else None,
         last_update_check=row.last_update_check,
@@ -123,15 +125,22 @@ def record_update_check(
     return get(session)
 
 
-def _enabled(settings: Settings, kind: str, flow_id: str) -> bool:
+def _enabled(settings: Settings, kind: str, flow_id: str, web_search: bool) -> bool:
     if kind == "configured":
         return settings.company_ai
     if kind == "linked":  # only while that resource is linked (its key is in the key store)
         return linked.is_linked(linked.resource_of_flow(flow_id))
+    if kind == "search":  # only while it is linked and web search is allowed (R1, B6)
+        return web_search and linked.is_linked(linked.resource_of_flow(flow_id))
     return True
 
 
-def allowlist(settings: Settings) -> list[AllowlistEntry]:
+def network(session: Session, settings: Settings) -> list[AllowlistEntry]:
+    """Every host AIOS may connect to, each on or off now (Settings > Privacy and connections)."""
+    return allowlist(settings, web_search=repo.load(session).allow_web_search)
+
+
+def allowlist(settings: Settings, web_search: bool = True) -> list[AllowlistEntry]:
     return [
         AllowlistEntry(
             id=flow_id,
@@ -139,7 +148,7 @@ def allowlist(settings: Settings) -> list[AllowlistEntry]:
             port=port,
             purpose=purpose,
             kind=kind,
-            enabled=_enabled(settings, kind, flow_id),
+            enabled=_enabled(settings, kind, flow_id, web_search),
         )
         for flow_id, host, port, purpose, kind in ALLOWLIST
     ]

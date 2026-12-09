@@ -589,6 +589,14 @@ export async function refreshResources(): Promise<void> {
   useExtras.setState({ linkedResources: linked });
 }
 
+/** GET /resources/search-services: the web search services a person can link. */
+export async function refreshSearchServices(): Promise<void> {
+  const current = ticket("search-services");
+  const found = await bridge().resources.searchServices();
+  if (!current()) return;
+  useExtras.setState({ searchServices: found });
+}
+
 /** The providers' list prices (Option 1). ``check``: first try to fetch a newer list (Check again). */
 export async function refreshPrices(check = false): Promise<void> {
   const current = ticket("prices");

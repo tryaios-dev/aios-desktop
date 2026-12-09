@@ -360,6 +360,9 @@ export const Settings = z.object({
   update_check: z.boolean(),
   catalogue_check: z.boolean(),
   safe_mode_cpu: z.boolean(),
+  /** Web search for the whole app (R1): off, Search the web cannot be switched on anywhere.
+   * Missing (an older backend): on. */
+  allow_web_search: z.boolean().optional(),
   default_model_id: z.string().nullable(),
   /** Voice: the languages the person speaks, main first (Whisper codes); null until chosen. */
   voice_languages: z.array(z.string()).nullable(),
@@ -377,6 +380,7 @@ export const SettingsPatch = z
     update_check: z.boolean(),
     catalogue_check: z.boolean(),
     safe_mode_cpu: z.boolean(),
+    allow_web_search: z.boolean(),
     default_model_id: z.string().min(1).max(100).nullable(),
     /** Empty or null: no choice, the computer's languages are used. */
     voice_languages: z
@@ -420,8 +424,18 @@ export const LinkedResource = z.object({
   price_in: z.number().nullable().optional(),
   price_out: z.number().nullable().optional(),
   /** "chat": a cloud AI model to talk to; "video": makes videos in Images & video (uses = videos
-   * made, price_in = price per second of video). Missing: chat. */
-  kind: z.enum(["chat", "video"]).optional(),
+   * made, price_in = price per second of video); "search": a web search service (uses =
+   * searches, spent = this month's searches at list price in `currency`, free part included).
+   * Missing: chat. */
+  kind: z.enum(["chat", "video", "search"]).optional(),
+  /** The currency of `spent` and `monthly_limit`. Missing: US dollars. */
+  currency: z.enum(["EUR", "USD"]).optional(),
+  /** A web search service, this month: searches, and what is left to pay above the free part. */
+  searches: z.number().int().optional(),
+  to_pay: z.number().optional(),
+  /** A web search service's search language: its code and name. */
+  language: z.string().nullable().optional(),
+  language_name: z.string().nullable().optional(),
   /** This calendar month, a video resource: videos made and their seconds. */
   videos: z.number().int().optional(),
   video_seconds: z.number().optional(),
@@ -429,6 +443,26 @@ export const LinkedResource = z.object({
   models: z.array(ResourceModel).optional(),
 });
 export type LinkedResource = z.infer<typeof LinkedResource>;
+
+/** A web search service a person can link (Staan, Brave Search), at its list price. */
+export const SearchService = z.object({
+  id: z.string(),
+  name: z.string(),
+  company: z.string(),
+  host: z.string(),
+  currency: z.enum(["EUR", "USD"]),
+  /** One search with page text. */
+  price: z.number(),
+  /** Given free each month, in `currency`. */
+  free: z.number(),
+  /** The monthly limits to choose from; the first is the free part. */
+  limits: z.array(z.number()),
+  languages: z.array(z.object({ code: z.string(), name: z.string() })),
+  default_language: z.string(),
+  /** When the prices and languages were read from the service's own pages (YYYY-MM-DD). */
+  checked: z.string(),
+});
+export type SearchService = z.infer<typeof SearchService>;
 
 /** The providers' own list prices in US dollars per million tokens (Option 1): AIOS adds nothing. */
 export const ModelPrice = z.object({
@@ -469,7 +503,8 @@ export const AllowlistEntry = z.object({
   host: z.string(),
   port: z.number().int(),
   purpose: z.string(),
-  kind: z.enum(["fixed", "configured", "linked"]),
+  /** "search": a web search service, open only while it is linked and web search is allowed. */
+  kind: z.enum(["fixed", "configured", "linked", "search"]),
   enabled: z.boolean(),
 });
 export type AllowlistEntry = z.infer<typeof AllowlistEntry>;
@@ -1218,11 +1253,16 @@ export interface AiosBridge {
   /** Add resources to my AI: cloud AI models linked with their own API key. */
   resources: {
     list(): Promise<LinkedResource[]>;
-    /** Links with the API key on the clipboard (read by Electron main, never by the window). */
-    link(id: string, monthlyLimit: number | null): Promise<LinkedResource>;
+    /** Links with the API key on the clipboard (read by Electron main, never by the window). A web
+     * search service also takes its search language. */
+    link(id: string, monthlyLimit: number | null, language?: string): Promise<LinkedResource>;
     unlink(id: string): Promise<void>;
-    /** A new monthly spending limit in US dollars; null: no limit. */
+    /** A new monthly spending limit in the resource's currency; null: no limit. */
     setLimit(id: string, monthlyLimit: number | null): Promise<LinkedResource>;
+    /** A web search service's new search language, used from the next search. */
+    setLanguage(id: string, language: string): Promise<LinkedResource>;
+    /** The web search services a person can link, with list prices and languages. */
+    searchServices(): Promise<SearchService[]>;
     /** The providers' list prices on this computer, dated. */
     prices(): Promise<PriceList>;
     /** Try to fetch a newer price list (Check again). */

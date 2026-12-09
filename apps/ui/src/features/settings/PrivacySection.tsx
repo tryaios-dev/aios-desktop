@@ -10,7 +10,10 @@ import type { AllowlistEntry, Settings } from '@/lib/types'
 import { CATALOGUE } from '@/data/catalogue'
 import { BUILT_IN_RULES } from '@/data/stack'
 import { Badge, StatusDot } from '@/components/ui/chips'
-import { Ledger, NumberedList, PanelNote, PathValue, SettingGroup, SettingPanel } from './SettingRow'
+import { Switch } from '@/components/ui/fields'
+import { api } from '@/lib/api'
+import { SEARCH_RESOURCES } from '@/data/resources'
+import { Ledger, NumberedList, PanelNote, PathValue, SettingGroup, SettingPanel, SettingRow } from './SettingRow'
 import { Advanced } from './shared'
 import { MaskingSection } from './MaskingSection'
 import { platform } from '@/lib/platform'
@@ -66,7 +69,23 @@ function describe(entry: AllowlistEntry, settings: Settings, publishers: string[
     return { what: 'Downloading an AI model you install', whatDetail: 'Directly from its publisher', when: 'Only when you install an AI model or update one. AIOS checks it before using it.' }
   }
   if (entry.kind === 'configured') return { what: 'Your company server', when: 'Only while a conversation you chose to run there is being answered.' }
+  if (entry.kind === 'search') {
+    const name = searchName(entry)
+    const allowed = settings.allow_web_search !== false
+    const when = entry.enabled
+      ? 'Only after you check the words, in a conversation where Search the web is on.'
+      : !allowed
+        ? 'Never, while web search is turned off above.'
+        : `Never, until you link ${name} in Add resources to my AI.`
+    return { what: 'Searching the web', whatDetail: `${name}, with your own key`, when }
+  }
   return { what: entry.purpose, when: 'When needed.' }
+}
+
+/** The search service an allowlist row belongs to ("linked-staan" is Staan). */
+function searchName(entry: AllowlistEntry): string {
+  const id = entry.id?.replace(/^linked-/, '')
+  return SEARCH_RESOURCES.find((r) => r.id === id)?.name ?? entry.purpose
 }
 
 /** Privacy and connections: the promise, the four rules, everything AIOS connects to and when, and the limits. */
@@ -77,6 +96,8 @@ export function PrivacySection() {
   const company = useStore((s) => s.health.company)
   // Linked resources: none until the backend has resources (proposed: GET /resources).
   const linked = useExtras((s) => s.linkedResources)
+  const searchLinked = linked.find((l) => l.kind === 'search')
+  const webSearchOn = settings.allow_web_search !== false
 
   const connections = useMemo<Connection[]>(() => {
     const rows: Connection[] = []
@@ -94,6 +115,8 @@ export function PrivacySection() {
     }
     // The company server is lab-only in this version: it is listed only where it is switched on.
     rows.push(...allowlist.filter((e) => e.kind === 'configured' && e.enabled).map(builtIn))
+    // Both web search services are always listed; each is closed until it is linked (B6).
+    rows.push(...allowlist.filter((e) => e.kind === 'search').map(builtIn))
     return rows
   }, [allowlist, settings])
 
@@ -108,7 +131,7 @@ export function PrivacySection() {
               Nothing leaves this computer unless you say so.
             </h3>
             <p className="mt-1.5 max-w-2xl text-sm leading-5 text-ink-soft">
-              AIOS goes online only to check for updates and to download an AI model you install. An AI model is downloaded directly from its publisher, and AIOS checks it before using it. Anything sent to a resource you have linked needs your say-so each time, and appears in Activity.
+              AIOS goes online only to check for updates and to download an AI model you install. An AI model is downloaded directly from its publisher, and AIOS checks it before using it. Anything sent to a resource you have linked needs your say-so each time, and appears in Activity. A web search sends only the words you have checked, to the search service you linked.
             </p>
           </div>
         </div>
@@ -125,6 +148,28 @@ export function PrivacySection() {
         <SettingPanel>
           <NumberedList items={BUILT_IN_RULES.map((rule) => ({ title: rule }))} />
           <PanelNote>Enforced by AIOS in this version. Your own rules come later.</PanelNote>
+        </SettingPanel>
+      </SettingGroup>
+
+      <SettingGroup title="Web search" description="Off in every new conversation. You switch it on under the message box, and you check the words before each search.">
+        <SettingPanel>
+          <SettingRow
+            label="Allow web search"
+            htmlFor="settings-allow-web-search"
+            hint={
+              webSearchOn
+                ? 'Turn this off and Search the web cannot be switched on in any conversation. AIOS then makes no connection to a search service.'
+                : 'Search the web cannot be switched on in any conversation, and AIOS makes no connection to a search service. Answers already given keep their sources.'
+            }
+            control={<Switch id="settings-allow-web-search" checked={webSearchOn} onCheckedChange={(v) => api.settings.update({ allow_web_search: v })} />}
+          />
+          <PanelNote>
+            {searchLinked ? `${searchLinked.name} is linked. Its key, search language and monthly limit are in ` : 'No search service is linked yet. Link Staan or Brave Search in '}
+            <Link to="/resources" className="font-medium text-green hover:underline">
+              Add resources to my AI
+            </Link>
+            .
+          </PanelNote>
         </SettingPanel>
       </SettingGroup>
 
@@ -169,7 +214,8 @@ export function PrivacySection() {
               General
             </Link>
             .{' '}
-            {linked.length > 0 ? (
+            Both search services are always on this list. A connection is closed until you link that service, and it carries only the search words you have checked.{' '}
+            {linked.some((l) => l.kind !== 'search') ? (
               'Linking a resource sent nothing. Unlink one and it leaves this list.'
             ) : (
               <>
@@ -222,7 +268,7 @@ export function PrivacySection() {
                 k: <span className="font-mono text-xs font-normal tracking-[0.02em]">{e.host}</span>,
                 v: (
                   <span className="flex flex-wrap items-center gap-2">
-                    <Badge tone={e.kind === 'fixed' ? 'neutral' : 'slate'}>{e.kind === 'fixed' ? 'Fixed in build' : 'Configured by an operator'}</Badge>
+                    <Badge tone={e.kind === 'fixed' || e.kind === 'search' ? 'neutral' : 'slate'}>{e.kind === 'fixed' || e.kind === 'search' ? 'Fixed in build' : 'Configured by an operator'}</Badge>
                     <Badge tone={e.enabled ? 'green' : 'neutral'}>{e.enabled ? 'Enabled' : 'Disabled'}</Badge>
                   </span>
                 ),

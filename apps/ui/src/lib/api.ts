@@ -24,6 +24,7 @@ import {
   refreshProjects,
   refreshSkills,
   refreshPrices,
+  refreshSearchServices,
   refreshResources,
   refreshSettings,
   refreshStatus,
@@ -76,7 +77,7 @@ export type RestoreResult = { ok: true; epoch: number | null } | { ok: false; er
 export type ImportOutcome = { ok: true; result: ImportResult } | { ok: false; error: string; code?: string }
 
 /** The settings a person can change; the rest are results of checks. */
-export type SettingsChange = Partial<Pick<Settings, 'update_check' | 'catalogue_check' | 'safe_mode_cpu' | 'default_model_id' | 'voice_languages'>>
+export type SettingsChange = Partial<Pick<Settings, 'update_check' | 'catalogue_check' | 'safe_mode_cpu' | 'allow_web_search' | 'default_model_id' | 'voice_languages'>>
 
 /** Characters in a recovery key without hyphens: 8 groups of 4 (Recovery Package v1, §3). */
 export const RECOVERY_KEY_LENGTH = 32
@@ -782,9 +783,9 @@ export const api = {
      * Links with the API key the person copied. A key that does not look like one, or that the
      * provider refused, comes back as its code for the link dialog to show; other failures are a toast.
      */
-    link: async (id: string, monthlyLimit: number | null): Promise<LinkResult> => {
+    link: async (id: string, monthlyLimit: number | null, language?: string): Promise<LinkResult> => {
       try {
-        await bridge().resources.link(id, monthlyLimit)
+        await bridge().resources.link(id, monthlyLimit, language)
       } catch (err) {
         const code = errorCode(err)
         if (code && LINK_REFUSALS.has(code)) return { ok: false, reason: code as LinkRefusal }
@@ -795,8 +796,12 @@ export const api = {
       return { ok: true }
     },
     unlink: (id: string) => change('Not unlinked', () => bridge().resources.unlink(id), () => Promise.all([refreshResources(), refreshEvents(), refreshConversations()])),
-    /** PATCH /resources/{id}: a new monthly limit in US dollars; null: no limit. */
+    /** PATCH /resources/{id}: a new monthly limit in the resource's currency; null: no limit. */
     setLimit: (id: string, monthlyLimit: number | null) => change('Limit not changed', () => bridge().resources.setLimit(id, monthlyLimit), () => refreshResources()),
+    /** PATCH /resources/{id}/language: a web search service's search language, from the next search. */
+    setLanguage: (id: string, language: string) => change('Language not changed', () => bridge().resources.setLanguage(id, language), () => refreshResources()),
+    /** GET /resources/search-services */
+    loadSearchServices: () => void refreshSearchServices().catch((err: unknown) => reportFailure(err, 'Search services not loaded')),
     /** GET /resources/prices */
     loadPrices: () => void refreshPrices().catch((err: unknown) => reportFailure(err, 'Prices not loaded')),
     /** POST /resources/prices/check (Check again) */
@@ -951,7 +956,7 @@ export const api = {
         return { ok: false, alreadyIssued: errorCode(err) === 'store_exists', error: messageFor(err) }
       }
     },
-    setProgress: (patch: { step?: number; keyShownUnconfirmed?: boolean }) => s().setSetupProgress(patch),
+    setProgress: (patch: { step?: number; stepId?: string; keyShownUnconfirmed?: boolean }) => s().setSetupProgress(patch),
     complete: async (): Promise<boolean> => {
       try {
         const done = await bridge().setup.complete()

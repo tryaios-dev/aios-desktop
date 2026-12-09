@@ -24,6 +24,7 @@ import type { Conversation, EvidenceEvent, Message, Project } from "@/lib/types"
 import { kindOf, unreadableReason } from "@/data/knowledge";
 import { pickAnswer } from "./answers";
 import { SimNetwork } from "./networkSecurity";
+import { SIM_SEARCH_SERVICES } from "./searchServices";
 import { SIM_CATALOGUE, SIM_HARDWARE } from "./catalogue";
 import {
   SEED_CHECKPOINTS,
@@ -194,6 +195,7 @@ const state = {
     update_check: true,
     catalogue_check: true,
     safe_mode_cpu: false,
+    allow_web_search: true,
     default_model_id: SEED_INSTALLED_MODELS[0]?.id ?? null,
     voice_languages: null,
     last_update_check: new Date(Date.now() - 3 * 3_600_000).toISOString(),
@@ -656,6 +658,9 @@ export const simBridge: AiosBridge = {
         kind: "configured",
         enabled: false,
       },
+      // The preview cannot link a search service: both rows stay closed.
+      { id: "linked-staan", host: "api.staan.ai", port: 443, purpose: "Staan web search", kind: "search", enabled: false },
+      { id: "linked-brave", host: "api.search.brave.com", port: 443, purpose: "Brave Search web search", kind: "search", enabled: false },
     ],
     checkForUpdates: async () => {
       await wait(1400);
@@ -905,6 +910,8 @@ export const simBridge: AiosBridge = {
     link: async () => fail("resource_key_missing"),
     unlink: async () => undefined,
     setLimit: async () => fail("resource_not_found"),
+    setLanguage: async () => fail("resource_not_found"),
+    searchServices: async () => SIM_SEARCH_SERVICES,
     prices: async () => SIM_PRICES,
     checkPrices: async () => SIM_PRICES,
     openPage: async () => false,

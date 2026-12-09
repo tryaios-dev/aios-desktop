@@ -28,7 +28,9 @@ import truststore
 from aios_common.logging import get_logger, log_event
 
 # (id, host, port, purpose, kind). A "linked" host is not in FIXED: only the linked resource's
-# own client allows it (aios_backend.linked), and only while it is linked. The hostnames are placeholders until B-06 records the real
+# own client allows it (aios_backend.linked), and only while it is linked. A "search" host is the
+# same for a web search service (aios_backend.websearch), only while it is linked and web search is
+# allowed in Settings. The hostnames are placeholders until B-06 records the real
 # ones; this list, Settings > Network and contracts/network-allowlist/v1/allowlist.json agree
 # (a test keeps them equal).
 ALLOWLIST: list[tuple[str, str, int, str, str]] = [
@@ -193,11 +195,26 @@ ALLOWLIST: list[tuple[str, str, int, str, str]] = [
         "Hunyuan Video's finished files (only after you link it and allow each video)",
         "linked",
     ),
+    (
+        "linked-staan",
+        "api.staan.ai",
+        443,
+        "Staan web search (only after you link it, and only the words you checked)",
+        "search",
+    ),
+    (
+        "linked-brave",
+        "api.search.brave.com",
+        443,
+        "Brave Search web search (only after you link it, and only the words you checked)",
+        "search",
+    ),
 ]
 # Callers set timeouts, catch errors and (tests) pass a transport without importing an HTTP
 # client themselves (layout rule, AC-21).
 Timeout = httpx.Timeout
 HTTPError = httpx.HTTPError
+TimeoutException = httpx.TimeoutException
 Transport = httpx.BaseTransport
 
 FIXED = frozenset((host, port) for _, host, port, _, kind in ALLOWLIST if kind == "fixed")

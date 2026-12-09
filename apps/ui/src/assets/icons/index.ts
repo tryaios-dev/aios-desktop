@@ -127,7 +127,7 @@ export const RESOURCE_LOGO: Record<string, string> = {
 }
 
 /** Used when a resource has no logo of its own. */
-export const RESOURCE_KIND_ICON: Record<string, string> = { model: cloud, compute: laptop }
+export const RESOURCE_KIND_ICON: Record<string, string> = { model: cloud, compute: laptop, search: globe }
 
 /**
  * Named icons for the parts of AIOS and the things on its pages. Use these

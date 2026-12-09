@@ -12,20 +12,23 @@ import { ComputerStep } from './steps/ComputerStep'
 import { SettingUpStep } from './steps/SettingUpStep'
 import { ProtectStep, type ProtectDraft } from './steps/ProtectStep'
 import { ReadyStep } from './steps/ReadyStep'
+import { SearchStep } from './steps/SearchStep'
 
 /**
  * First-run wizard (MVP 4.1; tickets K-05, K-03, I-02; decision D13).
- * Five steps and one required decision: saving the recovery key. Renders
- * without the app shell.
+ * Six steps and one required decision: saving the recovery key. Renders
+ * without the app shell. Step 5, Web search, can be skipped.
  *
  * Progress is kept through `api.firstRun.setProgress`, so closing AIOS half
  * way returns to the same step. If it was closed while an unconfirmed key
  * was on screen, the wizard opens on "Protect your work" with a new key.
  */
 
-type StepId = 'welcome' | 'computer' | 'setting-up' | 'protect' | 'ready'
+type StepId = 'welcome' | 'computer' | 'setting-up' | 'protect' | 'search' | 'ready'
 
-const ORDER: StepId[] = ['welcome', 'computer', 'setting-up', 'protect', 'ready']
+const ORDER: StepId[] = ['welcome', 'computer', 'setting-up', 'protect', 'search', 'ready']
+// The steps before Web search was added: a saved number with no name counts these.
+const ORDER_BEFORE_SEARCH: StepId[] = ['welcome', 'computer', 'setting-up', 'protect', 'ready']
 const PROTECT = ORDER.indexOf('protect')
 
 const LABELS: Record<StepId, string> = {
@@ -33,6 +36,7 @@ const LABELS: Record<StepId, string> = {
   computer: 'Your computer',
   'setting-up': 'Setting up',
   protect: 'Protect your work',
+  search: 'Web search',
   ready: 'Ready',
 }
 
@@ -42,7 +46,9 @@ const RESUMED = 'Picking up where you left off.'
 function readStart(): { index: number; keyPending: boolean } {
   const { ui, hardware } = useStore.getState()
   const keyPending = ui.setup.keyShownUnconfirmed
-  let index = keyPending ? PROTECT : Math.max(0, Math.min(ORDER.length - 1, Math.round(ui.setup.step) || 0))
+  const saved = ORDER.indexOf(ui.setup.stepId as StepId)
+  const old = ORDER_BEFORE_SEARCH[Math.max(0, Math.min(ORDER_BEFORE_SEARCH.length - 1, Math.round(ui.setup.step) || 0))]
+  let index = keyPending ? PROTECT : saved >= 0 ? saved : ORDER.indexOf(old)
   // "Setting up" has nothing to do on a computer that cannot run an AI model.
   if (ORDER[index] === 'setting-up' && usableTier(selectRecommendedTier(useStore.getState()), hardware) === null) index = PROTECT
   return { index, keyPending }
@@ -93,7 +99,7 @@ export function SetupWizard() {
 
   // Remember the step, so setup can be picked up again after AIOS is closed.
   useEffect(() => {
-    api.firstRun.setProgress({ step: index })
+    api.firstRun.setProgress({ step: index, stepId: ORDER[index] })
   }, [index])
 
   const move = (dir: 1 | -1) => {
@@ -177,6 +183,9 @@ export function SetupWizard() {
           }}
         />
       )
+      break
+    case 'search':
+      content = <SearchStep note={note} onBack={back} onContinue={next} />
       break
     case 'ready':
       content = <ReadyStep note={note} preferredModelId={tier && !skippedModel ? tierEntry(tier).entry_id : null} onBack={back} />

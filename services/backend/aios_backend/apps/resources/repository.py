@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from db import lookups
 from db.base import UTCDateTime
-from db.models import LinkedModelPrice, LinkedResource, Message
+from db.models import LinkedModelPrice, LinkedResource, Message, WebSearch
 
 
 def all_linked(session: Session) -> Sequence[LinkedResource]:
@@ -27,6 +27,19 @@ def add(session: Session, row: LinkedResource) -> None:
 def delete(session: Session, row: LinkedResource) -> None:
     session.delete(row)
     session.flush()
+
+
+def add_search(session: Session, row: WebSearch) -> None:
+    session.add(row)
+    session.flush()
+
+
+def searches(session: Session, service: str, since: datetime | None = None) -> int:
+    """Searches sent to a web search service since ``since`` (None: ever)."""
+    query = select(func.count()).select_from(WebSearch).where(WebSearch.service == service)
+    if since is not None:
+        query = query.where(WebSearch.created_at >= since)
+    return int(session.execute(query).scalar_one())
 
 
 def usage(session: Session, model_id: str, since: datetime | None = None) -> tuple[int, int, int]:
