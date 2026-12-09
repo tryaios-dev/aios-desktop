@@ -58,16 +58,19 @@ NOTE = (
     "something, and do not invent addresses.\n"
 )
 # Search the web is off (F9): one honest line instead of a guess.
+# Small local models follow a sentence to copy far better than a rule to apply (seen on the VM
+# with a 2B model, which answered "I can't help with that"), so each note gives the exact reply.
 OFF_NOTE = (
-    "You cannot look anything up on the web in this conversation. If the question needs current "
-    "facts you do not have, such as news, prices or opening hours, say in one line that you "
-    "cannot look this up because Search the web is off, and that the person can switch it on "
-    "under the message box and ask again. Do not guess."
+    "Search the web is off, so you cannot look anything up. If the question needs current facts "
+    "you do not have, such as news, prices or opening hours, do not guess and do not refuse: "
+    "reply with exactly this one line: \"I can't look this up because Search the web is off. "
+    'Switch it on under the message box and ask again."'
 )
 APP_OFF_NOTE = (
-    "You cannot look anything up on the web. If the question needs current facts you do not "
-    "have, such as news, prices or opening hours, say in one line that you cannot look this up "
-    "because web search is turned off in Settings. Do not guess."
+    "Web search is turned off in Settings, so you cannot look anything up. If the question needs "
+    "current facts you do not have, such as news, prices or opening hours, do not guess and do "
+    "not refuse: reply with exactly this one line: \"I can't look this up because web search is "
+    'turned off in Settings."'
 )
 
 

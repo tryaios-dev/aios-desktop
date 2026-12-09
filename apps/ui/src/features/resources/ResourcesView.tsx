@@ -136,6 +136,23 @@ export function ResourcesView() {
             )}
           </AnimatePresence>
 
+          <section aria-labelledby="resources-search" className="mt-10">
+            <SectionHeading id="resources-search" title="Web search you can link" right={`${SEARCH_RESOURCES.length} search services`}>
+              Lets your AI look things up, with your say-so each time. AIOS uses one search service at a time, and shows you the words before every search.
+            </SectionHeading>
+            <div className="mt-4">
+              <ResourceGroup
+                id="resources-search-services"
+                title="Search services"
+                description="Each service’s own list price: Staan in euros, Brave Search in US dollars. You set a monthly limit when you link one."
+                resources={SEARCH_RESOURCES}
+                linkedIds={linkedIds}
+                linkedHere={linkedHere}
+                onLink={linking.show}
+              />
+            </div>
+          </section>
+
           <section aria-labelledby="resources-all" className="mt-10">
             <SectionHeading id="resources-all" title="AI models you can link" right={`${RESOURCES.length} AI models`}>
               {priceList ? `Prices are each provider’s own list prices in US dollars, checked ${checkedOn(priceList.checked)}. ` : 'Prices are each provider’s own list prices in US dollars. '}
@@ -155,15 +172,6 @@ export function ResourcesView() {
                   AIOS last checked them on {checkedOn(priceList.checked)} and could not get a newer list. Cost estimates may be off. Check the provider’s own prices before you rely on them.
                 </Callout>
               )}
-              <ResourceGroup
-                id="resources-search"
-                title="Web search you can link"
-                description="Lets your AI look things up, with your say-so each time. AIOS uses one search service at a time, and shows you the words before every search."
-                resources={SEARCH_RESOURCES}
-                linkedIds={linkedIds}
-                linkedHere={linkedHere}
-                onLink={linking.show}
-              />
               <ResourceGroup
                 id="resources-models"
                 title="AI models in the cloud"
