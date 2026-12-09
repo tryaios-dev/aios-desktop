@@ -484,6 +484,8 @@ def test_f9_with_search_off_the_model_is_told_to_say_so_in_one_line(
     web.post(f"/conversations/{off}/messages", json={"text": "Restaurants open on Sunday?"})
     system = answers.calls[-1]["messages"][0]
     assert system["role"] == "system" and "Search the web is off" in system["content"]
+    # Answers that used the web earlier still count (a 2B model denied them on the VM).
+    assert "Earlier answers in this conversation that used the web still count" in system["content"]
     on = _conversation(web)
     web.post(f"/conversations/{on}/messages", json={"text": "Hello"})
     assert all("Search the web is off" not in m["content"] for m in answers.calls[-1]["messages"])
