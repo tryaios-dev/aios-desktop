@@ -23,6 +23,8 @@ import {
   Provider,
   ProvidersStatus,
   SearchHit,
+  SearchRun,
+  SearchSuggestion,
 } from "@aios/bridge-contract";
 import { pickSaveTarget } from "./dialogs.js";
 import type { Handler } from "./index.js";
@@ -30,6 +32,8 @@ import type { Handler } from "./index.js";
 const conv = (id: unknown) => `/conversations/${Id.parse(id)}`;
 // Details sent as they are this time only (prompt masking, Review). Content: never logged.
 const SendOnce = z.array(z.string().min(1).max(2000)).max(200).optional();
+// One question's web search, as the backend named it.
+const SearchId = z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/);
 
 /** Conversations and messages. Message text passes through main and is never logged. */
 export const chatHandlers: Record<string, Handler> = {
@@ -57,13 +61,43 @@ export const chatHandlers: Record<string, Handler> = {
     ),
   "conversations.messages": async (b, id) =>
     z.array(Message).parse(await b.client.request("GET", `${conv(id)}/messages`)),
-  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce) =>
-    Exchange.parse(
+  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, searchId) => {
+    const search = SearchId.optional().parse(searchId ?? undefined);
+    return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/messages`, {
         text: z.string().min(1).max(200_000).parse(text),
         knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
         allowed: z.boolean().optional().parse(allowed) ?? false,
         send_once: SendOnce.parse(sendOnce) ?? [],
+        ...(search ? { search_id: search } : {}),
+      }),
+    );
+  },
+  // Web search: the model suggests words (nothing is searched), then only the checked words go.
+  "conversations.searchSuggest": async (b, id, input) => {
+    const body = z
+      .object({
+        text: z.string().min(1).max(200_000),
+        searchId: SearchId.optional(),
+        allowed: z.boolean().optional(),
+        sendOnce: SendOnce,
+      })
+      .strict()
+      .parse(input);
+    return SearchSuggestion.parse(
+      await b.client.requestLong("POST", `${conv(id)}/search/suggest`, {
+        text: body.text,
+        ...(body.searchId ? { search_id: body.searchId } : {}),
+        allowed: body.allowed ?? false,
+        send_once: body.sendOnce ?? [],
+      }),
+    );
+  },
+  "conversations.searchRun": async (b, id, searchId, words) =>
+    SearchRun.parse(
+      await b.client.requestLong("POST", `${conv(id)}/search/run`, {
+        search_id: SearchId.parse(searchId),
+        words: z.array(z.string().min(1).max(200)).min(1).max(3).parse(words),
       }),
     ),
   "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce) =>

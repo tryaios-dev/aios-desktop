@@ -18,6 +18,7 @@ import { MoveToCompanyDialog, MoveToResourceDialog } from './ChatDialogs'
 import { ResourceRefusal } from './ResourceRefusal'
 import { MaskFailed, MaskLine, MaskUnderlay, useTypingMask } from './masking/TypingMask'
 import { KnowledgeButton, KnowledgeChips } from './KnowledgePicker'
+import { SearchLine, SearchSwitch } from './search/SearchSwitch'
 import { documentNamedIn, useChosenDocuments, useKnowledgeUse } from './knowledgeUse'
 import { lowerFirst } from './Starters'
 import { useDictation } from '@/features/voice/useDictation'
@@ -223,7 +224,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
 
   /** ``review``: open the question on Review (the line under the box). */
   const send = async (review = false) => {
-    if (!text.trim() || busy || waiting || disabled) return
+    if (!text.trim() || busy || waiting || disabled || searchStage) return
     setMaskFailed(false)
     const sent = text
     const names = isCompany ? [] : chosenDocs.map((d) => d.name)
@@ -262,8 +263,11 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
     }
   }
 
+  const searchStage = useStore((st) => (st.webSearch?.conversation_id === conversation.id ? st.webSearch.stage : null))
+  const allowWebSearch = useStore((st) => st.settings.allow_web_search !== false)
+  const searchLine = searchStage || !allowWebSearch || conversation.web_search ? <SearchLine conversation={conversation} /> : null
   const sample = sampleId ? STARTERS.find((x) => x.id === sampleId && x.example === text) : undefined
-  const canSend = !!text.trim() && !busy && !waiting && !disabled
+  const canSend = !!text.trim() && !busy && !waiting && !disabled && !searchStage
   const placeholder = disabled ? 'This project is archived' : isResource ? `Write a message for ${resourceName}` : isCompany ? 'Write a message for the company server' : currentModel ? 'Ask a question, or paste text to work on' : 'Choose an AI model to start'
 
   return (
@@ -441,7 +445,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
                     <Tooltip content="This conversation runs on this computer. Nothing leaves this computer unless you say so.">
                       <span className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-xs text-ink-50">
                         <Lock className="size-3 shrink-0" />
-                        Stays on this computer
+                        {conversation.web_search ? 'Runs on this computer' : 'Stays on this computer'}
                       </span>
                     </Tooltip>
                   )}
@@ -474,7 +478,10 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
         {/* One line under the box: what the keys do, or why sending is not possible right now. The line about documents is always there. */}
         <div className="mt-2 flex min-h-5 items-center justify-between gap-4 px-1 text-2xs text-ink-50">
           <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap sm:flex">
-            {disabled ? (
+            <SearchSwitch conversation={conversation} disabled={disabled || busy} />
+            {searchLine ? (
+              searchLine
+            ) : disabled ? (
               'Restore the project to carry on here.'
             ) : busy ? (
               'Answering. Stop ends it early and keeps what is written so far.'

@@ -65,7 +65,8 @@ def test_a_short_conversation_is_sent_whole_and_not_summarised(
     send(api, conv, "Short question one")
     send(api, conv, "Short question two")
     last = answer_calls(small_model)[-1]
-    assert [m["content"] for m in last] == ["Short question one", "Noted.", "Short question two"]
+    sent = [m["content"] for m in last if m["role"] != "system"]  # the Search the web note
+    assert sent == ["Short question one", "Noted.", "Short question two"]
     assert api.get(f"/conversations/{conv}/summary").json() is None
 
 

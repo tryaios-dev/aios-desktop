@@ -622,11 +622,13 @@ export const Conversation = z.object({
       model_name: z.string().nullable().optional(),
     }),
   ),
+  /** Search the web, on for this conversation only (F1): off in every new one. */
+  web_search: z.boolean().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
 export const ConversationPatch = z
-  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100) })
+  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100), web_search: z.boolean() })
   .partial()
   .strict();
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
@@ -655,8 +657,45 @@ export const Message = z.object({
    * chose to send as they are. Null when it was not sent there. */
   hidden: z.number().int().nullable().optional(),
   sent_as_is: z.number().int().nullable().optional(),
+  /** An answer that used the web (F7): the service, the words searched after the person's check,
+   * and the pages AIOS gave the AI. */
+  web: z
+    .object({
+      service: z.string(),
+      searches: z.number().int(),
+      words: z.array(z.string()),
+      sources: z.array(z.object({ title: z.string(), url: z.string() })),
+    })
+    .nullable()
+    .optional(),
 });
 export type Message = z.infer<typeof Message>;
+
+/** The searches the conversation's model suggests for a question, to check before any is sent. */
+export const SearchSuggestion = z.object({
+  search_id: z.string(),
+  service: z.string(),
+  language: z.string().nullable(),
+  /** Empty with `done`: nothing more to search for. */
+  words: z.array(z.string()),
+  /** The model suggested nothing: these are the person's own words, the message as typed. */
+  as_typed: z.boolean(),
+  /** Searches holding a detail hidden from a linked model. */
+  flagged: z.array(z.string()),
+  searches_so_far: z.number().int(),
+  done: z.boolean(),
+});
+export type SearchSuggestion = z.infer<typeof SearchSuggestion>;
+
+/** The searches that ran: exactly the words the person checked. */
+export const SearchRun = z.object({
+  search_id: z.string(),
+  results: z.array(z.object({ words: z.string(), status: z.string(), pages: z.number().int() })),
+  searches_so_far: z.number().int(),
+  /** Every search failed: why (search_key_rejected, search_refused, search_timeout, search_unreachable). */
+  failed: z.string().nullable(),
+});
+export type SearchRun = z.infer<typeof SearchRun>;
 
 /* ---------------------------------------------------------------- prompt masking */
 /** Hiding private details before they reach a cloud AI model. */
@@ -1225,7 +1264,12 @@ export interface AiosBridge {
     /** `knowledgeIds`: documents from My secure knowledge whose text goes with the question. */
     /** ``allowed``: the person pressed "Allow once" (a linked resource asks every time). */
     /** ``sendOnce``: details the person chose to send as they are, this time only (Review). */
-    send(id: string, text: string, knowledgeIds?: string[], allowed?: boolean, sendOnce?: string[]): Promise<Exchange>;
+    /** ``searchId``: the question was searched for first; its results go in front of it. */
+    send(id: string, text: string, knowledgeIds?: string[], allowed?: boolean, sendOnce?: string[], searchId?: string): Promise<Exchange>;
+    /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
+    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[] }): Promise<SearchSuggestion>;
+    /** Search the web for exactly the words the person checked. */
+    searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
     /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */
     regenerate(id: string, allowed?: boolean, knowledgeIds?: string[], sendOnce?: string[]): Promise<Exchange>;
     /** The company server could not be reached, or dropped part-way through an answer: move to this

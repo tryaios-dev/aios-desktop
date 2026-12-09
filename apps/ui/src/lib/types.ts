@@ -54,6 +54,8 @@ export interface Conversation {
   last_message_preview?: string
   /** Points where the conversation moved between providers; drawn as dividers. */
   moves?: ProviderDivider[]
+  /** Search the web, on for this conversation only (F1). Missing: off. */
+  web_search?: boolean
 }
 
 export interface ProviderDivider {
@@ -81,6 +83,8 @@ export interface Message {
   /** Sent to a cloud AI model: private details hidden from it, and those sent as they are. */
   hidden?: number | null
   sent_as_is?: number | null
+  /** An answer that used the web (F7): the service, the words searched and the pages the AI read. */
+  web?: { service: string; searches: number; words: string[]; sources: Array<{ title: string; url: string }> } | null
   created_at: string
   /** The evidence event has not been acknowledged by the writer yet (outbox replay pending). */
   evidence_pending?: boolean
@@ -244,6 +248,8 @@ export type EventType =
   | 'resource_linked'
   | 'resource_unlinked'
   | 'disclosure'
+  /* One search sent to the linked web search service (ADR 0019): never the words. */
+  | 'web_search'
   /* Pictures and videos made on the company server (R-7). Proposed, like the ones above. */
   | 'media_requested'
   | 'media_completed'

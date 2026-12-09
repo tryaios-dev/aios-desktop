@@ -5,6 +5,7 @@
  * `@/lib/api`, which calls the backend and reloads what it touched.
  */
 import type { AllowOnceQuestion } from './allowOnce'
+import type { WebSearchCard } from './webSearch'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type {
@@ -110,6 +111,8 @@ export interface AppState {
   continueLocally: ContinueLocallyPrompt | null
   /** "Allow once": a send to a linked resource waits for the person (Resources page design). */
   allowOnce: AllowOnceQuestion | null
+  /** Web search: the card in the conversation while a question is searched for (F3 to F6). */
+  webSearch: WebSearchCard | null
   /** Why a linked cloud model did not answer the last message (Option 1): shown above the box. */
   resourceRefusal: { conversation_id: string; code: string } | null
   modelChoice: ModelChoicePrompt | null
@@ -223,6 +226,7 @@ export const useStore = create<Store>()((set, get) => {
     generation: null,
     continueLocally: null,
     allowOnce: null,
+    webSearch: null,
     resourceRefusal: null,
     modelChoice: null,
     fallbackNotice: null,

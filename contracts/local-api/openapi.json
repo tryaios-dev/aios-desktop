@@ -839,6 +839,11 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "web_search": {
+            "default": false,
+            "title": "Web Search",
+            "type": "boolean"
           }
         },
         "required": [
@@ -895,6 +900,17 @@
               }
             ],
             "title": "Title"
+          },
+          "web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search"
           }
         },
         "title": "ConversationPatch",
@@ -3985,6 +4001,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5262,6 +5288,69 @@
         "title": "Restored",
         "type": "object"
       },
+      "RunIn": {
+        "description": "The searches the person checked: exactly these words are sent (R2, T3).",
+        "properties": {
+          "search_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Search Id",
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "search_id",
+          "words"
+        ],
+        "title": "RunIn",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "failed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "search_id": {
+            "title": "Search Id",
+            "type": "string"
+          },
+          "searches_so_far": {
+            "title": "Searches So Far",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_id",
+          "results",
+          "searches_so_far"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
       "RunningOut": {
         "properties": {
           "finding_id": {
@@ -5373,6 +5462,29 @@
         "title": "SearchLanguageOut",
         "type": "object"
       },
+      "SearchResultOut": {
+        "properties": {
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "status"
+        ],
+        "title": "SearchResultOut",
+        "type": "object"
+      },
       "SearchServiceOut": {
         "description": "A web search service a person can link, with its list price (AIOS adds nothing).",
         "properties": {
@@ -5462,6 +5574,18 @@
             "maxItems": 50,
             "title": "Knowledge Ids",
             "type": "array"
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
           },
           "send_once": {
             "items": {
@@ -6148,6 +6272,24 @@
         "title": "SnapshotOut",
         "type": "object"
       },
+      "SourceOut": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "SourceOut",
+        "type": "object"
+      },
       "StoreCreated": {
         "description": "``recovery_key`` is in this response exactly once and stored nowhere by AIOS.",
         "properties": {
@@ -6175,6 +6317,108 @@
           "signing_key_id"
         ],
         "title": "StoreCreated",
+        "type": "object"
+      },
+      "SuggestIn": {
+        "description": "Ask the conversation's model what to search for. ``search_id``: a later round of the same\nquestion. ``allowed``: Allow once, for a linked model (asked once for the question).",
+        "properties": {
+          "allowed": {
+            "default": false,
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          },
+          "send_once": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Send Once",
+            "type": "array"
+          },
+          "text": {
+            "maxLength": 200000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SuggestIn",
+        "type": "object"
+      },
+      "SuggestOut": {
+        "properties": {
+          "as_typed": {
+            "default": false,
+            "title": "As Typed",
+            "type": "boolean"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "flagged": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "search_id": {
+            "title": "Search Id",
+            "type": "string"
+          },
+          "searches_so_far": {
+            "default": 0,
+            "title": "Searches So Far",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "search_id",
+          "service",
+          "language",
+          "words"
+        ],
+        "title": "SuggestOut",
         "type": "object"
       },
       "SummaryOut": {
@@ -6617,6 +6861,41 @@
         "title": "VoiceText",
         "type": "object"
       },
+      "WebOut": {
+        "description": "What an answer used from the web: the search service, the exact words sent (after the\nperson's check) and the pages AIOS gave the AI. Kept with the message, encrypted.",
+        "properties": {
+          "searches": {
+            "title": "Searches",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "service",
+          "searches",
+          "words",
+          "sources"
+        ],
+        "title": "WebOut",
+        "type": "object"
+      },
       "WorkspaceCreate": {
         "description": "A workspace is made together with its first project, so it is never empty.",
         "properties": {
@@ -6986,7 +7265,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rename, archive or change model",
+        "summary": "Rename, archive, change model or switch Search the web",
         "tags": [
           "chat"
         ]
@@ -7539,6 +7818,110 @@
           }
         },
         "summary": "Answer the last question again, streamed as Server-Sent Events",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/search/run": {
+      "post": {
+        "operationId": "run_searches_conversations__conversation_id__search_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search the web for exactly the words the person checked",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/search/suggest": {
+      "post": {
+        "operationId": "suggest_searches_conversations__conversation_id__search_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask the conversation's model what to search the web for (nothing is searched yet)",
         "tags": [
           "chat"
         ]

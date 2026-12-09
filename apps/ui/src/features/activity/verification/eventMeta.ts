@@ -68,6 +68,7 @@ export const EVENT_META: Record<EventType, EventMeta> = {
   resource_linked: { label: 'Resource linked', icon: ArrowRightLeft },
   resource_unlinked: { label: 'Resource unlinked', icon: ArrowRightLeft },
   disclosure: { label: 'Disclosure', icon: ShieldAlert },
+  web_search: { label: 'Web search', icon: ArrowRightLeft },
   media_requested: { label: 'Media requested', icon: ArrowRightLeft },
   media_completed: { label: 'Media completed', icon: Download },
   media_exported: { label: 'Media exported', icon: Download },
@@ -211,6 +212,8 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       return `${[str(p.resource) ?? 'Resource', str(p.provider)].filter(Boolean).join(' · ')} · unlinked`
     case 'disclosure':
       return `${conv ? `${conv} · ` : ''}${str(p.what) ?? 'content'} → ${[str(p.resource), str(p.provider)].filter(Boolean).join(' · ') || 'linked resource'} · allowed by the user`
+    case 'web_search':
+      return `${conv ? `${conv} · ` : ''}${str(p.provider) ?? 'search service'} · ${str(p.status) ?? 'ok'}${num(p.results) !== undefined ? ` · ${num(p.results)} results` : ''} · the words are not kept here`
     case 'media_requested':
       return [str(p.kind), str(p.model), num(p.width) && num(p.height) ? `${num(p.width)}×${num(p.height)}` : undefined, num(p.frames) ? `${num(p.frames)} frames` : undefined, 'company server']
         .filter(Boolean)

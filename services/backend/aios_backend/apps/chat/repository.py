@@ -20,6 +20,7 @@ from db.models import (
     ProviderMove,
     Skill,
     Summary,
+    WebSearch,
 )
 
 record_event = outbox.record
@@ -164,3 +165,28 @@ def masking_records(session: Session, message_ids: list[str]) -> list[MaskingRec
     return list(
         session.scalars(select(MaskingRecord).where(MaskingRecord.message_id.in_(message_ids)))
     )
+
+
+def searches_since(session: Session, service: str, since: datetime) -> int:
+    """Searches sent to a web search service since ``since``: what its monthly limit counts."""
+    query = select(func.count()).select_from(WebSearch).where(WebSearch.service == service)
+    return int(session.execute(query.where(WebSearch.created_at >= since)).scalar_one())
+
+
+def web_searches(session: Session, ids: Sequence[str]) -> Sequence[WebSearch]:
+    if not ids:
+        return []
+    return session.scalars(select(WebSearch).where(WebSearch.id.in_(ids))).all()
+
+
+def message_searches(session: Session, message_ids: Sequence[str]) -> Sequence[WebSearch]:
+    """The searches each answer used, oldest first."""
+    if not message_ids:
+        return []
+    stmt = select(WebSearch).where(WebSearch.message_id.in_(message_ids))
+    return session.scalars(stmt.order_by(WebSearch.created_at, WebSearch.id)).all()
+
+
+def web_search_allowed(session: Session) -> bool:
+    """Web search for the whole app (Settings, R1)."""
+    return lookups.setting_flag(session, "allow_web_search")

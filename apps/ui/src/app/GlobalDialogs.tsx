@@ -6,7 +6,7 @@ import { useExtras } from '@/lib/extras'
 import { answerAllowOnce, maskPreview, updateAllowOnce } from '@/lib/allowOnce'
 import { pluralise } from '@/lib/format'
 import { isChatResource, resourceForModel, resourceModels } from '@/lib/types'
-import { RESOURCES, formatCost } from '@/data/resources'
+import { RESOURCES, formatCost, resourceById } from '@/data/resources'
 import { modelLabel, sizeBlurb } from '@/lib/words'
 import { catalogueEntry } from '@/data/catalogue'
 import { ConfirmDialog, Dialog } from '@/components/ui/overlays'
@@ -148,6 +148,9 @@ function AllowOnceDialog() {
   const target = linked?.name ?? entry?.name ?? 'the cloud AI model'
   const [busy, setBusy] = useState(false)
   const preview = prompt?.preview ?? null
+  // Web search: the words go to the linked search service; the results then go to the model.
+  const searchId = all.find((r) => r.kind === 'search')?.id
+  const searchService = searchId ? (resourceById(searchId)?.provider ?? null) : null
 
   // A choice in Review: kept (or sent once), then the preview is asked for again.
   const refresh = async (sendOnce: string[]) => {
@@ -201,6 +204,14 @@ function AllowOnceDialog() {
       cancelLabel="Stay on this computer"
       onConfirm={() => answerAllowOnce(true)}
     >
+      {conv?.web_search && !prompt?.again && searchService && (
+        <div className="mb-3 rounded-lg border border-line bg-paper-raised px-3 py-2.5">
+          <p className="text-sm font-medium text-ink">Search the web is on</p>
+          <p className="mt-0.5 text-xs leading-4.5 text-ink-soft">
+            {name} suggests the searches. You check the words before each one, and they go to {searchService}. The results for this question then go to {name}, so it can answer.
+          </p>
+        </div>
+      )}
       {preview && (
         <div className="mb-3">
           <MaskSummary preview={preview} target={target} onReview={() => updateAllowOnce({ view: 'review' })} />

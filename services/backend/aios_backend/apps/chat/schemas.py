@@ -32,6 +32,8 @@ class ConversationOut(BaseModel):
     updated_at: datetime
     last_message_preview: str | None
     moves: list[ProviderMoveOut]
+    # Search the web, on for this conversation only (F1): off in every new one.
+    web_search: bool = False
 
 
 class ConversationCreate(BaseModel):
@@ -42,6 +44,9 @@ class ConversationPatch(BaseModel):
     title: str | None = Field(default=None, max_length=500)
     archived: bool | None = None
     model_id: str | None = Field(default=None, max_length=100)
+    # Search the web for this conversation. On needs web search allowed in Settings and a
+    # linked search service.
+    web_search: bool | None = None
 
 
 class ProviderChange(BaseModel):
@@ -77,6 +82,70 @@ class MessageOut(BaseModel):
     # many the person chose to send as they are (prompt masking). None when it was not sent there.
     hidden: int | None = None
     sent_as_is: int | None = None
+    # An answer that used the web (F7): the pages AIOS gave the AI and the words searched.
+    web: "WebOut | None" = None
+
+
+class SourceOut(BaseModel):
+    title: str
+    url: str
+
+
+class WebOut(BaseModel):
+    """What an answer used from the web: the search service, the exact words sent (after the
+    person's check) and the pages AIOS gave the AI. Kept with the message, encrypted."""
+
+    service: str  # staan | brave
+    searches: int
+    words: list[str]
+    sources: list[SourceOut]
+
+
+class SuggestIn(BaseModel):
+    """Ask the conversation's model what to search for. ``search_id``: a later round of the same
+    question. ``allowed``: Allow once, for a linked model (asked once for the question)."""
+
+    text: str = Field(min_length=1, max_length=200_000)
+    search_id: str | None = Field(default=None, max_length=64)
+    allowed: bool = False
+    send_once: list[str] = Field(default_factory=list, max_length=200)
+
+
+class SuggestOut(BaseModel):
+    search_id: str
+    service: str
+    language: str | None
+    # The searches to check, in order. Empty with ``done``: nothing more to search for.
+    words: list[str]
+    # The model suggested nothing, so these are the person's own words (the message as typed).
+    as_typed: bool = False
+    # Searches holding a detail hidden from a linked model: shown in full, and marked.
+    flagged: list[str] = []
+    searches_so_far: int = 0
+    done: bool = False
+
+
+class RunIn(BaseModel):
+    """The searches the person checked: exactly these words are sent (R2, T3)."""
+
+    search_id: str = Field(min_length=1, max_length=64)
+    words: list[str] = Field(min_length=1, max_length=3)
+
+
+class SearchResultOut(BaseModel):
+    words: str
+    # "ok", or why it did not run: search_key_rejected, search_refused, search_timeout,
+    # search_unreachable.
+    status: str
+    pages: int = 0
+
+
+class RunOut(BaseModel):
+    search_id: str
+    results: list[SearchResultOut]
+    searches_so_far: int
+    # Every search failed: the reason the window shows (the AI can still answer without).
+    failed: str | None = None
 
 
 class SendIn(BaseModel):
@@ -88,6 +157,8 @@ class SendIn(BaseModel):
     # Prompt masking: details the person chose to send as they are, this time only ("Send this
     # time" in Review). Passwords and keys are never sent, whatever is listed here.
     send_once: list[str] = Field(default_factory=list, max_length=200)
+    # A question searched for first: its results go in front of it (F7).
+    search_id: str | None = Field(default=None, max_length=64)
 
 
 class RegenerateIn(BaseModel):
@@ -237,3 +308,6 @@ class MaskRecordOut(BaseModel):
     placeholders: list[MaskPlaceholder]
     hidden: int
     sent_as_is: int
+
+
+MessageOut.model_rebuild()  # ``web`` names WebOut, defined after it

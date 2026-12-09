@@ -40,6 +40,7 @@ import { useStore } from './store'
 import { useExtras } from './extras'
 import { networkActions } from './networkSecurity'
 import { askAllowOnce } from './allowOnce'
+import { searchFirst } from './webSearch'
 import { kindOf } from '@/data/knowledge'
 import type {
   BackupResult,
@@ -64,7 +65,7 @@ function clearRefusal(id: string): void {
 
 export type SendResult =
   | { ok: true }
-  | { ok: false; reason: 'no_model' | 'too_large' | 'busy' | 'company_unreachable' | 'model_missing' | 'not_allowed' | 'masking_failed' | 'error' | ResourceRefusal; detail?: string }
+  | { ok: false; reason: 'no_model' | 'too_large' | 'busy' | 'company_unreachable' | 'model_missing' | 'not_allowed' | 'masking_failed' | 'search_cancelled' | 'error' | ResourceRefusal; detail?: string }
 
 /** Why a linked cloud model did not answer; nothing was sent (Option 1, part 6). */
 export type ResourceRefusal = 'resource_limit_reached' | 'resource_key_rejected' | 'resource_no_credit' | 'resource_busy' | 'resource_unreachable' | 'resource_not_linked'
@@ -327,6 +328,11 @@ export const api = {
     archive: (id: string, archived = true) =>
       void change(archived ? 'Not archived' : 'Not restored', () => bridge().conversations.update(id, { archived }), afterConversation(id)),
     remove: (id: string) => void change('Conversation not deleted', () => bridge().conversations.remove(id)),
+    /** Search the web, for this conversation only (F1). False when it could not be switched. */
+    setWebSearch: async (id: string, on: boolean): Promise<boolean> => {
+      const saved = await change(on ? 'Search the web not switched on' : 'Search the web not switched off', () => bridge().conversations.update(id, { web_search: on }), afterConversation(id))
+      return saved !== undefined
+    },
     setModel: (id: string, modelId: string) =>
       void change('AI model not changed', () => bridge().conversations.update(id, { model_id: modelId }), afterConversation(id)),
     /** The answer to "Which AI model should carry on?": the conversation continues on it. */
@@ -374,10 +380,20 @@ export const api = {
       if (answer === 'failed') return { ok: false, reason: 'masking_failed', detail: 'Nothing was sent.' }
       const allowed = answer.allowed
       if (toResource && !allowed) return { ok: false, reason: 'not_allowed', detail: 'Nothing was sent.' }
+      // Search the web is on: the question is searched for first, each round checked (F3 to F6).
+      let searchId: string | undefined
+      if (s().conversations.find((c) => c.id === id)?.web_search) {
+        const searched = await searchFirst(id, text, allowed, answer.sendOnce)
+        if (searched === 'cancelled') return { ok: false, reason: 'search_cancelled', detail: 'Nothing was sent.' }
+        if ('error' in searched) return { ok: false, reason: searched.error === 'masking_failed' ? 'masking_failed' : 'error', detail: 'Nothing was sent.' }
+        searchId = searched.searchId ?? undefined
+      }
       // The words appear as they are written; the stored messages replace them when it ends.
       const endLive = watchAnswer(id, text)
       try {
-        const exchange = await bridge().conversations.send(id, text, knowledgeIds, allowed, answer.sendOnce)
+        const exchange = searchId
+          ? await bridge().conversations.send(id, text, knowledgeIds, allowed, answer.sendOnce, searchId)
+          : await bridge().conversations.send(id, text, knowledgeIds, allowed, answer.sendOnce)
         endLive()
         clearRefusal(id)
         // refreshHealth: a graphics-card-to-processor fallback during this answer shows its notice now (D-06).

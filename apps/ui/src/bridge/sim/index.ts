@@ -847,7 +847,10 @@ export const simBridge: AiosBridge = {
       record("conversation_created", { project_id: p.id, conversation_id: c.id });
       return { ...c };
     },
-    update: async (id, patch) => ({ ...touch(Object.assign(conversation(id), patch)) }),
+    // The preview cannot link a search service, so Search the web cannot be switched on.
+    update: async (id, patch) => (patch.web_search ? fail("search_not_linked") : { ...touch(Object.assign(conversation(id), patch)) }),
+    searchSuggest: async () => fail("search_not_linked"),
+    searchRun: async () => fail("search_not_linked"),
     remove: async (id) => {
       const c = conversation(id);
       state.conversations = state.conversations.filter((x) => x.id !== id);

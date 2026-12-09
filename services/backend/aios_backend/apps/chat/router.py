@@ -21,9 +21,14 @@ from aios_backend.apps.chat.schemas import (
     ProviderChange,
     ProvidersStatus,
     RegenerateIn,
+    RunIn,
+    RunOut,
     SendIn,
+    SuggestIn,
+    SuggestOut,
     SummaryOut,
 )
+from aios_backend.apps.chat.searching import SearchClient
 from aios_backend.deps import AppSettings
 from aios_backend.runtime import GenerationsDep
 from db.session import Db, DbSession
@@ -63,12 +68,15 @@ def get_conversation(conversation_id: str, session: DbSession) -> ConversationOu
     return service.get_conversation(session, conversation_id)
 
 
-@router.patch("/conversations/{conversation_id}", summary="Rename, archive or change model")
+@router.patch(
+    "/conversations/{conversation_id}",
+    summary="Rename, archive, change model or switch Search the web",
+)
 def update_conversation(
     conversation_id: str, body: ConversationPatch, session: DbSession
 ) -> ConversationOut:
     return service.update_conversation(
-        session, conversation_id, body.title, body.archived, body.model_id
+        session, conversation_id, body.title, body.archived, body.model_id, body.web_search
     )
 
 
@@ -125,7 +133,41 @@ def send(
         body.knowledge_ids,
         allowed=body.allowed,
         send_once=body.send_once,
+        search_id=body.search_id,
     )
+
+
+@router.post(
+    "/conversations/{conversation_id}/search/suggest",
+    summary="Ask the conversation's model what to search the web for (nothing is searched yet)",
+)
+def suggest_searches(
+    conversation_id: str,
+    body: SuggestIn,
+    session: DbSession,
+    settings: AppSettings,
+    answers: Answers,
+) -> SuggestOut:
+    return service.suggest_searches(
+        session,
+        settings,
+        answers,
+        conversation_id,
+        body.text,
+        body.search_id,
+        body.allowed,
+        body.send_once,
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/search/run",
+    summary="Search the web for exactly the words the person checked",
+)
+def run_searches(
+    conversation_id: str, body: RunIn, session: DbSession, client: SearchClient
+) -> RunOut:
+    return service.run_searches(session, conversation_id, body.search_id, body.words, client)
 
 
 @router.post(
