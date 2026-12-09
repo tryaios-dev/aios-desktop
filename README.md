@@ -86,8 +86,8 @@ No fnm? Install Node **22** LTS from https://nodejs.org instead. Check with `nod
 ## 2. Get the code and install dependencies
 
 ```powershell
-git clone https://github.com/tryaios-dev/aios-windows.git
-cd aios-windows
+git clone https://github.com/tryaios-dev/aios-desktop.git
+cd aios-desktop
 
 uv sync --frozen --all-packages --all-extras    # Python 3.12 + packages exactly from uv.lock
 pnpm install --frozen-lockfile                  # Node packages exactly from pnpm-lock.yaml (includes Electron)
@@ -103,7 +103,7 @@ too.
 
 ## 3. Run and verify
 
-Use three PowerShell windows, all in the `aios-windows` folder.
+Use three PowerShell windows, all in the `aios-desktop` folder.
 
 ### Window 1 - backend (FastAPI)
 

@@ -5,7 +5,7 @@
 Please report security problems privately, not in a public issue or pull request.
 
 Use **Security → Report a vulnerability** on this repository
-(https://github.com/tryaios-dev/aios-windows/security/advisories/new). The report goes to the
+(https://github.com/tryaios-dev/aios-desktop/security/advisories/new). The report goes to the
 security reviewers (`@tryaios-dev/security-reviewers`), who aim to reply within 2 working days.
 
 Include:
