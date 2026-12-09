@@ -46,16 +46,20 @@ answers come from an AI model that runs here too. Nothing leaves the computer un
   ask questions about them.
 - **Add skills to my AI:** add a skill (for example Meeting minutes or Chart maker) and switch
   it on or off. You can also add your own `.aios-skill` file.
+- **Voice:** choose the microphone in the message box and speak instead of typing; the words
+  appear while you talk. The **Voice notes** skill turns a recording into text. Speech is turned
+  into text on this computer and the sound is never kept. The speech model is downloaded during
+  setup or later in **Settings > Voice**, where you also choose your languages.
 - **Search (Ctrl K):** finds words in every conversation, and documents by name.
 - **Activity:** a signed record of what AIOS did (never the content). You can save a copy for
   an auditor.
 
 ## 6. Backups and restore
 
-- **Settings > Backup > Back up now** copies your encrypted data to the backup folder.
-- **Settings > Backup > Restore from a backup** opens a backup with your recovery key, on this
-  computer or a new one.
-- **Settings > Create a new recovery key** if the old one may have been seen. Back up again
+- **Settings > Backup and recovery > Back up now** copies your encrypted data to the backup folder.
+- To restore, choose **I have a backup to restore** on the first screen of a new installation (or
+  **Restore** in **Settings > Backup and recovery**), then enter the recovery key.
+- **Settings > Backup and recovery > Create a new recovery key** if the old one may have been seen. Back up again
   afterwards: older backups still need the old key.
 
 ## 7. If something goes wrong

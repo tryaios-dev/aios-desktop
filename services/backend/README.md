@@ -59,19 +59,34 @@ aios_backend/          the API (import as aios_backend.*)
   deps.py              Shared FastAPI dependencies (AppSettings)
   gateway/             OpenAI-compatible inference gateway (security-relevant path)
   providers.py         Provider router: chat's only way to a model, through the gateway
-  local.py             Local model module: answers, token counts, engine start/benchmark/unload
+  local.py             Local provider: answers, token counts, engine start/benchmark/unload
+  company.py, company_config.py   Company provider: an OpenAI-compatible company server (G-06)
+  linked.py, linked_config.py     Linked cloud models (Claude, ChatGPT, Gemini, DeepSeek, Kimi, Mistral, Perplexity, fal.ai video)
+  prices.py            Providers' dated list prices (provider_prices.json, newer copy from the feed)
+  prompting.py         The system prompt each provider puts in front of a conversation
+  privacy/             Prompt masking for linked cloud models (below)
+  retrieval.py         The pages of a long document that answer a question (BM25, page references)
+  digests.py           Background notes and overview of each knowledge document
   engine/              llama-server launcher and process manager (one model at a time, GPU to CPU)
+  voice/               whisper-server launcher and manager, speech model, languages (ADR 0016)
+  media/               Picture and video sources: company server, fal.ai queue
+  net.py               The one door to the network: every hop checked against the allowlist
+  origin.py            Model files from Hugging Face at a pinned revision (resumable)
   runtime.py           The answer being generated now, and background summary jobs
+  components.py        Process states reported on /health
   apps/                One package per feature, named like apps/ui/src/features
-    chat/              Conversations and messages, context packing, summaries
+    chat/              Conversations and messages, context packing, summaries, masking records
     evidence/          Evidence log as the app shows it
-    knowledge/         My secure knowledge: documents used in answers
-    models/            Model manager, catalogue, downloads, offline package
-    projects/          Projects, classification, packages
+    knowledge/         My secure knowledge: copy in, read (reader.py), list, retry, remove
+    media/             Pictures and videos: make, follow, keep encrypted, save, cancel, delete
+    models/            Model manager, catalogue, downloads, offline package, hardware, engine
+    projects/          Workspaces, projects, classification, packages
+    resources/         Link and unlink cloud models, spending limit, prices
     search/            Search across projects
-    settings/          Settings and the network allowlist
-    setup/             First run (store, recovery key) and restore
-    skills/            Skills that shape an answer
+    settings/          Settings, masking settings and words, the network allowlist, system info
+    setup/             First run (store, recovery key), backup, new recovery key and restore
+    skills/            Skills that shape an answer (catalogue.py) and .aios-skill files
+    voice/             Dictation sessions and recordings to text
 db/                    chats.db (import as db.*): engine, sessions, base, models, registry, migrations
   models.py            The shared tables (projects, conversations, messages, summaries, outbox)
   outbox.py            record(): queue a content-free evidence event in the caller's transaction
@@ -97,19 +112,25 @@ helper modules with pure logic (no HTTP, no database), such as `projects/package
 | `repository.py` | Reads and writes `chats.db` through the session | `models`, `db.*` |
 | `models.py` | Tables only this app uses (setup: `store_identity`, `setup_state`; settings: `settings`; models: `installed_models`, `hardware_profile`). Shared tables are in `db/models.py` | `db.base` |
 
-Not in this build: the company provider (G-06; Company conversations answer
-`company_unreachable`), the EU model mirror (downloads come from the model's publisher on Hugging
-Face) and a signed catalogue (I-01).
+Not in this build: the EU model mirror (downloads come from the model's publisher on Hugging
+Face, `origin.py`) and a signed catalogue (I-01). The company provider is present, but it is off
+until an operator configures a server ([docs/operations/company-server.md](../../docs/operations/company-server.md)).
+Until then, Company conversations answer `company_unreachable`.
 
 | Backend app | Endpoints | Notes |
 | --- | --- | --- |
-| `apps/setup` | `GET /setup/status`, `POST /setup/store`, `POST /setup/complete`, `POST /restore` | Store creation writes `recovery.pkg` (Recovery Package v1, `recovery_package.py`) and returns the recovery key once. Restore unwraps the package, checks the backup belongs to it, then swaps `chats.db` and the keys, all or nothing. State in `store_identity` and `setup_state` |
-| `apps/projects` | `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}`, `POST /projects/{id}/reclassify`, `PUT /projects/{id}/company-ai`, `POST /projects/{id}/export`, `POST /projects/import` | Lowering a class makes a reviewed copy (M-04). Project Package v1 in `package.py`, with every ZIP and checksum rule of the contract |
-| `apps/chat` | `GET/POST /projects/{id}/conversations`, `PATCH/DELETE /conversations/{id}`, `POST /conversations/{id}/provider`, `GET/POST /conversations/{id}/messages`, `POST /conversations/{id}/regenerate`, `GET /providers/status` | Answers come from an `AnswerSource` (`answers.py`): in `backend.exe` the provider router, which reaches the local model through the gateway; tests use a fake. Each request is the latest summary plus the newest messages that fit, counted with the engine's tokenizer when the model is loaded (else characters / 3.5 with a 20% margin); the summary is refreshed in the background after the answer. A conversation whose model was removed answers `409 model_missing` (the app asks which model carries on). Commitments per Evidence Wire Format v1 §8 |
+| `apps/setup` | `GET /setup/status`, `POST /setup/store`, `POST /setup/project`, `POST /setup/complete`, `POST /recovery-key`, `PUT /backup/location`, `POST /backup`, `POST /restore` | Store creation writes `recovery.pkg` (Recovery Package v1, `recovery_package.py`) and returns the recovery key once. Restore unwraps the package, checks the backup belongs to it, then swaps `chats.db` and the keys, all or nothing. State in `store_identity` and `setup_state` |
+| `apps/projects` | `GET/POST /workspaces`, `PATCH /workspaces/{id}`, `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}`, `POST /projects/{id}/reclassify`, `PUT /projects/{id}/company-ai`, `POST /projects/{id}/export`, `POST /projects/import` | Lowering a class makes a reviewed copy (M-04). Project Package v1 in `package.py`, with every ZIP and checksum rule of the contract |
+| `apps/chat` | `GET/POST /projects/{id}/conversations`, `PATCH/DELETE /conversations/{id}`, `POST /conversations/{id}/provider`, `GET/POST /conversations/{id}/messages` (and `/messages/stream`, Server-Sent Events), `POST /conversations/{id}/regenerate` (and `/stream`), `POST /conversations/{id}/stop`, `POST /conversations/{id}/continue-locally`, `GET /conversations/{id}/summary`, `/conversations/{id}/masking/…`, `GET /providers/status` | Providers are `local`, `company` and `resource` (a linked cloud model); leaving Local needs the confirmation flag. Answers come from an `AnswerSource` (`answers.py`): in `backend.exe` the provider router, which reaches the local model through the gateway; tests use a fake. Each request is the latest summary plus the newest messages that fit, counted with the engine's tokenizer when the model is loaded (else characters / 3.5 with a 20% margin); the summary is refreshed in the background after the answer. A conversation whose model was removed answers `409 model_missing` (the app asks which model carries on). Commitments per Evidence Wire Format v1 §8 |
 | `apps/search` | `GET /search?q=` | Substring match over messages, newest first, at most 60 hits |
 | `apps/evidence` | `GET /evidence`, `GET /projects/{id}/evidence`, `GET /evidence/status`, `POST /evidence/export` | Lists the outbox. The evidence writer (`services/evidence-writer`, its own process) chains and signs the events; while it is down they stay pending and export returns `503 writer_unavailable` |
-| `apps/settings` | `GET/PATCH /settings`, `POST /settings/update-check`, `GET /system/network` | One typed row in `settings`. Electron main's updater records each check result. A test keeps the allowlist equal to `contracts/network-allowlist/v1` |
-| `apps/models` | `GET /models/catalogue`, `GET /models`, `POST /models/import`, `POST /models/download/{entry_id}`, `DELETE /models/{id}`, `GET /system/hardware`, `GET /engine/status` | Catalogue from `catalogue_dev.json` (unsigned until I-01; equal to the UI's, a test checks). Entries are real published files (MiniCPM5 2B small, Ornith 1.5 9B medium) with real size and SHA-256. Import installs a .gguf only if size and SHA-256 match an entry and a third-party entry's review passed (`deviation_not_approved` otherwise), then copies it into the models folder. Offline package: `GET /models/offline-package` lists the files the installer copied into `models/offline`; `POST /models/offline-package/install` checks one the same way and moves it in, or deletes it. Delete stops the engine first if the model is loaded and refuses while it answers (`409 model_in_use`); engine start and benchmark for another model while one answers return `409 busy`. Hardware read from Windows (`hardware.py`). Downloads resume after a dropped connection; without a download source they answer `503 mirror_unavailable` |
+| `apps/settings` | `GET/PATCH /settings`, `POST /settings/update-check`, `GET /system/network`, `GET /system/info`, `POST /system/support-bundle`, `GET/PATCH /settings/masking`, `GET/POST/DELETE /workspaces/{id}/masking-terms` | One typed row in `settings`. The support bundle zips the log folder only, never databases or keys. Electron main's updater records each check result. A test keeps the allowlist equal to `contracts/network-allowlist/v1` |
+| `apps/models` | `GET /models/catalogue`, `GET /models`, `POST /models/import`, `POST /models/download/{entry_id}`, `DELETE /models/{id}`, `GET /system/hardware`, `GET /engine/status` | Catalogue from `catalogue_dev.json` (unsigned until I-01; equal to the UI's, a test checks). Entries are real published files (MiniCPM5 2B small, Ornith 1.5 9B medium) with real size and SHA-256. Import installs a .gguf only if size and SHA-256 match an entry and a third-party entry's review passed (`deviation_not_approved` otherwise), then copies it into the models folder. Offline package: `GET /models/offline-package` lists the files the installer copied into `models/offline`; `POST /models/offline-package/install` checks one the same way and moves it in, or deletes it. Delete stops the engine first if the model is loaded and refuses while it answers (`409 model_in_use`); engine start and benchmark for another model while one answers return `409 busy`. Hardware read from Windows (`hardware.py`). Downloads (`/models/downloads`: start, pause, resume, cancel) come from Hugging Face at a pinned revision and resume after a dropped connection; without a download source they answer `503 mirror_unavailable` |
+| `apps/knowledge` | `GET/POST /knowledge`, `POST /knowledge/folder/preview`, `POST /knowledge/folder`, `POST /knowledge/{id}/retry`, `GET /knowledge/{id}/text`, `DELETE /knowledge/{id}` | Files are copied into chats.db (encrypted); originals are only read. `reader.py` reads PDF, Word, Excel, CSV, PowerPoint, text and web pages offline; an unreadable file stays listed with the reason. Long documents (up to 50 pages) are answered from the matching pages (`retrieval.py`) plus background notes (`digests.py`). Events hold kind and size only |
+| `apps/skills` | `GET /skills`, `POST /skills/file/check`, `POST /skills/file`, `POST/DELETE /skills/{id}`, `PUT /skills/{id}/enabled` | Listed skills in `catalogue.py` (Write and summarise, Read my documents, Meeting minutes, Spreadsheet analyst, Contract checker, Translator, Voice notes, Chart maker); a `.aios-skill` file is checked before it is added. Enabled skills shape the system prompt |
+| `apps/resources` | `GET /resources`, `POST /resources/{id}/link`, `PATCH /resources/{id}`, `DELETE /resources/{id}`, `GET /resources/prices`, `POST /resources/prices/check` | Linking checks the key with the provider (`GET /models`) and stores it only in the key store; nothing from a conversation is sent. Monthly spending limit; cost estimates from `prices.py`. Unlinking removes the key; conversations there answer `resource_not_linked` until moved |
+| `apps/voice` | `GET /voice/status`, `POST /voice/model`, `/voice/sessions/…` (start, audio, finish, discard), `/voice/recordings/…` (start, audio, end, progress, stop, take, discard) | whisper-server started on demand (ADR 0016). Audio arrives in ~250 ms parts and is dropped as soon as its phrase is text; text lives in memory until the window takes it. Taking a recording's text into a conversation is recorded in Activity, never the text |
+| `apps/media` | `GET /media/status`, `GET/POST /projects/{id}/media`, `GET/DELETE /media/{id}`, `GET /media/{id}/content`, `POST /media/{id}/cancel`, `POST /media/{id}/save` | Pictures and videos made on the company server or a linked fal.ai video model, only after the person agreed (`confirmed`). Finished files kept encrypted in chats.db; a job the server already deleted is `media_expired`. Evidence holds ids, kind, model, size and outcome, never the description |
 
 Full list: `uv run aios-backend routes`. Request and response shapes:
 `contracts/local-api/openapi.json`.
@@ -164,7 +185,7 @@ local model are never masked. Everything runs on this computer.
 **Adding an endpoint:** write the schema, service and route (for a new app, also
 `app.include_router(...)` in `main.py`). Run `uv run aios-backend openapi` and commit
 `contracts/local-api/openapi.json`. Add the call to the bridge contract, desktop IPC, preload and
-`apps/ui/src/bridge/api.ts` in the same pull request.
+`apps/ui/src/lib/api.ts` in the same pull request.
 
 **Adding a table:** shared tables go in `db/models.py`, tables only one app uses in that app's
 `models.py` (listed in `db/registry.py`). Then `uv run aios-backend makemigrations -m "..."` and

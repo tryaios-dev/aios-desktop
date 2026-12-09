@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, ArrowRightLeft, Cpu, FileText, Pencil } from 'lucide-react'
+import { ArrowLeft, Cpu, FileText, Pencil } from 'lucide-react'
 import { api } from '@/lib/api'
 import { STARTERS } from '@/data/stack'
 import { selectCompanyModelName, useStore, useStoreShallow } from '@/lib/store'
@@ -72,6 +72,19 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
     if (!el) return
     if (stickToBottom.current) el.scrollTop = el.scrollHeight
   }, [messages.length, lastContentLength, generation?.phase])
+
+  // A switch adds a line at the end: the person just asked for it, so show it.
+  const moveCount = conversation.moves?.length ?? 0
+  const seenMoves = useRef({ id: conversation.id, count: moveCount })
+  useEffect(() => {
+    const el = scrollRef.current
+    const seen = seenMoves.current
+    if (el && seen.id === conversation.id && moveCount > seen.count) {
+      stickToBottom.current = true
+      el.scrollTop = el.scrollHeight
+    }
+    seenMoves.current = { id: conversation.id, count: moveCount }
+  }, [conversation.id, moveCount])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -268,14 +281,19 @@ function MoveDivider({ to, at, modelName }: { to: ProviderType; at: string; /** 
   const linkedName = modelName ?? onlyLinked ?? 'a linked cloud AI model'
   const away = to !== 'local'
   const where = to === 'resource' ? linkedName : 'the company server'
+  const text = away ? `Switched to ${where} · ${formatTime(at)}` : `Switched back to this computer · ${formatTime(at)}`
   return (
-    <div className="my-3 flex items-center gap-3" role="separator">
-      <span className={cn('h-px flex-1', away ? 'bg-ink/30' : 'bg-green/40')} />
-      <span className={cn('inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-2xs font-medium', away ? 'border-ink/30 bg-paper-deep text-ink' : 'border-green/30 bg-green-wash text-green-dark')}>
-        <ArrowRightLeft className="size-3" />
-        {away ? `Moved to ${where} · ${formatTime(at)} · its history was sent` : `Moved back to this computer · ${formatTime(at)} · nothing was sent`}
-      </span>
-      <span className={cn('h-px flex-1', away ? 'bg-ink/30' : 'bg-green/40')} />
+    <div className="my-4 flex items-center gap-4" role="separator" aria-label={text}>
+      <Wave />
+      <span className="shrink-0 text-sm text-ink-50">{text}</span>
+      <Wave />
     </div>
   )
+}
+
+/** A thin wavy line either side of a switch. */
+const WAVE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6'%3E%3Cpath d='M0 3 Q3 0 6 3 T12 3' fill='none' stroke='black' stroke-width='1'/%3E%3C/svg%3E")`
+
+function Wave() {
+  return <span aria-hidden className="h-1.5 min-w-6 flex-1 bg-line" style={{ maskImage: WAVE, WebkitMaskImage: WAVE, maskRepeat: 'repeat-x', WebkitMaskRepeat: 'repeat-x' }} />
 }
