@@ -1267,7 +1267,13 @@ def send(
     if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
         for row in repo.web_searches(session, [f.row_id for f in found.found]):
             row.message_id = assistant.id
-            row.pages = json.dumps([{"title": p.title, "url": p.url} for p in given[row.id]])
+            # The text too, so Ask again gives the AI the same pages and not a blank (VM test).
+            row.pages = json.dumps(
+                [
+                    {"title": p.title, "url": p.url, "text": p.text[: searching.PAGE_CHARS]}
+                    for p in given[row.id]
+                ]
+            )
         searching.ROUNDS.end(found.id)
         session.flush()
     assistant_out = _generate(
@@ -1527,19 +1533,23 @@ def _again_context(
     conv: Conversation,
     earlier: list[Message],
     knowledge_ids: list[str] | None,
+    results: str | None = None,
 ) -> list[dict[str, str]]:
     """The context for asking the last question again, with the same notes a new question gets:
-    the skills that are on and the documents chosen in the composer (``knowledge_ids``)."""
+    the skills that are on, the documents chosen in the composer (``knowledge_ids``) and the web
+    pages the answer was given (``results``)."""
     count = token_counter(answers, conv.current_provider, info.model_id)
     question = next((m.content for m in reversed(earlier) if m.role == "user"), "")
-    extra = "\n\n".join(n for n in (_skills_note(session), _search_off_note(session, conv)) if n)
+    off = None if results else _search_off_note(session, conv)
+    extra = "\n\n".join(n for n in (_skills_note(session), off) if n)
     documents = _knowledge_note(session, info, knowledge_ids, question, conv.current_provider)
-    reserve = (count(extra) if extra else 0) + (count(documents) if documents else 0)
+    notes = "\n\n".join(n for n in (results, documents) if n) or None
+    reserve = (count(extra) if extra else 0) + (count(notes) if notes else 0)
     context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
-    if documents:
+    if notes:
         for i in range(len(context) - 1, -1, -1):  # the question being asked again
             if context[i]["role"] == "user":
-                context[i] = {"role": "user", "content": _ask_with_documents(documents, question)}
+                context[i] = {"role": "user", "content": _ask_with_documents(notes, question)}
                 break
     if extra:
         if context and context[0]["role"] == "system":
@@ -1547,6 +1557,25 @@ def _again_context(
         else:
             context.insert(0, {"role": "system", "content": extra})
     return context
+
+
+def _results_again(
+    session: Session, conv: Conversation, info: ModelInfo, last: Message
+) -> str | None:
+    """The web pages the answer being asked again was given, so the new answer reads the same
+    results (it keeps the same sources and words). Nothing is searched again."""
+    rows = repo.message_searches(session, [last.id])
+    found = []
+    for row in rows:
+        pages = [
+            websearch.Page(title=str(p.get("title") or ""), url=p["url"], text=p["text"])
+            for p in json.loads(row.pages or "[]")
+            if isinstance(p, dict) and isinstance(p.get("url"), str) and p.get("text")
+        ]
+        found.append(searching.Found(row.words, pages, row.id))
+    if not found:
+        return None
+    return searching.note(found, _search_room(conv, info, len(found)))[0]
 
 
 def _keep_previous_version(last: Message) -> None:
@@ -1574,7 +1603,8 @@ def regenerate(
     assert answers is not None
     if generations.busy():
         raise AppError("busy", 409)
-    context = _again_context(session, answers, info, conv, earlier, knowledge_ids)
+    results = _results_again(session, conv, info, last)
+    context = _again_context(session, answers, info, conv, earlier, knowledge_ids, results)
     _keep_previous_version(last)
     question = next((m for m in reversed(earlier) if m.role == "user"), None)
     assistant_out = _generate(

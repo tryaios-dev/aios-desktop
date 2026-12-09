@@ -7,7 +7,7 @@ import { useExtras } from '@/lib/extras'
 import { useStore } from '@/lib/store'
 import type { Conversation } from '@/lib/types'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/overlays'
 
 /**
  * Search the web, under the message box (F1, R1). Off in every new conversation; on for this
@@ -54,7 +54,9 @@ export function SearchSwitch({ conversation, disabled }: { conversation: Convers
 
   return (
     <Popover open={askLink} onOpenChange={setAskLink}>
-      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      {/* An anchor, not a trigger: a trigger opens the box on every press, even with a service
+          linked (seen on the VM). It opens only when nothing is linked. */}
+      <PopoverAnchor asChild>{button}</PopoverAnchor>
       <PopoverContent align="start" className="w-80">
         <p className="text-sm font-semibold text-ink">Link a search service first</p>
         <p className="mt-1 text-xs leading-4.5 text-ink-soft">AIOS searches with Staan or Brave Search, using your own key. Both give about 1,000 free searches each month.</p>

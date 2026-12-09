@@ -357,6 +357,27 @@ def test_f3_f4_t3_the_checked_words_are_exactly_what_is_sent_and_the_answer_keep
     assert web.get("/resources").json()[0]["searches"] == 2
 
 
+def test_ask_again_gives_the_ai_the_same_pages_and_searches_nothing(
+    web: TestClient, answers: FakeAnswers, search_server: SearchService
+) -> None:
+    conv = _conversation(web)
+    answers.text = '["UK bank holidays 2027"]'
+    sid = _suggest(web, conv)["search_id"]
+    _run(web, conv, sid, ["UK bank holidays 2027"])
+    answers.text = "In 2027 London has 8 bank holidays."
+    web.post(f"/conversations/{conv}/messages", json={"text": QUESTION, "search_id": sid})
+    before = len(search_server.requests)
+
+    answers.text = "London has 8 bank holidays in 2027."
+    again = web.post(f"/conversations/{conv}/regenerate").json()
+    asked = answers.calls[-1]["messages"][-1]["content"]
+    assert asked.startswith("Here are web search results") and asked.endswith(QUESTION)
+    assert "Christmas Day: 25 December" in asked
+    assert all("Search the web is off" not in m["content"] for m in answers.calls[-1]["messages"])
+    assert again["assistant"]["web"]["words"] == ["UK bank holidays 2027"]
+    assert len(search_server.requests) == before  # nothing searched again
+
+
 def test_r8_each_search_is_one_activity_entry_without_the_words(
     web: TestClient, answers: FakeAnswers
 ) -> None:
