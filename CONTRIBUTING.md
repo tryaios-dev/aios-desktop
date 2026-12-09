@@ -5,15 +5,18 @@ with the [README](README.md). The rules below apply to every change.
 
 ## Workflow
 
-1. **Branch from `main`.** One branch and one pull request per change: `fix/...`, `feat/...` or
-   `docs/...`. Keep unrelated changes out.
+1. **Fork, then branch from `main`.** Fork the repository on GitHub and push your branch to your
+   fork; only maintainers push to this repository. One branch and one pull request per change:
+   `fix/...`, `feat/...` or `docs/...`. Keep unrelated changes out.
 2. **Tests first.** Every acceptance criterion (AC-xx) is a failing test before the feature:
    `test_ac_XX_*` in Python, `ac-XX` in the test name in TypeScript. Fixes come with a test that
    fails without them.
 3. **Run the checks before you push:** `pnpm check:all` runs what CI runs. If it is green, CI's
    lint, test and e2e jobs should be too.
-4. **Open the pull request** with the template filled in. CI must be green, and the branch must be
-   up to date with `main` before it can merge (use "Update branch").
+4. **Open the pull request** from your fork with the template filled in, and leave "Allow edits by
+   maintainers" ticked. CI must be green, and the branch must be up to date with `main` before it
+   can merge (use "Update branch"). A first-time contributor's CI runs once a maintainer approves
+   it.
 5. **Review.** Every pull request needs one approval. Paths listed in `.github/CODEOWNERS` need a
    member of `@tryaios-dev/security-reviewers`; GitHub requests them automatically. If no reviewer
    is available, the work waits. It is never merged unreviewed.
