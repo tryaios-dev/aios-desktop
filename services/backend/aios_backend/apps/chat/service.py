@@ -23,16 +23,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend import linked_config as linked
 from aios_backend import prices, privacy, retrieval
+from aios_backend.apps.chat import documents, searching
 from aios_backend.apps.chat import masking as masking_service
 from aios_backend.apps.chat import repository as repo
-from aios_backend.apps.chat import searching
 from aios_backend.apps.chat.answers import AnswerSource, ModelInfo
 from aios_backend.apps.chat.masking import Masking
 from aios_backend.apps.chat.schemas import (
+    CheckOut,
     CompanyStatus,
     ContinueOut,
     ConversationOut,
     Exchange,
+    FindingOut,
     GenerationOut,
     MaskPreviewIn,
     MaskPreviewOut,
@@ -45,9 +47,12 @@ from aios_backend.apps.chat.schemas import (
     SuggestOut,
     SummaryOut,
     WebOut,
+    WebSourceOut,
 )
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
+from aios_backend.library import catalogue
+from aios_backend.library import search as library_search
 from aios_backend.privacy import detect as privacy_detect
 from aios_backend.privacy import rules as _masking_rules
 from aios_backend.runtime import STOP_WAIT_SECONDS, Busy, Generation, Generations
@@ -55,7 +60,15 @@ from aios_backend.websearch import client as websearch
 from aios_backend.websearch import services as search_services
 from aios_common.canonical import b64url, jcs, tagged_hash
 from aios_common.logging import get_logger, log_event
-from db.models import Conversation, Message, ProviderMove, Summary, WebSearch
+from db.models import (
+    Conversation,
+    KnowledgeCheck,
+    Message,
+    MessageSource,
+    ProviderMove,
+    Summary,
+    WebSearch,
+)
 from db.session import Database
 
 MAX_ANSWER_TOKENS = 1500
@@ -379,12 +392,13 @@ def _web_used(session: Session, message_ids: list[str]) -> dict[str, WebOut]:
             by_message.setdefault(row.message_id, []).append(row)
     out = {}
     for mid, rows in by_message.items():
-        sources: dict[str, SourceOut] = {}
+        sources: dict[str, WebSourceOut] = {}
         for row in rows:
             for page in json.loads(row.pages or "[]"):
                 if isinstance(page, dict) and isinstance(page.get("url"), str):
                     sources.setdefault(
-                        page["url"], SourceOut(title=str(page.get("title") or ""), url=page["url"])
+                        page["url"],
+                        WebSourceOut(title=str(page.get("title") or ""), url=page["url"]),
                     )
         out[mid] = WebOut(
             service=rows[0].service,
@@ -401,6 +415,7 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
     )
     hidden = masking_service.counts(session, messages)
     web = _web_used(session, [m.id for m in messages if m.role == "assistant"])
+    saved = repo.sources(session, [m.id for m in messages if m.knowledge])
     out = []
     for m in messages:
         seq = seqs.get(m.evidence_outbox_id) if m.evidence_outbox_id else None
@@ -416,10 +431,56 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
                     "hidden": shown[0] if shown else None,
                     "sent_as_is": shown[1] if shown else None,
                     "web": web.get(m.id),
+                    "knowledge": _knowledge_of(m),
+                    "sources": _sources_out(saved.get(m.id, [])),
                 }
             )
         )
     return out
+
+
+def _knowledge_of(m: Message) -> dict[str, object] | None:
+    if not m.knowledge:
+        return None
+    try:
+        meta = json.loads(m.knowledge)
+    except ValueError:
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def _sources_out(
+    rows: list[tuple[MessageSource, str, datetime | None, datetime | None]],
+) -> list[SourceOut]:
+    out = []
+    for s, name, doc_date, file_date in rows:
+        # The date each source is shown with: sources that disagree are told apart (C6).
+        kind, when = catalogue.date_used(doc_date, file_date)
+        out.append(
+            SourceOut(
+                n=s.n,
+                doc_id=s.doc_id,
+                name=name,
+                page=s.page,
+                place=s.place,
+                text=s.text,
+                date=when.date().isoformat() if when else None,
+                date_kind=kind if when else None,
+            )
+        )
+    return out
+
+
+def _knowledge_started(session: Session, message: Message) -> dict[str, object]:
+    """What the document step found, sent before the answer streams (F3, F4)."""
+    meta = _knowledge_of(message)
+    if meta is None:
+        return {}
+    rows = repo.sources(session, [message.id]).get(message.id, [])
+    return {
+        "knowledge": meta,
+        "sources": [s.model_dump(mode="json") for s in _sources_out(rows)],
+    }
 
 
 # ------------------------------------------------------------------ conversations
@@ -668,6 +729,19 @@ def _produce(
             emit(tail)
 
     chunks = answers.answer(provider, info.model_id, context)
+    # Stop must work before the first word too, while the engine still reads a long question
+    # (found in testing: "stop_timeout"). A watcher closes the request as soon as Stop is pressed.
+    finished = threading.Event()
+    abort = getattr(chunks, "abort", None)
+    if callable(abort):
+
+        def watch() -> None:
+            while not finished.is_set():
+                if generation.cancel.wait(0.2):
+                    abort()
+                    return
+
+        threading.Thread(target=watch, name="aios-stop-watch", daemon=True).start()
     try:
         for chunk in chunks:
             if generation.cancel.is_set():
@@ -682,11 +756,14 @@ def _produce(
         return "".join(parts), status, _usage(chunks)
     except Exception as exc:
         rest()
+        if generation.cancel.is_set():  # closed by Stop: what was written is kept
+            return "".join(parts), "stopped", None
         code = getattr(exc, "code", None)
         if not parts and code in PROVIDER_REFUSALS:
             raise ProviderRefused(str(code)) from exc
         return "".join(parts), "partial" if parts else "error", None
     finally:
+        finished.set()
         close = getattr(chunks, "close", None)
         if callable(close):
             close()
@@ -734,6 +811,7 @@ def _finish(
     assistant.content = content
     assistant.status = status
     assistant.model_id = info.model_id
+    documents.check(session, assistant)  # B10: the sources it cites, figures not in them
     if usage is not None:
         assistant.prompt_tokens, assistant.completion_tokens = usage
     else:
@@ -788,9 +866,11 @@ def _generate(
     regenerate: bool,
     asked: tuple[str, str] | None = None,
     send_once: list[str] | None = None,
+    producer: AnswerSource | None = None,
 ) -> MessageOut:
     """Produce and store a whole answer in this request. Stop can end it early. ``asked``: the
-    person's message (id, text), numbered first and recorded when it goes to a cloud model."""
+    person's message (id, text), numbered first and recorded when it goes to a cloud model.
+    ``producer``: what writes this answer when it is not ``answers`` (a list written by code)."""
     generation = _begin(generations, conv, assistant.id)
     result: MessageOut | None = None
     try:
@@ -810,7 +890,7 @@ def _generate(
 
         try:
             content, status, usage = _produce(
-                answers,
+                producer or answers,
                 info,
                 conv.current_provider,
                 sent,
@@ -899,18 +979,29 @@ def _fit_history(
     """
     count = count or token_counter(answers, conv.current_provider, info.model_id)
     budget = max(context_budget(info.context_length) - reserve, 0)
-    summary, after = _after_summary(session, conv, history)
+    summary, after = _after_summary(session, conv, history, conv.current_provider == "local")
     note = count(SUMMARY_NOTE + summary.content) if summary else 0
     keep = _newest_within(after, budget - note, count)
     return _summary_note(summary) + _context(keep)
 
 
 def _after_summary(
-    session: Session, conv: Conversation, history: list[Message]
+    session: Session, conv: Conversation, history: list[Message], local: bool = True
 ) -> tuple[Summary | None, list[Message]]:
-    """The latest summary and the usable messages it does not cover."""
+    """The latest summary and the usable messages it does not cover. For a model off this
+    computer (``local`` False), answers written from documents stay behind, and so does a summary
+    made from them (whole-library spec R3, T15)."""
     usable = _usable(history)
     summary = repo.latest_summary(session, conv.id)
+    if not local:
+        ids = [m.id for m in usable]
+        if summary is not None and summary.covers_until_message_id in ids:
+            covered = usable[: ids.index(summary.covers_until_message_id) + 1]
+            if any(documents.marked(m) for m in covered):
+                summary = None
+        elif summary is not None and any(documents.marked(m) for m in usable):
+            summary = None
+        usable = [m for m in usable if not documents.marked(m)]
     if summary is None:
         return None, usable
     ids = [m.id for m in usable]
@@ -941,7 +1032,8 @@ def refresh_summary(
     messages away (not after every answer). Returns the new summary, or None."""
     count = token_counter(answers, conv.current_provider, info.model_id)
     budget = context_budget(info.context_length)
-    summary, after = _after_summary(session, conv, list(repo.messages(session, conv.id)))
+    local = conv.current_provider == "local"
+    summary, after = _after_summary(session, conv, list(repo.messages(session, conv.id)), local)
     note = count(SUMMARY_NOTE + summary.content) if summary else 0
     if note + _tokens(after, count) <= budget * 3 // 4:
         return None
@@ -958,6 +1050,8 @@ def _refresh_later(
     info: ModelInfo,
 ) -> None:
     """Refresh the conversation's summary in the background, after the answer is stored."""
+    if info.model_id == documents.LIBRARY_MODEL:
+        return  # a list or summary written by code: no model to summarise with
 
     def work() -> None:
         with sessions() as session:
@@ -1099,7 +1193,25 @@ def _check_size(
         raise AppError("message_too_large", 413)
 
 
+# Said to the model when documents go with a question: small models otherwise repeat an earlier
+# "I cannot access your files" from the conversation (found in testing).
+DOCUMENTS_SYSTEM = (
+    "The person's own documents from My secure knowledge are in their latest message, as text "
+    "AIOS read on this computer. You can read them: answer from them. Never say that you cannot "
+    "access, open or read their files, even if an earlier answer in this conversation said so."
+)
+
+
+def _with_documents_note(extra: str, plan: "documents.Plan | None") -> str:
+    """The system note when documents go with the question: that the model can read them, and
+    how to answer from them (kept apart from the passages, which go in the question)."""
+    rules = plan.rules if plan is not None and plan.rules else ""
+    return "\n\n".join(part for part in (DOCUMENTS_SYSTEM, rules, extra) if part)
+
+
 KNOWLEDGE_NOTE = (
+    "You can read the person's documents: their text is below. Never say you cannot access "
+    "their files. "
     "Here is the document text the person attached from My secure knowledge. Answer the "
     "question below from it and say which document and page you used.\n"
 )
@@ -1165,6 +1277,39 @@ def _search_off_note(session: Session, conv: Conversation) -> str | None:
     return searching.OFF_NOTE if repo.web_search_allowed(session) else searching.APP_OFF_NOTE
 
 
+def _document_step(
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    question: str,
+    knowledge_ids: list[str] | None,
+    mode: str | None,
+    collection: str | None,
+    history: list[Message],
+) -> tuple[str | None, documents.Plan | None]:
+    """The documents for a question: the files chosen in the composer (Chosen files), else the
+    library in Auto (whole-library spec v1.0). Returns the note for the model and the plan."""
+    chosen = _knowledge_note(session, info, knowledge_ids, question, conv.current_provider)
+    if chosen is not None:
+        ids = list(dict.fromkeys(knowledge_ids or []))
+        return chosen, documents.Plan(documents.Kind.ANSWER, meta=documents.chosen_meta(ids))
+    if knowledge_ids:
+        return None, None
+    p = documents.plan(
+        session,
+        question,
+        conv.current_provider,
+        info,
+        context_budget(info.context_length),
+        history,
+        mode,
+        collection,
+    )
+    if p is not None and p.whole:  # the summary of one document, read like a chosen file (C9)
+        return _knowledge_note(session, info, p.whole, question, conv.current_provider), p
+    return (p.note if p is not None else None), p
+
+
 def _new_exchange(
     session: Session,
     answers: AnswerSource,
@@ -1173,17 +1318,24 @@ def _new_exchange(
     text: str,
     knowledge_ids: list[str] | None = None,
     count: Count | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
     results: str | None = None,
-) -> tuple[Message, Message, list[dict[str, str]]]:
-    """Add the user's message and an empty answer; returns them with the context to send.
-    ``results``: the web search results for this question, in front of it with any documents."""
+) -> tuple[Message, Message, list[dict[str, str]], documents.Plan | None]:
+    """Add the user's message and an empty answer; returns them with the context to send and
+    the document step's plan. ``results``: the web search results for this question, in front of
+    it with any documents."""
     count = count or token_counter(answers, conv.current_provider, info.model_id)
     extra = "\n\n".join(n for n in (_skills_note(session), _search_off_note(session, conv)) if n)
-    documents = _knowledge_note(session, info, knowledge_ids, text, conv.current_provider)
-    notes = "\n\n".join(n for n in (results, documents) if n) or None
+    history = list(repo.messages(session, conv.id))
+    note, plan = _document_step(session, conv, info, text, knowledge_ids, mode, collection, history)
+    if note:
+        extra = _with_documents_note(extra, plan)
+    elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
+        extra = "\n\n".join(part for part in (plan.rules, extra) if part)
+    notes = "\n\n".join(n for n in (results, note) if n) or None
     asked = _ask_with_documents(notes, text)
     reserve = count(asked) + (count(extra) if extra else 0)
-    history = list(repo.messages(session, conv.id))
     earlier = _fit_history(session, answers, info, conv, history, reserve=reserve, count=count)
     if extra:
         if earlier and earlier[0]["role"] == "system":  # one note: skills, documents, summary
@@ -1199,9 +1351,21 @@ def _new_exchange(
         id=_new_id(), position=position + 1, role="assistant", content="", status="error", **common
     )
     repo.add(session, user, assistant)
+    if plan is not None:
+        documents.save(session, assistant, conv.project_id, conv.id, plan)
     if not history and conv.title == NEW_TITLE:
         conv.title = truncate(text, 48)
-    return user, assistant, [*earlier, {"role": "user", "content": asked}]
+    return user, assistant, [*earlier, {"role": "user", "content": asked}], plan
+
+
+def _producer(
+    answers: AnswerSource, info: ModelInfo, plan: documents.Plan | None
+) -> tuple[AnswerSource, ModelInfo]:
+    """What writes the answer: the model, or code for a list or a summary of the library (R7)."""
+    if plan is not None and plan.written is not None:
+        made = documents.written_model(info)
+        return documents.Written(plan.written, made), made
+    return answers, info
 
 
 # What the evidence outbox accepts (db.outbox): an id that already fits is recorded unchanged.
@@ -1247,6 +1411,8 @@ def send(
     knowledge_ids: list[str] | None = None,
     allowed: bool = False,
     send_once: list[str] | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
     search_id: str | None = None,
 ) -> Exchange:
     conv = _conversation(session, conversation_id)
@@ -1264,8 +1430,17 @@ def send(
         if found is not None
         else (None, {})
     )
-    user, assistant, context = _new_exchange(
-        session, answers, conv, info, clean, knowledge_ids, count, results
+    user, assistant, context, plan = _new_exchange(
+        session,
+        answers,
+        conv,
+        info,
+        clean,
+        knowledge_ids,
+        count,
+        mode=mode,
+        collection=collection,
+        results=results,
     )
     if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
         kept = []
@@ -1278,17 +1453,19 @@ def send(
         searching.GIVEN.keep(assistant.id, kept)
         searching.ROUNDS.end(found.id)
         session.flush()
+    producer, made_by = _producer(answers, info, plan)
     assistant_out = _generate(
         session,
         answers,
         generations,
-        info,
+        made_by,
         conv,
         assistant,
         context,
         False,
         (user.id, clean),
         send_once,
+        producer,
     )
     return Exchange(user=message_out(session, [user])[0], assistant=assistant_out)
 
@@ -1577,17 +1754,33 @@ def _again_context(
     conv: Conversation,
     earlier: list[Message],
     knowledge_ids: list[str] | None,
+    last: Message | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
     results: str | None = None,
-) -> list[dict[str, str]]:
+) -> tuple[list[dict[str, str]], documents.Plan | None]:
     """The context for asking the last question again, with the same notes a new question gets:
-    the skills that are on, the documents chosen in the composer (``knowledge_ids``) and the web
-    pages the answer was given (``results``)."""
+    the skills that are on, the documents chosen in the composer (``knowledge_ids``) or the
+    library in Auto, and the web pages the answer was given (``results``). The answer's sources
+    are made again (``last``)."""
     count = token_counter(answers, conv.current_provider, info.model_id)
     question = next((m.content for m in reversed(earlier) if m.role == "user"), "")
     off = None if results else _search_off_note(session, conv)
     extra = "\n\n".join(n for n in (_skills_note(session), off) if n)
-    documents = _knowledge_note(session, info, knowledge_ids, question, conv.current_provider)
-    notes = "\n\n".join(n for n in (results, documents) if n) or None
+    history = earlier[:-1] if earlier and earlier[-1].role == "user" else earlier
+    note, plan = _document_step(
+        session, conv, info, question, knowledge_ids, mode, collection, history
+    )
+    if note:
+        extra = _with_documents_note(extra, plan)
+    elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
+        extra = "\n\n".join(part for part in (plan.rules, extra) if part)
+    if last is not None:
+        repo.clear_sources(session, last.id)
+        last.knowledge = None
+        if plan is not None:
+            documents.save(session, last, conv.project_id, conv.id, plan)
+    notes = "\n\n".join(n for n in (results, note) if n) or None
     reserve = (count(extra) if extra else 0) + (count(notes) if notes else 0)
     context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
     if notes:
@@ -1600,7 +1793,7 @@ def _again_context(
             context[0] = {"role": "system", "content": f"{extra}\n\n{context[0]['content']}"}
         else:
             context.insert(0, {"role": "system", "content": extra})
-    return context
+    return context, plan
 
 
 def _results_again(
@@ -1637,6 +1830,8 @@ def regenerate(
     allowed: bool = False,
     knowledge_ids: list[str] | None = None,
     send_once: list[str] | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
 ) -> Exchange:
     """Answer the last question again; the old answer is kept in ``previous_versions`` (A-03).
     ``knowledge_ids``: the documents to ask it with again (those chosen in the composer)."""
@@ -1648,20 +1843,24 @@ def regenerate(
     if generations.busy():
         raise AppError("busy", 409)
     results = _results_again(session, conv, info, last)
-    context = _again_context(session, answers, info, conv, earlier, knowledge_ids, results)
+    context, plan = _again_context(
+        session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
+    )
+    producer, made_by = _producer(answers, info, plan)
     _keep_previous_version(last)
     question = next((m for m in reversed(earlier) if m.role == "user"), None)
     assistant_out = _generate(
         session,
         answers,
         generations,
-        info,
+        made_by,
         conv,
         last,
         context,
         True,
         (question.id, question.content) if question is not None else None,
         send_once,
+        producer,
     )
     return Exchange(user=None, assistant=assistant_out)
 
@@ -1685,9 +1884,11 @@ def _stream(
     masked: privacy.Masked | None,
     regenerate: bool,
     started: dict[str, object],
+    producer: AnswerSource | None = None,
 ) -> Iterator[str]:
     """Generate in a worker thread; the response streams what it produces. ``sent`` is what
-    goes out (``_outgoing``, masked for a linked model before the stream starts).
+    goes out (``_outgoing``, masked for a linked model before the stream starts). ``producer``:
+    what writes this answer when it is not ``answers`` (a list written by code).
 
     The answer is stored even if the client goes away mid-way, so nothing is lost.
     """
@@ -1717,7 +1918,7 @@ def _stream(
         result: MessageOut | None = None
         try:
             content, status, usage = _produce(
-                answers, info, provider, sent, generation, on_chunk_and_save, masked
+                producer or answers, info, provider, sent, generation, on_chunk_and_save, masked
             )
             with db.session() as session:
                 conv = repo.get_conversation(session, conversation_id)
@@ -1772,8 +1973,12 @@ def stream_send(
     knowledge_ids: list[str] | None = None,
     allowed: bool = False,
     send_once: list[str] | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
 ) -> Iterator[str]:
-    """Checks run before the stream starts, so they still answer with an HTTP error."""
+    """Checks run before the stream starts, so they still answer with an HTTP error. The
+    ``started`` event carries what the document step found, so the sources are on screen before
+    the answer starts (whole-library spec F3, F4)."""
     with db.session() as session:
         conv = _conversation(session, conversation_id)
         clean = _clean(text)
@@ -1784,9 +1989,10 @@ def stream_send(
         _check_size(session, conv, info, clean, count)
         if generations.busy():
             raise AppError("busy", 409)
-        user, assistant, context = _new_exchange(
-            session, answers, conv, info, clean, knowledge_ids, count
+        user, assistant, context, plan = _new_exchange(
+            session, answers, conv, info, clean, knowledge_ids, count, mode, collection
         )
+        producer, info = _producer(answers, info, plan)
         # Masked before anything is stored: if masking fails, nothing is kept or sent.
         masking = _policy(session, conv, answers, first=clean, send_once=send_once)
         sent, masked = _outgoing(answers, conv.current_provider, context, masking)
@@ -1797,6 +2003,7 @@ def stream_send(
         try:
             session.commit()
             user_out = message_out(session, [user])[0]
+            knowledge_started = _knowledge_started(session, assistant)
         except Exception:
             generations.end(generation)
             raise
@@ -1804,6 +2011,7 @@ def stream_send(
     started: dict[str, object] = {
         "user": user_out.model_dump(mode="json"),
         "assistant_id": assistant.id,
+        **knowledge_started,
     }
     return _stream(
         db,
@@ -1818,6 +2026,7 @@ def stream_send(
         masked,
         False,
         started,
+        producer,
     )
 
 
@@ -1830,6 +2039,8 @@ def stream_regenerate(
     allowed: bool = False,
     knowledge_ids: list[str] | None = None,
     send_once: list[str] | None = None,
+    mode: str | None = None,
+    collection: str | None = None,
 ) -> Iterator[str]:
     with db.session() as session:
         conv = _conversation(session, conversation_id)
@@ -1839,7 +2050,10 @@ def stream_regenerate(
         assert answers is not None
         if generations.busy():
             raise AppError("busy", 409)
-        context = _again_context(session, answers, info, conv, earlier, knowledge_ids)
+        context, plan = _again_context(
+            session, answers, info, conv, earlier, knowledge_ids, last, mode, collection
+        )
+        producer, info = _producer(answers, info, plan)
         question = next((m for m in reversed(earlier) if m.role == "user"), None)
         masking = _policy(
             session,
@@ -1856,6 +2070,7 @@ def stream_regenerate(
             _keep_previous_version(last)
             last.content, last.status = "", "partial"
             session.commit()
+            knowledge_started = _knowledge_started(session, last)
         except Exception:
             generations.end(generation)
             raise
@@ -1872,7 +2087,8 @@ def stream_regenerate(
         sent,
         masked,
         True,
-        {"user": None, "assistant_id": assistant_id},
+        {"user": None, "assistant_id": assistant_id, **knowledge_started},
+        producer,
     )
 
 
@@ -1896,12 +2112,17 @@ def generation_state(
     current = generations.for_conversation(conversation_id)
     if current is None:
         return GenerationOut(generating=False, message_id=None, phase=None, provider=None)
+    found: dict[str, object] = {}
+    message = session.get(Message, current.message_id)
+    if message is not None:
+        found = _knowledge_started(session, message)
     return GenerationOut(
         generating=True,
         message_id=current.message_id,
         phase=current.phase,
         provider=current.provider,
         text=current.text,
+        **found,
     )
 
 
@@ -2021,3 +2242,145 @@ def masking_preview(session: Session, conversation_id: str, body: MaskPreviewIn)
 
 def masking_choice(session: Session, conversation_id: str, value: str, choice: str | None) -> None:
     masking_service.set_choice(session, _conversation(session, conversation_id), value, choice)
+
+
+def add_answer(session: Session, conversation_id: str, message_id: str, added: bool) -> MessageOut:
+    """An answer written from documents stays behind when the conversation moves to another
+    model, unless the person adds it (whole-library spec R3): asked for each answer, by the
+    person, and recorded without content."""
+    conv = _conversation(session, conversation_id)
+    message = session.get(Message, message_id)
+    if message is None or message.conversation_id != conv.id or message.role != "assistant":
+        raise not_found("message")
+    meta = _knowledge_of(message)
+    if meta is None or not meta.get("used"):
+        raise AppError("not_from_documents", 409)
+    meta["added"] = added
+    message.knowledge = json.dumps(meta, separators=(",", ":"))
+    repo.record_event(
+        session,
+        "knowledge_answer_added" if added else "knowledge_answer_kept_back",
+        actor="user",
+        project_id=conv.project_id,
+        conversation_id=conv.id,
+        body={"message_id": message.id},
+    )
+    session.flush()
+    return message_out(session, [message])[0]
+
+
+# ------------------------------------------------------------------ checks across many files
+CHECK_MAX_FILES = 500
+
+
+def _check_out(session: Session, check: KnowledgeCheck, paused: bool) -> CheckOut:
+    found = json.loads(check.findings)
+    ids = json.loads(check.doc_ids)
+    names = repo.doc_names(session, [f["doc_id"] for f in found])
+    findings = [
+        FindingOut(doc_id=f["doc_id"], name=names[f["doc_id"]][0], text=f["text"])
+        for f in found
+        if f["doc_id"] in names  # a document removed since is gone from the result too (R8)
+    ]
+
+    def dated(f: FindingOut) -> str:
+        # Each file with its date, figures side by side and never added up (C7).
+        _, doc_date, file_date = names[f.doc_id]
+        kind, when = catalogue.date_used(doc_date, file_date)
+        return f" ({when.strftime('%d %b %Y')}, {kind})" if when else ""
+
+    lines = [f"- **{f.name}**{dated(f)}: {' '.join(f.text.split())}" for f in findings]
+    if lines:
+        lines.append("AIOS lists what each file says; it does not add figures up.")
+    head = (
+        f"Checked {check.done} of {len(ids)} files; found something in {len(findings)}."
+        if lines
+        # Found in QA: "Checked 0 of 0 files; nothing found yet." when no file matched.
+        else "No other file matches this question, so there was nothing more to check."
+        if not ids
+        else f"Checked {check.done} of {len(ids)} files; nothing found yet."
+    )
+    return CheckOut(
+        id=check.id,
+        message_id=check.message_id,
+        status=check.status,
+        paused=paused and check.status == "running",
+        done=check.done,
+        total=len(ids),
+        findings=findings,
+        result="\n".join([head, *lines]),
+    )
+
+
+def start_check(
+    session: Session, generations: Generations, conversation_id: str, message_id: str
+) -> CheckOut:
+    """The person agreed to check every matching file (F11). Only for an answer that offered it,
+    in a conversation with the local model (R2)."""
+    conv = _conversation(session, conversation_id)
+    history = list(repo.messages(session, conv.id))
+    at = next((i for i, m in enumerate(history) if m.id == message_id), None)
+    if at is None or at == 0 or history[at].role != "assistant":
+        raise not_found("message")
+    meta = _knowledge_of(history[at]) or {}
+    if not meta.get("offer_check"):
+        raise AppError("no_check_offered", 409)
+    if conv.current_provider != "local":
+        raise AppError("local_model_only", 409)
+    question = history[at - 1].content
+    where = library_search.scope(session)
+    match = library_search.match_query(question, library_search.ASKING_WORDS)
+    found = library_search.keyword(session, match, where, 5_000) if match else []
+    ids = [d.id for d in library_search.matching_docs(found)][:CHECK_MAX_FILES]
+    check = KnowledgeCheck(
+        id=_new_id(),
+        conversation_id=conv.id,
+        message_id=message_id,
+        question=question,
+        status="running" if ids else "done",
+        doc_ids=json.dumps(ids),
+        done=0,
+        findings="[]",
+    )
+    repo.add(session, check)
+    repo.record_event(
+        session,
+        "knowledge_check_started",
+        actor="user",
+        project_id=conv.project_id,
+        conversation_id=conv.id,
+        body={"documents": len(ids)},
+    )
+    return _check_out(session, check, generations.busy())
+
+
+def list_checks(session: Session, generations: Generations, conversation_id: str) -> list[CheckOut]:
+    conv = _conversation(session, conversation_id)
+    busy = generations.busy()
+    return [_check_out(session, c, busy) for c in repo.checks(session, conv.id)]
+
+
+def stop_check(
+    session: Session, generations: Generations, conversation_id: str, check_id: str
+) -> CheckOut:
+    """Stop a check at any time (F11); what it found is kept."""
+    check = repo.get_check(session, check_id)
+    if check is None or check.conversation_id != conversation_id:
+        raise not_found("check")
+    if check.status == "running":
+        check.status = "stopped"
+        found = json.loads(check.findings)
+        repo.record_event(
+            session,
+            "knowledge_check_ended",
+            actor="user",
+            conversation_id=check.conversation_id,
+            body={
+                "status": "stopped",
+                "documents": len(json.loads(check.doc_ids)),
+                "read": check.done,
+                "found_in": len({f["doc_id"] for f in found}),
+            },
+        )
+        session.flush()
+    return _check_out(session, check, generations.busy())

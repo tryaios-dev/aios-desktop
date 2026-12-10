@@ -10,6 +10,7 @@ import type { FolderPreview } from '@aios/bridge-contract'
 import type { KnowledgeDoc } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { PageBody, PageHeader } from '@/components/ui/layout'
+import { SearchModelLine } from './SearchModel'
 import { EmptyKnowledge } from './EmptyKnowledge'
 import { StoreDrawing } from './KnowledgeArt'
 import { ChooseFolderDialog, OriginalDialog, RemoveDialog } from './KnowledgeDialogs'
@@ -37,14 +38,21 @@ export function KnowledgeView() {
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
+  // The list as the backend holds it now, each time the page opens: files read or removed in
+  // the background meanwhile show as they are.
+  useEffect(() => {
+    void api.knowledge.refresh()
+  }, [])
   // While the local model is still reading a document in full (in the background), look again
   // every 20 seconds so its progress shows.
   const reading = knowledge.some((d) => d.status === 'ready' && !d.read_in_full && (d.parts ?? 0) > 1)
+  // Files waiting in the queue or being read move on in seconds: look every 2 seconds then.
+  const queued = knowledge.some((d) => d.status === 'waiting' || (d.status === 'reading' && !d.id.startsWith('adding:')))
   useEffect(() => {
-    if (!reading) return
-    const timer = window.setInterval(() => void api.knowledge.refresh(), 20_000)
+    if (!reading && !queued) return
+    const timer = window.setInterval(() => void api.knowledge.refresh(), queued ? 2_000 : 20_000)
     return () => window.clearInterval(timer)
-  }, [reading])
+  }, [reading, queued])
   const [original, setOriginal] = useState<{ doc: KnowledgeDoc; open: boolean } | null>(null)
   const [removal, setRemoval] = useState<{ doc: KnowledgeDoc; open: boolean } | null>(null)
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(NONE)
@@ -126,7 +134,8 @@ export function KnowledgeView() {
           {empty ? (
             <EmptyKnowledge key="empty" onChooseFolder={openFolders} onAddFiles={addFiles} />
           ) : (
-            <div key="library" className="animate-fade">
+            <div key="library" className="flex animate-fade flex-col gap-4">
+              <SearchModelLine />
               <Library
                 docs={knowledge}
                 query={query}

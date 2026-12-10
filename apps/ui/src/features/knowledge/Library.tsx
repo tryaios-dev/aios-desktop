@@ -16,6 +16,8 @@ import { Highlight } from '@/features/search/highlight'
 import { DrawnCheck, Reveal } from '@/features/settings/shared'
 import { FileTile } from './KnowledgeArt'
 import { DROPPED, LOOSE, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { api } from '@/lib/api'
+import { Switch } from '@/components/ui/fields'
 
 /** Everything, one kind of document, or the ones AIOS could not read. */
 export type LibraryFilter = 'all' | 'failed' | `kind:${string}`
@@ -56,6 +58,24 @@ const sum = (docs: KnowledgeDoc[]) => docs.reduce((n, d) => n + d.size_bytes, 0)
  */
 export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, onAddFiles, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: LibraryProps) {
   const totals = useMemo(() => knowledgeTotals(docs), [docs])
+  // Collections left out of automatic use (whole-library spec R11): asked again when the list changes.
+  const [autoUse, setAutoUse] = useState<Record<string, boolean>>({})
+  const collectionKey = useMemo(() => [...new Set(docs.map((d) => d.collection))].sort().join('\n'), [docs])
+  useEffect(() => {
+    let live = true
+    void api.knowledge.collections().then((list) => {
+      if (live) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+    })
+    return () => {
+      live = false
+    }
+  }, [collectionKey])
+  const changeAutoUse = async (name: string, on: boolean) => {
+    setAutoUse((now) => ({ ...now, [name]: on }))
+    const list = await api.knowledge.setAutoUse(name, on)
+    if (list) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+    else setAutoUse((now) => ({ ...now, [name]: !on }))
+  }
   const kinds = useMemo(() => {
     const counts = new Map<string, number>()
     for (const d of docs) counts.set(d.kind, (counts.get(d.kind) ?? 0) + 1)
@@ -89,7 +109,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
 
   return (
     <div className="@container flex flex-col gap-7">
-      <Summary totals={totals} run={run} onAddFiles={onAddFiles} onShowFailed={() => onFilter('failed')} />
+      <Summary totals={totals} docs={docs} run={run} onAddFiles={onAddFiles} onShowFailed={() => onFilter('failed')} />
 
       <section aria-label="Your documents" className="flex flex-col gap-4">
         {/* Search and filter */}
@@ -175,20 +195,50 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
             {groups
               .filter((g) => g.shown.length)
               .map((group, i) => (
-                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
+                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
               ))}
           </div>
         )}
       </section>
 
-      <p className="text-xs leading-4.5 text-ink-50">AIOS can read {READABLE_KINDS}, up to 50 pages each. Scanned pages and pictures cannot be read in this version.</p>
+      <p className="text-xs leading-4.5 text-ink-50">AIOS can read {READABLE_KINDS}, of any length. Scanned pages and pictures cannot be read in this version.</p>
     </div>
   )
 }
 
 /* ---------------- Summary, and the addition under way ---------------- */
 
-function Summary({ totals, run, onAddFiles, onShowFailed }: { totals: ReturnType<typeof knowledgeTotals>; run: AddingRun | null; onAddFiles: () => void; onShowFailed: () => void }) {
+/** One bar for the whole library (whole-library spec F10): ready, still being read, could not be read. */
+function LibraryBar({ docs }: { docs: KnowledgeDoc[] }) {
+  const total = docs.length
+  if (!total) return null
+  const count = (test: (d: KnowledgeDoc) => boolean) => docs.filter(test).length
+  const full = count((d) => d.status === 'ready' && (d.stage === 'read_in_full' || !!d.read_in_full))
+  const summarised = count((d) => d.status === 'ready' && d.stage === 'summarised')
+  const ready = count((d) => d.status === 'ready') - full - summarised
+  const working = count(isWorking)
+  const failed = count((d) => d.status === 'failed')
+  const parts = [
+    { n: full + summarised + ready, cls: 'bg-green', label: `${full + summarised + ready} ready` },
+    { n: working, cls: 'bg-green/35 animate-pulse', label: `${working} waiting or being read` },
+    { n: failed, cls: 'bg-brass', label: `${failed} could not be read` },
+  ].filter((p) => p.n > 0)
+  return (
+    <div className="mt-3">
+      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-ink-6" role="img" aria-label={parts.map((p) => p.label).join(', ')}>
+        {parts.map((p) => (
+          <span key={p.label} className={cn('h-full', p.cls)} style={{ width: `${(100 * p.n) / total}%` }} />
+        ))}
+      </div>
+      <p className="mt-1 text-xs leading-4.5 tabular text-ink-50">
+        {parts.map((p) => p.label).join(' · ')}
+        {summarised + full > 0 && ` · ${summarised + full} summarised`}
+      </p>
+    </div>
+  )
+}
+
+function Summary({ totals, docs, run, onAddFiles, onShowFailed }: { totals: ReturnType<typeof knowledgeTotals>; docs: KnowledgeDoc[]; run: AddingRun | null; onAddFiles: () => void; onShowFailed: () => void }) {
   const headline = totals.ready ? `${pluralise(totals.ready, 'document')} ready` : totals.working ? 'Nothing ready yet' : 'No documents ready'
   // The last run stays in place while its panel closes, so the panel does not empty before it has shut.
   const [lastRun, setLastRun] = useState(run)
@@ -226,6 +276,7 @@ function Summary({ totals, run, onAddFiles, onShowFailed }: { totals: ReturnType
                 </>
               )}
             </p>
+            <LibraryBar docs={docs} />
           </div>
         </div>
 
@@ -247,7 +298,7 @@ function Summary({ totals, run, onAddFiles, onShowFailed }: { totals: ReturnType
       <dl className="grid grid-cols-1 divide-y divide-line-soft border-t border-line-soft bg-paper-raised @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
         <Fact label="The copies">Encrypted, on this computer</Fact>
         <Fact label="Your originals">Still where they were, unchanged</Fact>
-        <Fact label="Your AI uses them">Only when you ask</Fact>
+        <Fact label="Your AI uses them">When a question needs them, on this computer</Fact>
       </dl>
     </section>
   )
@@ -333,7 +384,9 @@ function FilterChip({ selected, count, onClick, children }: { selected: boolean;
 /* ---------------- A folder's worth of documents ---------------- */
 
 /** Column widths shared by the headings and every row, at widths where the columns show. */
-const COL = { kind: 'w-36', size: 'w-16', added: 'w-24', status: '@md:w-[7.5rem]' }
+// Status holds labels such as "Ready · reading in full 3/12" (found in testing: "Ready · summarised"
+// ran into the row's menu button at 7.5rem).
+const COL = { kind: 'w-36', size: 'w-16', added: 'w-24', status: '@md:w-[13rem]' }
 
 interface RowActions {
   onAsk: (doc: KnowledgeDoc) => void
@@ -343,7 +396,7 @@ interface RowActions {
   onRetry: (doc: KnowledgeDoc) => void
 }
 
-function GroupBlock({ group, heads, narrowed, query, leaving, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string> } & RowActions) {
+function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
   // A folder that has only now been added fades in; one that was here already does not.
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
@@ -356,6 +409,10 @@ function GroupBlock({ group, heads, narrowed, query, leaving, ...actions }: { gr
           <span className="truncate">{group.name}</span>
         </h3>
         <span className="text-sm leading-5 tabular text-ink-50">{narrowed ? `${group.shown.length} of ${group.all.length}` : `${pluralise(group.all.length, 'document')} · ${sizeWords(sum(group.all))}`}</span>
+        <label className="inline-flex items-center gap-1.5 text-xs leading-4.5 text-ink-soft" title="Auto: AIOS may use this collection when a question needs it. Chosen files still work either way.">
+          <Switch checked={autoUse} onCheckedChange={onAutoUse} aria-label={`Use ${group.name} automatically`} />
+          {autoUse ? 'Used by Auto' : 'Left out of Auto'}
+        </label>
         {where && (
           <span className="ml-auto min-w-0 truncate font-mono text-xs leading-5 tracking-[0.02em] text-ink-50" title={isPath(where) ? `The originals are in ${where}` : undefined}>
             {where}
@@ -480,8 +537,9 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
 
 /** Ready, and how far the local model has read the whole document (in the background, once). */
 function readyLabel(doc: KnowledgeDoc): string {
-  if (doc.read_in_full) return 'Ready · read in full'
-  if (doc.parts && doc.parts > 1) return `Ready · reading in full ${doc.parts_read ?? 0}/${doc.parts}`
+  if (doc.read_in_full || doc.stage === 'read_in_full') return 'Ready · read in full'
+  if (doc.parts && doc.parts > 1 && (doc.parts_read ?? 0) > 0) return `Ready · reading in full ${doc.parts_read ?? 0}/${doc.parts}`
+  if (doc.stage === 'summarised') return 'Ready · summarised'
   return 'Ready'
 }
 
@@ -491,7 +549,7 @@ function readyLabel(doc: KnowledgeDoc): string {
  * both bars, a tick, a warning triangle.
  */
 function Status({ doc, drawn, className }: { doc: KnowledgeDoc; drawn: boolean; className?: string }) {
-  const label = doc.status === 'copying' ? 'Copying' : doc.status === 'reading' ? 'Reading' : doc.status === 'ready' ? readyLabel(doc) : 'Couldn’t read'
+  const label = doc.status === 'copying' ? 'Copying' : doc.status === 'waiting' ? 'Waiting' : doc.status === 'reading' ? 'Reading' : doc.status === 'ready' ? readyLabel(doc) : 'Couldn’t read'
   return (
     <div className={cn('flex items-center gap-2 text-sm leading-5', doc.status === 'failed' ? 'font-medium text-brass-text' : isWorking(doc) ? 'text-ink' : 'text-ink-soft', className)}>
       {isWorking(doc) && (
@@ -512,7 +570,7 @@ function Status({ doc, drawn, className }: { doc: KnowledgeDoc; drawn: boolean; 
         </span>
       )}
       {doc.status === 'failed' && <AlertTriangle className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />}
-      <span className="whitespace-nowrap @max-md:sr-only">{label}</span>
+      <span className="min-w-0 truncate whitespace-nowrap @max-md:sr-only" title={label}>{label}</span>
     </div>
   )
 }

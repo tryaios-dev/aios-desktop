@@ -54,7 +54,8 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
     const r = resourceForModel(st.linkedResources, conversation.model_id)
     return r?.models?.find((m) => m.id === conversation.model_id)?.name ?? r?.name ?? 'The AI model'
   })
-  const modelName = (m: Message) => (m.provider === 'company' ? companyModel : m.provider === 'resource' ? (m.model_id ?? '') : modelLabelById(m.model_id, installed))
+  // An answer AIOS wrote itself from the library (a count, a list, a summary): no AI model wrote it.
+  const modelName = (m: Message) => (m.model_id === 'aios-library' ? 'AIOS · from your library' : m.provider === 'company' ? companyModel : m.provider === 'resource' ? (m.model_id ?? '') : modelLabelById(m.model_id, installed))
 
   // A starter fills the message box through the same parameters Home uses: ?draft=<id>, plus example=1 for the full example.
   const fillFrom = (id: string, withExample: boolean) => {
@@ -219,8 +220,13 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
                   isLast={lastAssistant?.id === m.id}
                   generating={busy}
                   phase={busy && generation?.message_id === m.id ? generation.phase : null}
-                  onRegenerate={() => api.conversations.regenerate(conversation.id, conversation.current_provider === 'local' ? (chosenDocs ?? []) : [])}
+                  onRegenerate={() => {
+                    const mode = useKnowledgeUse.getState().mode[conversation.id] ?? 'auto'
+                    const ids = conversation.current_provider === 'local' && mode === 'chosen' ? (chosenDocs ?? []) : []
+                    return api.conversations.regenerate(conversation.id, ids, mode)
+                  }}
                   onContinueLocally={() => void api.conversations.continueLocally(conversation.id, { partialMessageId: m.id })}
+                  onAskAgainWith={(ids) => void api.conversations.regenerate(conversation.id, ids, 'chosen')}
                   highlighted={highlightId === m.id}
                 />
               )

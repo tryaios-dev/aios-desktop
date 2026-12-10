@@ -122,6 +122,8 @@ def test_stop_without_a_generation(client: TestClient) -> None:
         "phase": None,
         "provider": None,
         "text": None,
+        "knowledge": None,  # whole-library spec F3: nothing found, nothing being written
+        "sources": [],
     }
 
 

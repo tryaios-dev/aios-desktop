@@ -114,14 +114,18 @@ def _usage(chunks: object) -> dict[str, int] | None:
     return None
 
 
-async def _closing(lines: Iterator[str]) -> AsyncIterator[str]:
+async def _closing(lines: Iterator[str], abort: Any = None) -> AsyncIterator[str]:
     """Stream ``lines`` and close them however the stream ends. When the caller hangs up (Stop),
     Starlette stops reading but leaves a plain iterator open, and the answer behind it would go on
-    being written. Closing it closes the request to the engine."""
+    being written. Closing it closes the request to the engine. ``abort`` (the answer's own,
+    safe from any thread) ends it first: a generator still waiting for the engine in a worker
+    thread cannot be closed from here."""
     try:
         async for line in iterate_in_threadpool(lines):
             yield line
     finally:
+        if callable(abort):
+            abort()
         close = getattr(lines, "close", None)
         if callable(close):
             with anyio.CancelScope(shield=True):
@@ -176,8 +180,9 @@ def create_gateway_app(
                 whole["usage"] = usage
             return whole
 
+        chunks = source.answer(provider, info.model_id, messages)
+
         def events() -> Iterator[str]:
-            chunks = source.answer(provider, info.model_id, messages)
             try:
                 yield _chunk(completion_id, info.model_id, {"role": "assistant"})
                 for text in chunks:
@@ -206,7 +211,9 @@ def create_gateway_app(
                 if callable(close):
                     close()  # the caller went away (Stop): the engine stops too
 
-        return StreamingResponse(_closing(events()), media_type="text/event-stream")
+        return StreamingResponse(
+            _closing(events(), getattr(chunks, "abort", None)), media_type="text/event-stream"
+        )
 
     return LoopbackTokenMiddleware(app, expected=lambda: derive(GATEWAY_PURPOSE).encode())
 

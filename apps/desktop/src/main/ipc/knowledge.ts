@@ -1,7 +1,16 @@
 import { BrowserWindow, dialog } from "electron";
 import type { OpenDialogOptions } from "electron";
 import { z } from "zod";
-import { FolderPreview, Id, KnowledgeCollection, KnowledgeDoc, KnowledgePaths } from "@aios/bridge-contract";
+import {
+  FolderPreview,
+  Id,
+  KnowledgeCollection,
+  KnowledgeCollectionInfo,
+  KnowledgeDoc,
+  KnowledgePaths,
+  LibraryProgress,
+  SearchModel,
+} from "@aios/bridge-contract";
 import type { Handler } from "./index.js";
 
 const doc = (id: unknown) => `/knowledge/${encodeURIComponent(Id.parse(id))}`;
@@ -49,4 +58,17 @@ export const knowledgeHandlers: Record<string, Handler> = {
   "knowledge.remove": async (b, id) => {
     await b.client.request("DELETE", doc(id));
   },
+  "knowledge.progress": async (b) => LibraryProgress.parse(await b.client.request("GET", "/knowledge/progress")),
+  "knowledge.searchModel": async (b) => SearchModel.parse(await b.client.request("GET", "/knowledge/search-model")),
+  "knowledge.downloadSearchModel": async (b) =>
+    SearchModel.parse(await b.client.request("POST", "/knowledge/search-model/download")),
+  "knowledge.collections": async (b) =>
+    z.array(KnowledgeCollectionInfo).parse(await b.client.request("GET", "/knowledge/collections")),
+  "knowledge.setAutoUse": async (b, name, autoUse) =>
+    z.array(KnowledgeCollectionInfo).parse(
+      await b.client.request("PUT", "/knowledge/collections/auto", {
+        name: z.string().min(1).max(260).parse(name),
+        auto_use: z.boolean().parse(autoUse),
+      }),
+    ),
 };

@@ -14,7 +14,9 @@ import {
   GenerationState,
   Id,
   ModelName,
+  KnowledgeCheck,
   KnowledgeIds,
+  KnowledgeMode,
   MaskChoice,
   MaskPreview,
   MaskPreviewInput,
@@ -61,7 +63,7 @@ export const chatHandlers: Record<string, Handler> = {
     ),
   "conversations.messages": async (b, id) =>
     z.array(Message).parse(await b.client.request("GET", `${conv(id)}/messages`)),
-  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, searchId) => {
+  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, mode, searchId) => {
     const search = SearchId.optional().parse(searchId ?? undefined);
     return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/messages`, {
@@ -69,6 +71,7 @@ export const chatHandlers: Record<string, Handler> = {
         knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
         allowed: z.boolean().optional().parse(allowed) ?? false,
         send_once: SendOnce.parse(sendOnce) ?? [],
+        knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
         ...(search ? { search_id: search } : {}),
       }),
     );
@@ -102,14 +105,27 @@ export const chatHandlers: Record<string, Handler> = {
         words: z.array(z.string().min(1).max(200)).min(1).max(3).parse(words),
       }),
     ),
-  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce) =>
+  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce, mode) =>
     Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/regenerate`, {
         allowed: z.boolean().optional().parse(allowed) ?? false,
         knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
         send_once: SendOnce.parse(sendOnce) ?? [],
+        knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
       }),
     ),
+  "conversations.startCheck": async (b, id, messageId) =>
+    KnowledgeCheck.parse(await b.client.request("POST", `${conv(id)}/checks`, { message_id: Id.parse(messageId) })),
+  "conversations.checks": async (b, id) =>
+    z.array(KnowledgeCheck).parse(await b.client.request("GET", `${conv(id)}/checks`)),
+  "conversations.addAnswer": async (b, id, messageId, added) =>
+    Message.parse(
+      await b.client.request("PUT", `${conv(id)}/messages/${Id.parse(messageId)}/added`, {
+        added: z.boolean().parse(added),
+      }),
+    ),
+  "conversations.stopCheck": async (b, id, checkId) =>
+    KnowledgeCheck.parse(await b.client.request("POST", `${conv(id)}/checks/${Id.parse(checkId)}/stop`)),
   "conversations.continueLocally": async (b, id, input) => {
     const body = z
       .union([

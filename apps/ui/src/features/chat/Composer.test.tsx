@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import type { Conversation, InstalledModel } from '@/lib/types'
 import { Composer } from './Composer'
+import { useKnowledgeUse } from './knowledgeUse'
 
 const MODEL: InstalledModel = {
   id: 'light',
@@ -106,10 +107,26 @@ describe('the message box when sending', () => {
     const send = vi.spyOn(api.conversations, 'send').mockReturnValue(new Promise((r) => (finish = r)))
     const box = type('hi how are you')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    expect(send).toHaveBeenCalledWith('c1', 'hi how are you', [], false) // false: not opened on Review
+    // false: not opened on Review; 'auto': Use my knowledge is on Auto unless changed (whole-library F1)
+    expect(send).toHaveBeenCalledWith('c1', 'hi how are you', [], false, 'auto')
     expect(box.value).toBe('') // the answer is still being written
     finish({ ok: true })
     await waitFor(() => expect(box.value).toBe(''))
+  })
+
+  it('sends Off and Chosen files as the person set them (whole-library F1)', async () => {
+    const send = vi.spyOn(api.conversations, 'send').mockResolvedValue({ ok: true })
+    useKnowledgeUse.getState().setMode('c1', 'off')
+    type('hello there')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(send).toHaveBeenLastCalledWith('c1', 'hello there', [], false, 'off')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    useKnowledgeUse.getState().setMode('c1', 'chosen')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'and now' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    // no document is ready in this test, so none is sent; the setting still goes with it
+    expect(send).toHaveBeenLastCalledWith('c1', 'and now', [], false, 'chosen')
+    useKnowledgeUse.setState({ mode: {}, chosen: {} })
   })
 
   it('gets the text back when the message could not be sent', async () => {

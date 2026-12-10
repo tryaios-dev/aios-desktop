@@ -6,6 +6,9 @@ from fastapi.responses import StreamingResponse
 from aios_backend.apps.chat import masking, service
 from aios_backend.apps.chat.answers import Answers
 from aios_backend.apps.chat.schemas import (
+    AddAnswerIn,
+    CheckIn,
+    CheckOut,
     ContinueIn,
     ContinueOut,
     ConversationCreate,
@@ -133,6 +136,8 @@ def send(
         body.knowledge_ids,
         allowed=body.allowed,
         send_once=body.send_once,
+        mode=body.knowledge_mode,
+        collection=body.collection,
         search_id=body.search_id,
     )
 
@@ -195,6 +200,8 @@ def send_stream(
         body.knowledge_ids,
         allowed=body.allowed,
         send_once=body.send_once,
+        mode=body.knowledge_mode,
+        collection=body.collection,
     )
     return StreamingResponse(frames, media_type="text/event-stream", headers=SSE_HEADERS)
 
@@ -220,6 +227,8 @@ def regenerate(
         allowed=allowed,
         knowledge_ids=body.knowledge_ids if body else None,
         send_once=body.send_once if body else None,
+        mode=body.knowledge_mode if body else None,
+        collection=body.collection if body else None,
     )
 
 
@@ -247,6 +256,8 @@ def regenerate_stream(
         allowed=allowed,
         knowledge_ids=body.knowledge_ids if body else None,
         send_once=body.send_once if body else None,
+        mode=body.knowledge_mode if body else None,
+        collection=body.collection if body else None,
     )
     return StreamingResponse(frames, media_type="text/event-stream", headers=SSE_HEADERS)
 
@@ -331,3 +342,43 @@ def providers_status(
     session: DbSession, settings: AppSettings, answers: Answers
 ) -> ProvidersStatus:
     return service.providers_status(session, settings, answers)
+
+
+@router.post(
+    "/conversations/{conversation_id}/checks",
+    summary="Check every matching file for a question across many files, in the background",
+)
+def start_check(
+    conversation_id: str, body: CheckIn, session: DbSession, generations: GenerationsDep
+) -> CheckOut:
+    return service.start_check(session, generations, conversation_id, body.message_id)
+
+
+@router.get(
+    "/conversations/{conversation_id}/checks",
+    summary="Checks across many files: progress and what each found",
+)
+def list_checks(
+    conversation_id: str, session: DbSession, generations: GenerationsDep
+) -> list[CheckOut]:
+    return service.list_checks(session, generations, conversation_id)
+
+
+@router.post(
+    "/conversations/{conversation_id}/checks/{check_id}/stop",
+    summary="Stop a check; what it found is kept",
+)
+def stop_check(
+    conversation_id: str, check_id: str, session: DbSession, generations: GenerationsDep
+) -> CheckOut:
+    return service.stop_check(session, generations, conversation_id, check_id)
+
+
+@router.put(
+    "/conversations/{conversation_id}/messages/{message_id}/added",
+    summary="Send an answer written from documents to another model too, or keep it back",
+)
+def add_answer(
+    conversation_id: str, message_id: str, body: AddAnswerIn, session: DbSession
+) -> MessageOut:
+    return service.add_answer(session, conversation_id, message_id, body.added)
