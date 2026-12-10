@@ -115,7 +115,7 @@ function CheckWords({ card, restricted, linkedModel }: { card: WebSearchCard; re
               </div>
             ) : (
               <div className="flex items-center gap-1.5">
-                <Input aria-label={`Search ${i + 1}`} value={w.text} maxLength={200} onChange={(e) => editWord(i, e.target.value)} className={cn('h-9 flex-1', w.flagged && 'border-brass')} />
+                <Input aria-label={`Search ${i + 1}`} value={w.text} maxLength={300} onChange={(e) => editWord(i, e.target.value)} className={cn('h-9 flex-1', w.flagged && 'border-brass')} />
                 <button type="button" aria-label={`Remove search ${i + 1}`} className="inline-flex size-8 items-center justify-center rounded-md text-ink-50 hover:bg-ink-6 hover:text-ink" onClick={() => removeWord(i, true)}>
                   <X className="size-4" />
                 </button>
@@ -124,7 +124,7 @@ function CheckWords({ card, restricted, linkedModel }: { card: WebSearchCard; re
             {w.flagged && !w.removed && (
               <p className="mt-1 flex items-start gap-1.5 text-xs leading-4.5 text-brass-text">
                 <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
-                <span>A detail hidden from {linkedModel ?? 'the AI model'} is in this search, and it would go to {provider(card.service)} as written. Remove the search, or change the words.</span>
+                <span>A private detail from your conversation is in this search, and it would go to {provider(card.service)} as written. Remove the search, or change the words.</span>
               </p>
             )}
           </li>

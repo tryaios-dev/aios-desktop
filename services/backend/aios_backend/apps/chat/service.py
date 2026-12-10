@@ -48,6 +48,7 @@ from aios_backend.apps.chat.schemas import (
 )
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
+from aios_backend.privacy import detect as privacy_detect
 from aios_backend.privacy import rules as _masking_rules
 from aios_backend.runtime import STOP_WAIT_SECONDS, Busy, Generation, Generations
 from aios_backend.websearch import client as websearch
@@ -484,6 +485,8 @@ def update_conversation(
 ) -> ConversationOut:
     conv = _conversation(session, conversation_id)
     if web_search:  # switching on needs web search allowed and a linked service (R1, F1)
+        if _searches_itself(conv):
+            raise AppError("searches_the_web_itself", 409)
         _search_service(session)
     if web_search is not None:
         conv.web_search = web_search
@@ -1157,7 +1160,7 @@ def _knowledge_note(
 
 def _search_off_note(session: Session, conv: Conversation) -> str | None:
     """Search the web is off (F9): the model says so in one line instead of guessing."""
-    if conv.web_search:
+    if conv.web_search or _searches_itself(conv):
         return None
     return searching.OFF_NOTE if repo.web_search_allowed(session) else searching.APP_OFF_NOTE
 
@@ -1265,15 +1268,14 @@ def send(
         session, answers, conv, info, clean, knowledge_ids, count, results
     )
     if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
+        kept = []
         for row in repo.web_searches(session, [f.row_id for f in found.found]):
             row.message_id = assistant.id
-            # The text too, so Ask again gives the AI the same pages and not a blank (VM test).
-            row.pages = json.dumps(
-                [
-                    {"title": p.title, "url": p.url, "text": p.text[: searching.PAGE_CHARS]}
-                    for p in given[row.id]
-                ]
-            )
+            # Only titles and addresses for good: Brave allows only temporary storage of results.
+            row.pages = json.dumps([{"title": p.title, "url": p.url} for p in given[row.id]])
+            kept.append(searching.Found(row.words, given[row.id], row.id))
+        # The page text stays in memory for a while, so Ask again reads the same pages.
+        searching.GIVEN.keep(assistant.id, kept)
         searching.ROUNDS.end(found.id)
         session.flush()
     assistant_out = _generate(
@@ -1303,8 +1305,16 @@ def _search_service(session: Session) -> str:
     return service
 
 
+def _searches_itself(conv: Conversation) -> bool:
+    """Perplexity searches the web itself: AIOS search stays off there, so the person does not
+    search, and pay, twice (decision 6 of the flows document)."""
+    return conv.current_provider == "resource" and masking_service.resource_of(conv) == "perplexity"
+
+
 def _search_ready(session: Session, conv: Conversation) -> str:
     """The service to search with in this conversation: Search the web must be on here too."""
+    if _searches_itself(conv):
+        raise AppError("searches_the_web_itself", 409)
     service = _search_service(session)
     if not conv.web_search:
         raise AppError("web_search_switched_off", 409)
@@ -1333,6 +1343,7 @@ def suggest_searches(
     search_id: str | None = None,
     allowed: bool = False,
     send_once: list[str] | None = None,
+    knowledge_ids: list[str] | None = None,
 ) -> SuggestOut:
     """Ask the conversation's own model what to search for (F3, F5, B2). A plain side request,
     20 seconds at most, through the router and the gateway like any answer; a linked model gets
@@ -1390,6 +1401,8 @@ def suggest_searches(
         if masked is not None:  # a detail hidden from the model, now in the words: say so (B7)
             hidden = [v for v in masked.table.values() if v]
             flagged = [w for w in words if any(v.casefold() in w.casefold() for v in hidden)]
+        taken = _taken_from_conversation(session, conv, question, words, knowledge_ids)
+        flagged = [w for w in words if w in flagged or w in taken]
         _record_side(session, conv, info, sent, reply, masked, "search_words")
     except AppError:
         raise
@@ -1398,6 +1411,37 @@ def suggest_searches(
     if not found.rounds and not words:
         return out.model_copy(update={"words": [searching.as_typed(question)], "as_typed": True})
     return out.model_copy(update={"words": words, "flagged": flagged, "done": not words})
+
+
+def _details(text: str) -> list[tuple[str, str]]:
+    """The private details in one search, as (category, value): the masking finders, with the
+    names model when it can be loaded."""
+    try:
+        spans = privacy_detect.find(text, entities=_masking_rules.ENTITIES)
+    except Exception:  # no names model: the patterns still find emails, numbers and the like
+        log_event(log, "search_names_unavailable")
+        spans = privacy_detect.find(text)
+    return [(s.category, text[s.start : s.end]) for s in spans]
+
+
+def _taken_from_conversation(
+    session: Session,
+    conv: Conversation,
+    question: str,
+    words: list[str],
+    knowledge_ids: list[str] | None,
+) -> list[str]:
+    """The suggested searches holding an email, number, name or other private detail that is
+    also in the question, an earlier message or a chosen document (decision 4 of the flows
+    document). Shown marked, for every model, so a hostile page cannot get the AI to search for
+    private text unnoticed."""
+    details = [d for w in words for d in _details(w)]
+    if not details:
+        return []
+    texts = [question, *(m.content for m in repo.messages(session, conv.id))]
+    if knowledge_ids:
+        texts += [d.text for d in repo.knowledge_docs(session, list(dict.fromkeys(knowledge_ids)))]
+    return searching.taken(words, details, texts)
 
 
 def _record_side(
@@ -1563,17 +1607,17 @@ def _results_again(
     session: Session, conv: Conversation, info: ModelInfo, last: Message
 ) -> str | None:
     """The web pages the answer being asked again was given, so the new answer reads the same
-    results (it keeps the same sources and words). Nothing is searched again."""
+    results (it keeps the same sources and words). Nothing is searched again. The page text is
+    kept in memory only (``searching.GIVEN``): once it is gone (the app closed, or a day passed),
+    the new answer is written without the pages and is no longer marked as using the web."""
     rows = repo.message_searches(session, [last.id])
-    found = []
-    for row in rows:
-        pages = [
-            websearch.Page(title=str(p.get("title") or ""), url=p["url"], text=p["text"])
-            for p in json.loads(row.pages or "[]")
-            if isinstance(p, dict) and isinstance(p.get("url"), str) and p.get("text")
-        ]
-        found.append(searching.Found(row.words, pages, row.id))
+    if not rows:
+        return None
+    found = searching.GIVEN.get(last.id)
     if not found:
+        for row in rows:
+            row.message_id = None  # still counted in the month's searches
+        session.flush()
         return None
     return searching.note(found, _search_room(conv, info, len(found)))[0]
 

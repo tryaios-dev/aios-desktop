@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { api } from '@/lib/api'
 import { useExtras } from '@/lib/extras'
 import { useStore } from '@/lib/store'
+import { searchesItself } from '@/lib/webSearch'
 import type { Conversation } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/overlays'
@@ -12,15 +13,17 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/overlays
 /**
  * Search the web, under the message box (F1, R1). Off in every new conversation; on for this
  * conversation only. Before a search service is linked, pressing it opens "Link a search service"
- * and it stays off. Turned off in Settings, it cannot be pressed, and the line says why.
+ * and it stays off. Turned off in Settings, or in a Perplexity conversation (Perplexity searches
+ * the web itself), it cannot be pressed, and the line says why.
  */
 export function SearchSwitch({ conversation, disabled }: { conversation: Conversation; disabled?: boolean }) {
   const navigate = useNavigate()
   const allowed = useStore((s) => s.settings.allow_web_search !== false)
   const linked = useExtras((s) => s.linkedResources.some((r) => r.kind === 'search'))
+  const itself = useExtras((s) => searchesItself(conversation, s.linkedResources))
   const [askLink, setAskLink] = useState(false)
   const [saving, setSaving] = useState(false)
-  const on = !!conversation.web_search && allowed
+  const on = !!conversation.web_search && allowed && !itself
 
   const toggle = async () => {
     if (!on && !linked) {
@@ -40,7 +43,7 @@ export function SearchSwitch({ conversation, disabled }: { conversation: Convers
       type="button"
       role="switch"
       aria-checked={on}
-      disabled={disabled || !allowed || saving}
+      disabled={disabled || !allowed || itself || saving}
       onClick={() => void toggle()}
       className={cn(
         'inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-2 text-2xs font-medium transition-colors duration-(--duration-micro) disabled:cursor-not-allowed disabled:opacity-60',
@@ -84,6 +87,8 @@ export function SearchSwitch({ conversation, disabled }: { conversation: Convers
 export function SearchLine({ conversation }: { conversation: Conversation }) {
   const allowed = useStore((s) => s.settings.allow_web_search !== false)
   const stage = useStore((s) => (s.webSearch?.conversation_id === conversation.id ? s.webSearch.stage : null))
+  const itself = useExtras((s) => searchesItself(conversation, s.linkedResources))
+  if (itself) return <span>Perplexity searches the web itself, so AIOS search is off here.</span>
   if (!allowed)
     return (
       <span>

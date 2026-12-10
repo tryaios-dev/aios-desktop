@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ArrowUp, Building2, ChevronDown, Cloud, Cpu, Lock, MonitorSmartphone, Square } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useExtras } from '@/lib/extras'
+import { searchesItself } from '@/lib/webSearch'
 import { refreshNetwork, useExplaining } from '@/lib/networkSecurity'
 import { selectCompanyModelName, useStore } from '@/lib/store'
 import { isChatResource, resourceForModel, resourceModels, type Conversation, type LinkedResource } from '@/lib/types'
@@ -265,7 +266,8 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
 
   const searchStage = useStore((st) => (st.webSearch?.conversation_id === conversation.id ? st.webSearch.stage : null))
   const allowWebSearch = useStore((st) => st.settings.allow_web_search !== false)
-  const searchLine = searchStage || !allowWebSearch || conversation.web_search ? <SearchLine conversation={conversation} /> : null
+  const perplexity = useExtras((st) => searchesItself(conversation, st.linkedResources))
+  const searchLine = searchStage || !allowWebSearch || conversation.web_search || perplexity ? <SearchLine conversation={conversation} /> : null
   const sample = sampleId ? STARTERS.find((x) => x.id === sampleId && x.example === text) : undefined
   const canSend = !!text.trim() && !busy && !waiting && !disabled && !searchStage
   const placeholder = disabled ? 'This project is archived' : isResource ? `Write a message for ${resourceName}` : isCompany ? 'Write a message for the company server' : currentModel ? 'Ask a question, or paste text to work on' : 'Choose an AI model to start'

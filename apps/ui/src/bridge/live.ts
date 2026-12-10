@@ -108,6 +108,7 @@ const MESSAGES: Record<string, string> = {
   web_search_off: "Web search is turned off in Settings.",
   web_search_switched_off: "Search the web is off in this conversation.",
   search_not_linked: "Link a search service first, in Add resources to my AI.",
+  searches_the_web_itself: "Perplexity searches the web itself, so AIOS search is off in this conversation.",
   search_limit_reached: "The search service has reached the monthly limit you set. Nothing was sent.",
   search_not_found: "That search has ended. Ask again.",
   message_too_large: "This message is too long for the AI model. Shorten it or split it up.",

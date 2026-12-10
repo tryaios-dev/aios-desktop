@@ -15,6 +15,13 @@ import { errorCode } from '@aios/bridge-contract'
 import { bridge } from '@/bridge'
 import { useExtras } from './extras'
 import { useStore } from './store'
+import { resourceForModel, type Conversation, type LinkedResource } from './types'
+
+/** Perplexity searches the web itself: AIOS search is off in its conversations, so the person
+ * does not search, and pay, twice (decision 6 of the flows document). */
+export function searchesItself(conversation: Pick<Conversation, 'current_provider' | 'model_id'>, linked: LinkedResource[]): boolean {
+  return conversation.current_provider === 'resource' && resourceForModel(linked, conversation.model_id)?.id === 'perplexity'
+}
 
 export type SearchStage = 'suggesting' | 'check' | 'searching' | 'failed'
 export type SearchChoice = 'search' | 'answer' | 'cancel' | 'retry'
@@ -22,7 +29,8 @@ export type SearchChoice = 'search' | 'answer' | 'cancel' | 'retry'
 export interface SearchWord {
   text: string
   removed: boolean
-  /** Holds a detail hidden from a linked model: it would go to the search service as written. */
+  /** Holds a private detail from the conversation (or one hidden from a linked model): it would go
+   * to the search service as written. */
   flagged: boolean
 }
 
@@ -95,9 +103,10 @@ export type WebSearchOutcome = { searchId: string | null } | 'cancelled' | { err
 /**
  * Search for a question before it is answered. Resolves with the search to answer from (null:
  * answer without searching), "cancelled" (nothing is sent and the turn ends), or an error code
- * that stops the send (for example Allow once refused by the backend).
+ * that stops the send (for example Allow once refused by the backend). ``knowledgeIds``: the
+ * documents chosen in the composer; a search holding a private detail from them is marked.
  */
-export async function searchFirst(conversationId: string, question: string, allowed: boolean, sendOnce: string[]): Promise<WebSearchOutcome> {
+export async function searchFirst(conversationId: string, question: string, allowed: boolean, sendOnce: string[], knowledgeIds: string[] = []): Promise<WebSearchOutcome> {
   const linked = useExtras.getState().linkedResources.find((r) => r.kind === 'search')
   useStore.setState({
     webSearch: {
@@ -128,7 +137,7 @@ export async function searchFirst(conversationId: string, question: string, allo
     set({ stage: 'suggesting', failed: null })
     let suggestion
     try {
-      suggestion = await bridge().conversations.searchSuggest(conversationId, { text: question, ...(searchId ? { searchId } : {}), allowed, sendOnce })
+      suggestion = await bridge().conversations.searchSuggest(conversationId, { text: question, ...(searchId ? { searchId } : {}), allowed, sendOnce, ...(knowledgeIds.length ? { knowledgeIds } : {}) })
     } catch (err) {
       const code = errorCode(err) ?? 'error'
       // The model could not be asked, or search was switched off meanwhile: answer from what was found.

@@ -10,7 +10,9 @@ A question with Search the web on runs in rounds the window drives, never a paus
 4. ``suggest`` again: the model reads what was found and may ask for more (F5), until it has enough,
    the person says Answer now, the limit is reached or there is no room left (R6).
 5. ``send`` with the search id: the pages go in front of the question (``note``), as document text
-   does, and the answer keeps its words and sources (F7, B8).
+   does, and the answer keeps its words and sources (F7, B8). The page text itself is kept only
+   in memory (``GIVEN``), so Ask again can read the same pages for a while: Brave's terms allow
+   only temporary storage, so chats.db keeps just the titles and addresses.
 
 Web text is untrusted (R5): it is plain text to the model, which has no tools, and anything it
 suggests is shown to the person first.
@@ -28,9 +30,16 @@ from fastapi import Depends, Request
 from aios_backend.websearch.client import Page
 
 MAX_WORDS = 3  # searches in one check (starting number, to tune in the trial)
-WORDS_CHARS = 200
+WORDS_CHARS = 300  # also the message as typed, when the model suggests nothing (F3)
 WORDS_SECONDS = 20.0  # as for the masking health check
 ROUND_TTL_SECONDS = 30 * 60
+# The page text each answer was given, for Ask again: in memory only, until the app closes or a
+# day passes, for the last answers (B8: Brave allows only temporary storage of results).
+GIVEN_TTL_SECONDS = 24 * 60 * 60
+GIVEN_ANSWERS = 50
+# What a suggested search may hold from the conversation without being marked: places are left
+# out, as "restaurants in Bucharest" is an ordinary search (decision 4 of the flows document).
+UNMARKED = frozenset({"PLACE", "AGE"})
 # Web text a question may take, in tokens: the local model reads slowly, so less a round and in all.
 LOCAL_ROUND_TOKENS = 2_000
 LOCAL_TOTAL_TOKENS = 6_000
@@ -133,6 +142,59 @@ class Rounds:
 
 
 ROUNDS = Rounds()
+
+
+class Given:
+    """The pages each answer was given, by answer id, kept in memory only (B8). Gone after
+    ``GIVEN_TTL_SECONDS``, when more than ``GIVEN_ANSWERS`` answers are kept, or when the app
+    closes: Ask again then answers without them."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_answer: dict[str, tuple[float, list[Found]]] = {}
+
+    def keep(self, answer_id: str, found: list[Found]) -> None:
+        with self._lock:
+            self._by_answer.pop(answer_id, None)
+            self._by_answer[answer_id] = (time.monotonic(), found)
+            while len(self._by_answer) > GIVEN_ANSWERS:
+                del self._by_answer[next(iter(self._by_answer))]
+
+    def get(self, answer_id: str) -> list[Found] | None:
+        with self._lock:
+            kept = self._by_answer.get(answer_id)
+            if kept is None:
+                return None
+            if time.monotonic() - kept[0] > GIVEN_TTL_SECONDS:
+                del self._by_answer[answer_id]
+                return None
+            return kept[1]
+
+    def clear(self) -> None:
+        with self._lock:
+            self._by_answer.clear()
+
+
+GIVEN = Given()
+
+
+def taken(words: list[str], details: list[tuple[str, str]], texts: list[str]) -> list[str]:
+    """The searches holding a private detail that is also in the conversation (decision 4 of the
+    flows document): a page cannot get the AI to search for private text unnoticed. ``details``:
+    (category, value) found in each search; ``texts``: the question, earlier messages and the
+    chosen documents."""
+    haystack = "\n".join(texts).casefold()
+    return [
+        w
+        for w in words
+        if any(
+            cat not in UNMARKED
+            and value.strip()
+            and value.strip().casefold() in w.casefold()
+            and value.strip().casefold() in haystack
+            for cat, value in details
+        )
+    ]
 
 
 def room_tokens(local: bool, context_budget: int, rounds: int) -> int:

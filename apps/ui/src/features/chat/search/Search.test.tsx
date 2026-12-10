@@ -61,7 +61,7 @@ describe('the check card (F4, B7, R9)', () => {
     expect(within(card).getByText('This will leave your computer')).toBeTruthy()
     expect(within(card).getByDisplayValue('notice period when leaving a job UK')).toBeTruthy()
     expect(within(card).getByText(/Only these words go to Staan, searched in English \(United Kingdom\)/)).toBeTruthy()
-    expect(within(card).getByText(/A detail hidden from Claude Sonnet 5.5 is in this search/)).toBeTruthy()
+    expect(within(card).getByText(/A private detail from your conversation is in this search/)).toBeTruthy()
     expect(within(card).getByText(/Nothing from this project goes with the search/)).toBeTruthy()
     fireEvent.click(within(card).getByRole('button', { name: 'Remove search 2' }))
     expect(within(card).getByText('Removed')).toBeTruthy()

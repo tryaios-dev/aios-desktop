@@ -40,7 +40,7 @@ import { useStore } from './store'
 import { useExtras } from './extras'
 import { networkActions } from './networkSecurity'
 import { askAllowOnce } from './allowOnce'
-import { searchFirst } from './webSearch'
+import { searchFirst, searchesItself } from './webSearch'
 import { kindOf } from '@/data/knowledge'
 import type {
   BackupResult,
@@ -382,8 +382,9 @@ export const api = {
       if (toResource && !allowed) return { ok: false, reason: 'not_allowed', detail: 'Nothing was sent.' }
       // Search the web is on: the question is searched for first, each round checked (F3 to F6).
       let searchId: string | undefined
-      if (s().conversations.find((c) => c.id === id)?.web_search) {
-        const searched = await searchFirst(id, text, allowed, answer.sendOnce)
+      const conv = s().conversations.find((c) => c.id === id)
+      if (conv?.web_search && !searchesItself(conv, useExtras.getState().linkedResources)) {
+        const searched = await searchFirst(id, text, allowed, answer.sendOnce, knowledgeIds)
         if (searched === 'cancelled') return { ok: false, reason: 'search_cancelled', detail: 'Nothing was sent.' }
         if ('error' in searched) return { ok: false, reason: searched.error === 'masking_failed' ? 'masking_failed' : 'error', detail: 'Nothing was sent.' }
         searchId = searched.searchId ?? undefined

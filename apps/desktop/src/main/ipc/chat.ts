@@ -81,6 +81,7 @@ export const chatHandlers: Record<string, Handler> = {
         searchId: SearchId.optional(),
         allowed: z.boolean().optional(),
         sendOnce: SendOnce,
+        knowledgeIds: KnowledgeIds,
       })
       .strict()
       .parse(input);
@@ -90,6 +91,7 @@ export const chatHandlers: Record<string, Handler> = {
         ...(body.searchId ? { search_id: body.searchId } : {}),
         allowed: body.allowed ?? false,
         send_once: body.sendOnce ?? [],
+        knowledge_ids: body.knowledgeIds ?? [],
       }),
     );
   },

@@ -157,6 +157,7 @@ def suggest_searches(
         body.search_id,
         body.allowed,
         body.send_once,
+        body.knowledge_ids,
     )
 
 

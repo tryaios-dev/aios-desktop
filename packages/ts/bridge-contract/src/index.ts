@@ -1267,7 +1267,7 @@ export interface AiosBridge {
     /** ``searchId``: the question was searched for first; its results go in front of it. */
     send(id: string, text: string, knowledgeIds?: string[], allowed?: boolean, sendOnce?: string[], searchId?: string): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
-    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[] }): Promise<SearchSuggestion>;
+    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] }): Promise<SearchSuggestion>;
     /** Search the web for exactly the words the person checked. */
     searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
     /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */

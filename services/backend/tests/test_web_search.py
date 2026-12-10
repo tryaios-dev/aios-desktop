@@ -2,20 +2,29 @@
 
 Linking a search service (F2, B4, B5, B6, R7), the one setting for the whole app (R1), and each
 service's request: only the checked words, the search language and the page text settings go out,
-with the key, to the service's one address (R3, R4, T2, T10).
+with the key, to the service's one address (R3, R4, B6, T2). T10 (the AIOS search server) is for
+option B and does not apply here.
 """
 
+import dataclasses
 import json
 from collections.abc import Iterator
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import FakeAnswers
+from sqlalchemy import select
+from tests.conftest import LAUNCH_TOKEN, LOOPBACK, FakeAnswers
 
 from aios_backend import linked_config, net
+from aios_backend.apps.chat import searching
+from aios_backend.config import Settings
+from aios_backend.main import create_app
+from aios_backend.privacy import rules as masking_rules
 from aios_backend.websearch import client as websearch
 from aios_backend.websearch import services
+from db.models import WebSearch
+from db.session import Database
 
 KEY = "staan-" + "k" * 30
 
@@ -96,7 +105,7 @@ def test_t2_brave_gets_only_the_words_the_language_and_the_page_text_settings() 
     assert [p.url for p in pages] == ["https://www.gov.uk/bank-holidays"]
 
 
-def test_t10_a_search_service_reaches_only_its_own_address() -> None:
+def test_r4_b6_a_search_service_reaches_only_its_own_address() -> None:
     # A redirect to anywhere else is refused before it is sent (network door, every hop).
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "api.staan.ai":
@@ -511,3 +520,178 @@ def test_t5_b7_a_linked_model_needs_allow_once_and_a_hidden_detail_in_the_words_
     assert "sara@northwind.example" not in sent and "[EMAIL_1]" in sent
     assert out["words"] == ["sara@northwind.example notice period", "UK notice period rules"]
     assert out["flagged"] == ["sara@northwind.example notice period"]
+
+
+def test_b8_page_text_is_not_kept_in_chats_db_and_ask_again_later_answers_without_it(
+    web: TestClient, answers: FakeAnswers, search_server: SearchService, db: Database
+) -> None:
+    # Brave's terms allow only temporary storage: titles and addresses stay with the answer, the
+    # page text only in memory, for Ask again while the app is open.
+    conv = _conversation(web)
+    answers.text = '["UK bank holidays 2027"]'
+    sid = _suggest(web, conv)["search_id"]
+    _run(web, conv, sid, ["UK bank holidays 2027"])
+    answers.text = "In 2027 London has 8 bank holidays."
+    web.post(f"/conversations/{conv}/messages", json={"text": QUESTION, "search_id": sid})
+    with db.session() as session:
+        rows = session.scalars(select(WebSearch).where(WebSearch.message_id.is_not(None)))
+        stored = [json.loads(r.pages) for r in rows]
+    assert stored == [[{"title": "UK bank holidays", "url": "https://www.gov.uk/bank-holidays"}]]
+
+    searching.GIVEN.clear()  # the app was closed, or a day passed
+    before = len(search_server.requests)
+    answers.text = "London has 8 bank holidays in 2027."
+    again = web.post(f"/conversations/{conv}/regenerate").json()
+    asked = answers.calls[-1]["messages"][-1]["content"]
+    assert "Here are web search results" not in asked and "Christmas Day" not in asked
+    assert again["assistant"]["web"] is None  # it read no pages, so it is not marked
+    assert len(search_server.requests) == before
+    assert web.get("/resources").json()[0]["searches"] == 2  # the search still counts
+
+
+def test_decision_4_words_taken_from_the_conversation_are_marked_with_the_local_ai(
+    web: TestClient, answers: FakeAnswers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def names(text: str) -> Iterator[tuple[int, int, str]]:
+        for name in ("Sara Lindqvist", "Northwind"):
+            if (at := text.find(name)) >= 0:
+                yield at, at + len(name), "PERSON" if name.startswith("Sara") else "COMPANY"
+
+    monkeypatch.setattr(masking_rules, "ENTITIES", names)
+    conv = _conversation(web)
+    answers.text = "Noted."
+    web.post(
+        f"/conversations/{conv}/messages",
+        json={"text": "Sara Lindqvist (sara@northwind.example) is leaving Northwind."},
+    )
+    # A hostile page could have asked for these: the email and the name come from the
+    # conversation; the other email and the plain search do not.
+    answers.text = (
+        '["sara@northwind.example notice period", "Sara Lindqvist", "UK notice period rules", '
+        '"info@acas.example notice"]'
+    )
+    out = web.post(
+        f"/conversations/{conv}/search/suggest", json={"text": "What notice period applies?"}
+    ).json()
+    assert answers.calls[-1]["provider"] == "local"
+    assert out["words"] == [
+        "sara@northwind.example notice period",
+        "Sara Lindqvist",
+        "UK notice period rules",
+    ]
+    assert out["flagged"] == ["sara@northwind.example notice period", "Sara Lindqvist"]
+
+
+def test_decision_6_no_aios_search_in_a_perplexity_conversation(
+    web: TestClient, answers: FakeAnswers, search_server: SearchService
+) -> None:
+    # Perplexity searches the web itself: searching with AIOS too would search and pay twice.
+    conv = _conversation(web)
+    assert _link(web, "perplexity").status_code == 200
+    moved = web.post(
+        f"/conversations/{conv}/provider",
+        json={
+            "to": "resource",
+            "resource_id": "perplexity",
+            "model_id": "perplexity/sonar",
+            "confirmed": True,
+        },
+    )
+    assert moved.status_code == 200
+    before = len(search_server.requests)
+    asked = web.post(
+        f"/conversations/{conv}/search/suggest", json={"text": QUESTION, "allowed": True}
+    )
+    assert asked.status_code == 409 and asked.json()["error"] == "searches_the_web_itself"
+    assert _run(web, conv, "x", ["words"]).json()["error"] == "searches_the_web_itself"
+    web.patch(f"/conversations/{conv}", json={"web_search": False})
+    on = web.patch(f"/conversations/{conv}", json={"web_search": True})
+    assert on.status_code == 409 and on.json()["error"] == "searches_the_web_itself"
+    # Nor is it told to point to the switch: it can look things up.
+    web.post(f"/conversations/{conv}/messages", json={"text": QUESTION, "allowed": True})
+    assert all("Search the web is off" not in m["content"] for m in answers.calls[-1]["messages"])
+    assert len(search_server.requests) == before
+
+
+def _search_and_answer(api: TestClient, conv: str, answers: FakeAnswers, **extra: object) -> dict:
+    answers.text = '["UK bank holidays 2027"]'
+    sid = _suggest(api, conv, **extra)["search_id"]
+    assert _run(api, conv, sid, ["UK bank holidays 2027"]).status_code == 200
+    answers.text = "In 2027 London has 8 bank holidays."
+    out = api.post(
+        f"/conversations/{conv}/messages", json={"text": QUESTION, "search_id": sid, **extra}
+    )
+    assert out.status_code == 200, out.text
+    return dict(out.json())
+
+
+def test_t5_the_company_server_searches_and_answers_from_the_results(
+    settings: Settings,
+    db: Database,
+    answers: FakeAnswers,
+    keystore: dict[str, str],
+    search_server: SearchService,
+) -> None:
+    lab = dataclasses.replace(
+        settings,
+        company_ai=True,
+        company_base_url="https://ai.example.internal/v1",
+        company_model_name="company-70b",
+    )
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(lab, db, answers), client=LOOPBACK, headers=headers) as api:
+        api.app.state.resource_check = lambda rid, key: None  # type: ignore[attr-defined]
+        api.app.state.search_client = {"transport": httpx.MockTransport(search_server.handler)}  # type: ignore[attr-defined]
+        assert _link(api, "staan", monthly_limit=10).status_code == 200
+        conv = _conversation(api)
+        moved = api.post(
+            f"/conversations/{conv}/provider", json={"to": "company", "confirmed": True}
+        )
+        assert moved.status_code == 200
+        out = _search_and_answer(api, conv, answers)
+    side, answer = answers.calls[-2], answers.calls[-1]
+    assert side["provider"] == "company" and answer["provider"] == "company"
+    assert "Christmas Day: 25 December" in answer["messages"][-1]["content"]
+    assert out["assistant"]["web"]["words"] == ["UK bank holidays 2027"]
+
+
+@pytest.mark.parametrize("rid", [r for r in linked_config.SPECS if r != "perplexity"])
+def test_t5_every_linked_model_searches_and_answers_from_the_results(
+    web: TestClient, answers: FakeAnswers, rid: str
+) -> None:
+    conv = _conversation(web)
+    model = linked_config.SPECS[rid].models[0].id
+    assert _link(web, rid).status_code == 200
+    moved = web.post(
+        f"/conversations/{conv}/provider",
+        json={"to": "resource", "resource_id": rid, "model_id": model, "confirmed": True},
+    )
+    assert moved.status_code == 200
+    out = _search_and_answer(web, conv, answers, allowed=True)
+    answer = answers.calls[-1]
+    assert answer["provider"] == "resource" and answer["model_id"] == model
+    assert "Christmas Day: 25 December" in answer["messages"][-1]["content"]
+    assert out["assistant"]["web"]["searches"] == 1
+
+
+def test_b7_results_are_masked_before_a_linked_model_reads_them(
+    web: TestClient, answers: FakeAnswers, search_server: SearchService
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        search_server.requests.append(request)
+        page = {
+            "title": "Bank holidays",
+            "url": "https://www.gov.uk/bank-holidays",
+            "snippet": "Christmas Day: 25 December. Questions to hr@northwind.example.",
+        }
+        return httpx.Response(200, json={"web": {"results": [page]}})
+
+    web.app.state.search_client = {"transport": httpx.MockTransport(handler)}  # type: ignore[attr-defined]
+    conv = _conversation(web)
+    _link(web, "claude")
+    moved = web.post(f"/conversations/{conv}/provider", json={"to": "resource", "confirmed": True})
+    assert moved.status_code == 200
+    _search_and_answer(web, conv, answers, allowed=True)
+    read = answers.calls[-1]["messages"][-1]["content"]
+    assert "Christmas Day: 25 December" in read
+    assert "hr@northwind.example" not in read and "[EMAIL_1]" in read

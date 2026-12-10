@@ -103,12 +103,15 @@ class WebOut(BaseModel):
 
 class SuggestIn(BaseModel):
     """Ask the conversation's model what to search for. ``search_id``: a later round of the same
-    question. ``allowed``: Allow once, for a linked model (asked once for the question)."""
+    question. ``allowed``: Allow once, for a linked model (asked once for the question).
+    ``knowledge_ids``: the documents chosen in the composer; a suggested search holding a private
+    detail from them is marked."""
 
     text: str = Field(min_length=1, max_length=200_000)
     search_id: str | None = Field(default=None, max_length=64)
     allowed: bool = False
     send_once: list[str] = Field(default_factory=list, max_length=200)
+    knowledge_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
 class SuggestOut(BaseModel):

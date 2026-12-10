@@ -6320,12 +6320,20 @@
         "type": "object"
       },
       "SuggestIn": {
-        "description": "Ask the conversation's model what to search for. ``search_id``: a later round of the same\nquestion. ``allowed``: Allow once, for a linked model (asked once for the question).",
+        "description": "Ask the conversation's model what to search for. ``search_id``: a later round of the same\nquestion. ``allowed``: Allow once, for a linked model (asked once for the question).\n``knowledge_ids``: the documents chosen in the composer; a suggested search holding a private\ndetail from them is marked.",
         "properties": {
           "allowed": {
             "default": false,
             "title": "Allowed",
             "type": "boolean"
+          },
+          "knowledge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Knowledge Ids",
+            "type": "array"
           },
           "search_id": {
             "anyOf": [
