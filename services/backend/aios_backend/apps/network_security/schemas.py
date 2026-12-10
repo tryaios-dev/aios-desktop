@@ -73,6 +73,8 @@ class FirewallProfileOut(BaseModel):
 class FirewallOut(BaseModel):
     profiles: list[FirewallProfileOut]
     others: list[str] | None  # other makers' firewalls that are on; null: could not be read
+    # The kinds of network connected now; null: could not be read (or kept before it was read).
+    current: list[FirewallKind] | None = None
 
 
 class AccessOut(BaseModel):
@@ -180,3 +182,7 @@ class Kept(BaseModel):
     explanations: list[ExplanationOut] = []
     unseen: bool = False
     failed_at: datetime | None = None
+    # What the next check compares with: each part as the last check that read it saw it, and
+    # when that was (rules.baseline). None in a file from before: the last check is used.
+    baseline: SnapshotOut | None = None
+    read_at: dict[Part, datetime] = {}

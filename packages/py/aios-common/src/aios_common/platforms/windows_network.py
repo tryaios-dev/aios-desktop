@@ -6,9 +6,9 @@ One Windows PowerShell run per check reads, all at once:
   which also checks the signatures of Windows' own catalog-signed files; a Microsoft Store app's
   file that is not signed itself takes the publisher of its signed package, ``Get-AppxPackage``);
 * Windows Firewall for each kind of network, as it is in force (``Get-NetFirewallProfile``,
-  the active store, so a company's policy counts), and firewalls of other makers that Windows
-  Security reports as on (``root/SecurityCenter2``): with one of those, Windows Firewall is off
-  by design;
+  the active store, so a company's policy counts), the kind of each network connected now
+  (``Get-NetConnectionProfile``), and firewalls of other makers that Windows Security reports as
+  on (``root/SecurityCenter2``): with one of those, Windows Firewall is off by design;
 * shared folders (``Win32_Share``, ordinary folders only, not Windows' own hidden ones), who can
   open each share (``Get-SmbShareAccess``, usually for an administrator only) and who can open
   its files (the folder's permissions).
@@ -18,7 +18,6 @@ chosen by whoever made it. Accounts are matched by their SID, the same in every 
 Nothing is changed, nothing goes online, and nothing read is logged.
 """
 
-import base64
 import json
 import os
 import subprocess
@@ -49,6 +48,12 @@ from aios_common.platforms.network import (
 
 TIMEOUT_S = 60.0
 _KINDS: dict[str, FirewallKind] = {"domain": "domain", "private": "private", "public": "public"}
+# Get-NetConnectionProfile's NetworkCategory, as the firewall's kind of network.
+_CATEGORIES: dict[str, FirewallKind] = {
+    "DomainAuthenticated": "domain",
+    "Private": "private",
+    "Public": "public",
+}
 _SIGNATURE: dict[str, PublisherStatus] = {
     "Valid": "named",
     "NotSigned": "none",
@@ -65,114 +70,10 @@ _GENERIC_READ = 0x80000000
 _WRITE = 0x2 | 0x4 | 0x10000 | 0x40000 | 0x80000  # write, append, delete, change permissions
 _READ = 0x1
 
-SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-function Why($e) {
-  if ($e.CategoryInfo.Category -eq 'PermissionDenied' -or
-      $e.Exception -is [System.UnauthorizedAccessException]) { 'access_denied' } else { 'failed' }
-}
-function Sid($name) {
-  try { return (New-Object System.Security.Principal.NTAccount($name)).Translate(
-    [System.Security.Principal.SecurityIdentifier]).Value } catch { return $null }
-}
-$out = [ordered]@{}
-$paths = @()
-# Windows PowerShell's ConvertFrom-Json writes a JSON list as one object: piping it on unrolls it.
-try {
-  $parsed = [Console]::In.ReadToEnd() | ConvertFrom-Json
-  $paths = @($parsed | ForEach-Object { [string]$_ })
-} catch {}
-# A Microsoft Store app's files are signed as one package, not one by one, and Windows checks the
-# package's signature when it installs it. A file that is not signed itself takes its package's
-# publisher only for a package from the Store or Windows, in the folders Windows keeps them in,
-# which a standard user cannot write to. Read once, only when needed.
-$store = @{ read = $false; packages = @() }
-$kept = @()
-try {
-  $kept = @((Join-Path $env:ProgramFiles 'WindowsApps'), (Join-Path $env:SystemRoot 'SystemApps') |
-    ForEach-Object { $_.TrimEnd('\') + '\' })
-} catch {}
-function Under($p, $root) { $p.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) }
-function Package($p) {
-  if (-not $store.read) {
-    $store.read = $true
-    try { $store.packages = @(Get-AppxPackage | Where-Object {
-      $_.InstallLocation -and @('Store', 'System') -contains [string]$_.SignatureKind }) } catch {}
-  }
-  if (-not ($kept | Where-Object { Under $p $_ })) { return $null }
-  foreach ($k in $store.packages) {
-    if (Under $p (([string]$k.InstallLocation).TrimEnd('\') + '\')) { return $k }
-  }
-  return $null
-}
-# The publisher's name as the app shows it; the certificate's name (often a code) if not given.
-function PackagePublisher($k) {
-  try {
-    $name = [string](Get-AppxPackageManifest -Package $k.PackageFullName).Package.Properties.PublisherDisplayName
-    if ($name -and -not $name.StartsWith('ms-resource:')) { return $name }
-  } catch {}
-  if ([string]$k.Publisher -match '(?:^|,)\s*CN=("[^"]+"|[^,]+)') { return $matches[1].Trim().Trim('"') }
-  return $null
-}
-$out.signatures = @(foreach ($p in $paths) {
-  try {
-    $s = Get-AuthenticodeSignature -LiteralPath $p
-    $status = [string]$s.Status
-    $signer = $null
-    if ($s.SignerCertificate) {
-      try { $signer = $s.SignerCertificate.GetNameInfo(
-        [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } catch {}
-    }
-    if ($status -eq 'NotSigned') {
-      $k = Package $p
-      $name = if ($k) { PackagePublisher $k } else { $null }
-      if ($name) {
-        $status = 'Valid'
-        $signer = $name
-      }
-    }
-    [ordered]@{ path = $p; status = $status; signer = $signer }
-  } catch { [ordered]@{ path = $p; status = 'Error'; signer = $null } }
-})
-try {
-  $out.firewall = @(Get-NetFirewallProfile -PolicyStore ActiveStore | ForEach-Object {
-    [ordered]@{ name = [string]$_.Name; enabled = [string]$_.Enabled } })
-} catch { $out.firewall_error = Why $_ }
-try {
-  $out.others = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct |
-    Where-Object { ($_.productState -band 0xF000) -eq 0x1000 } |
-    ForEach-Object { [string]$_.displayName })
-} catch { $out.others_error = Why $_ }
-try {
-  $out.shares = @(Get-CimInstance -ClassName Win32_Share | Where-Object { $_.Type -eq 0 } |
-    ForEach-Object {
-      $item = [ordered]@{ name = [string]$_.Name; path = [string]$_.Path }
-      try {
-        $item.share = @(Get-SmbShareAccess -Name $_.Name |
-          Where-Object { [string]$_.AccessControlType -eq 'Allow' } | ForEach-Object {
-            [ordered]@{ who = [string]$_.AccountName; sid = (Sid $_.AccountName);
-                        right = [string]$_.AccessRight } })
-      } catch { $item.share_error = Why $_ }
-      try {
-        $acl = Get-Acl -LiteralPath $_.Path
-        $item.files = @($acl.Access | Where-Object {
-            [string]$_.AccessControlType -eq 'Allow' -and
-            -not ($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)
-          } | ForEach-Object {
-            $sid = $null
-            try { $sid = $_.IdentityReference.Translate(
-              [System.Security.Principal.SecurityIdentifier]).Value } catch {}
-            [ordered]@{ who = [string]$_.IdentityReference; sid = $sid;
-                        rights = [int64]$_.FileSystemRights } })
-      } catch { $item.files_error = Why $_ }
-      $item
-    })
-} catch { $out.shares_error = Why $_ }
-[Console]::Out.Write(($out | ConvertTo-Json -Depth 6 -Compress))
-"""
+# The script Windows PowerShell runs, shipped next to this module (build/pyinstaller/backend.spec).
+# A file run with -File, not a command: security tools often flag encoded commands. Once the app
+# is signed, the script is signed with it (build/signing/sign.ps1) and -ExecutionPolicy Bypass goes.
+SCRIPT_PATH = Path(__file__).with_name("network-check.ps1")
 
 
 class WindowsNetworkReader(NetworkReader):
@@ -216,7 +117,6 @@ def _environment() -> dict[str, str]:
 
 def run_powershell(stdin: str, stop: threading.Event) -> tuple[dict[str, Any] | None, Reason]:
     """The script's answer, or None and why not. Ended at once when ``stop`` is set."""
-    encoded = base64.b64encode(SCRIPT.encode("utf-16-le")).decode("ascii")
     try:
         proc = subprocess.Popen(  # noqa: S603 - a fixed program and a fixed script
             [
@@ -226,8 +126,8 @@ def run_powershell(stdin: str, stop: threading.Event) -> tuple[dict[str, Any] | 
                 "-NoLogo",
                 "-ExecutionPolicy",
                 "Bypass",
-                "-EncodedCommand",
-                encoded,
+                "-File",
+                str(SCRIPT_PATH),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -330,9 +230,14 @@ def parse(data: dict[str, Any]) -> Extras:
             )
         else:
             others = tuple(n for n in (_str(x) for x in _list(data.get("others"))) if n)
+        current: tuple[FirewallKind, ...] | None = None
+        if "networks_error" not in data and isinstance(data.get("networks"), list | str):
+            found = {_CATEGORIES.get(str(n)) for n in _list(data["networks"])}
+            current = tuple(k for k in _KINDS.values() if k in found)
         out.firewall = Firewall(
             tuple(FirewallProfile(k, profiles.get(k)) for k in _KINDS.values()),
             others,
+            current,
         )
         for kind in _KINDS.values():
             if profiles.get(kind) is None:

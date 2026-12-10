@@ -148,7 +148,8 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       const side = (v: unknown) => (v === 'company' ? 'Company' : v === 'resource' ? 'Linked AI model' : 'Local')
       const from = side(p.from)
       const to = side(p.to ?? e.provider)
-      const note = p.history_sent === true ? 'history sent' : 'nothing sent'
+      // history_sent (frozen evidence field) marks a move off this computer: nothing leaves at the move itself.
+      const note = p.history_sent === true ? 'history goes with the next message' : 'nothing sent'
       return `${conv ? `${conv} · ` : ''}${from} → ${to} · ${note}`
     }
     case 'export': {

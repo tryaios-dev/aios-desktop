@@ -122,6 +122,37 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
 
   }, [pendingText])
 
+  // After the AI model or where the conversation runs changes, the last question goes back in the
+  // box, ready to send to the new model. It is never sent by itself, and text being typed (or held
+  // back by a dialog) stays. Opening a conversation fills nothing.
+  const runsOn = `${conversation.id}|${conversation.current_provider}|${conversation.model_id ?? ''}`
+  const ranOn = useRef(runsOn)
+  useEffect(() => {
+    const before = ranOn.current
+    ranOn.current = runsOn
+    if (before === runsOn || !before.startsWith(`${conversation.id}|`)) return
+    // A message on its way out (Move back and send) is not offered again.
+    if (sending.current || useStore.getState().generation?.conversation_id === conversation.id) return
+    const { messages } = useStore.getState()
+    let last: string | undefined
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (m.conversation_id === conversation.id && m.role === 'user') {
+        last = m.content
+        break
+      }
+    }
+    if (!last) return
+    const question = last
+    setText((now) => {
+      if (now.trim()) return now
+      // Focus the box with the cursor at the end, ready for one press (the effect on text does it).
+      selectAfterFill.current = [question.length, question.length]
+      showStartAfterFill.current = false
+      return question
+    })
+  }, [runsOn, conversation.id])
+
   // Text arrives ready to edit in two ways, and is never sent automatically:
   //   router state { draftText } from Home's ask box, which wins when both are present;
   //   ?draft=<id> for a starter with blanks to fill, or ?draft=<id>&example=1 for its full example.

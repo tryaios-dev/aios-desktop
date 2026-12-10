@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend import linked_config as linked
 from aios_backend import prices, privacy, retrieval
-from aios_backend.apps.chat import documents, searching
+from aios_backend.apps.chat import documents, searching, titles
 from aios_backend.apps.chat import masking as masking_service
 from aios_backend.apps.chat import repository as repo
 from aios_backend.apps.chat.answers import AnswerSource, ModelInfo
@@ -510,10 +510,12 @@ def create_conversation(
         raise not_found("project")
     use_company = settings.company_ai and project.company_ai_enabled
     provider = "company" if use_company else "local"
+    named = (title or "").strip()
     conv = Conversation(
         id=_new_id(),
         project_id=project_id,
-        title=(title or "").strip() or NEW_TITLE,
+        title=named or NEW_TITLE,
+        title_auto=not named,  # a title given here is the person's: never replaced
         classification_effective=project.classification,
         classification_source="review" if project.classification_source == "review" else "project",
         provider_mode=provider,
@@ -554,6 +556,7 @@ def update_conversation(
         conv.web_search = web_search
     if title is not None:
         conv.title = title.strip() or "Untitled conversation"
+        conv.title_auto = False  # renamed by the person: AIOS never changes it again
     if archived is not None:
         conv.archived = archived
     if model_id is not None:
@@ -908,6 +911,7 @@ def _generate(
         session.commit()  # stored before the summary job reads the conversation
         sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
         _refresh_later(sessions, answers, generations, conv.id, info)
+        _title_later(sessions, answers, generations, conv.id)
         return result
     finally:
         generations.end(generation, result)
@@ -1061,6 +1065,70 @@ def _refresh_later(
                 session.commit()
 
     generations.background.start(conversation_id, work)
+
+
+def _title_later(
+    sessions: Callable[[], Session],
+    answers: AnswerSource,
+    generations: Generations,
+    conversation_id: str,
+) -> None:
+    """Title the conversation in the background after an answer, with the local model only when it
+    is already running: never a cloud or company model (an extra request the person did not
+    allow), never loading a model only for a title. Tried after each of the first answers until a
+    title is made; a title the person typed is never replaced. Logs hold no title."""
+    loaded = getattr(answers, "loaded_local", None)
+
+    def work() -> None:
+        with sessions() as session:
+            conv = repo.get_conversation(session, conversation_id)
+            if conv is None or not conv.title_auto:
+                return
+            done = [m for m in repo.messages(session, conv.id) if m.status == "complete"]
+            replies = [m for m in done if m.role == "assistant" and m.content.strip()]
+            first = next((m for m in done if m.role == "user"), None)
+            if first is None or not replies or len(replies) > titles.TITLE_TRIES:
+                return
+            model_id = loaded() if callable(loaded) else None
+            if not isinstance(model_id, str) or answers.model("local", model_id) is None:
+                return  # not running now: the title by rules stays; tried after the next answer
+            messages = titles.request(first.content, replies[0].content)
+            try:
+                chunks = answers.answer("local", model_id, messages)
+                reply = _capped_to(chunks, titles.TITLE_MAX * 4)
+            except Exception:
+                log_event(log, "title_failed")
+                return
+            title = titles.clean(reply)
+            if title is None:
+                log_event(log, "title_odd")
+                return
+            session.refresh(conv)
+            if not conv.title_auto:
+                return  # renamed while the title was being written
+            conv.title = title
+            conv.title_auto = False
+            session.commit()
+            log_event(log, "title_made")
+
+    generations.background.start(f"title:{conversation_id}", work)
+
+
+def _capped_to(chunks: Iterator[str], limit: int) -> str:
+    """The reply, at most ``limit`` characters: past it the request is closed (the engine stops)."""
+    parts: list[str] = []
+    length = 0
+    try:
+        for chunk in chunks:
+            parts.append(chunk)
+            length += len(chunk)
+            if length > limit:
+                break
+    finally:
+        close = getattr(chunks, "close", None)
+        if callable(close):
+            close()
+    return "".join(parts)[:limit]
 
 
 def _capped(chunks: Iterator[str]) -> str:
@@ -1355,7 +1423,9 @@ def _new_exchange(
     if plan is not None:
         documents.save(session, assistant, conv.project_id, conv.id, plan)
     if not history and conv.title == NEW_TITLE:
-        conv.title = truncate(text, 48)
+        # At once, by rules: the topic of the first message without "hi" or "my name is"; the
+        # local model may give a better one after the answer (_title_later).
+        conv.title = titles.rule_title(text)
     return user, assistant, [*earlier, {"role": "user", "content": asked}], plan
 
 
@@ -1959,6 +2029,7 @@ def _stream(
                 result = message_out(session, [assistant])[0]
                 session.commit()
             _refresh_later(db.session, answers, generations, conversation_id, info)
+            _title_later(db.session, answers, generations, conversation_id)
             data = {"assistant": result.model_dump(mode="json")}
             if status in ("partial", "error"):
                 events.put(("error", {"error": "answer_interrupted", **data}))

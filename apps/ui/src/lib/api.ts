@@ -112,6 +112,20 @@ function offerContinueIfDropped(id: string, assistant: { id: string; status: str
 
 const afterConversation = (id: string) => () => Promise.all([refreshConversation(id), refreshEvents()])
 
+/** The first answers a short title is still written after (the backend's TITLE_TRIES). */
+const TITLE_TRIES = 3
+/**
+ * After one of the first answers, the local model writes a short title in the background. Read the
+ * conversation again a little later, so the new title shows in the list by itself.
+ */
+function refreshTitleSoon(id: string): void {
+  const answers = s().messages.filter((m) => m.conversation_id === id && m.role === 'assistant').length
+  if (answers > TITLE_TRIES) return
+  // The title is written after the answer, when the engine is free: on a slow computer that can
+  // take a while (found in the app: 13 s), so look again a few times.
+  for (const wait of [3000, 8000, 15000, 30000, 60000]) setTimeout(() => void refreshConversation(id).catch(() => undefined), wait)
+}
+
 /**
  * The signed Activity record of an answer is written a few seconds after the answer (the evidence
  * writer). Look again a few times, so "Not recorded yet" turns into "See in Activity" by itself
@@ -403,6 +417,7 @@ export const api = {
         // refreshHealth: a graphics-card-to-processor fallback during this answer shows its notice now (D-06).
         await Promise.all([loadMessages(id), afterConversation(id)(), refreshHealthQuietly()])
         settleEvidence(id)
+        refreshTitleSoon(id)
         offerContinueIfDropped(id, exchange?.assistant)
         return { ok: true }
       } catch (err) {

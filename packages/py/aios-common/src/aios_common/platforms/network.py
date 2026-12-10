@@ -119,6 +119,9 @@ class Firewall:
     profiles: tuple[FirewallProfile, ...]
     # Firewalls of other makers that Windows Security reports as on; None: could not be read.
     others: tuple[str, ...] | None
+    # The kinds of network the computer is connected to now (none when offline); None: could
+    # not be read.
+    current: tuple[FirewallKind, ...] | None = None
 
 
 @dataclass(frozen=True)

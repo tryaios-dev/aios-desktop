@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/overlays'
 import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
-import type { Conversation, InstalledModel } from '@/lib/types'
+import type { Conversation, InstalledModel, Message } from '@/lib/types'
 import { Composer } from './Composer'
 import { useKnowledgeUse } from './knowledgeUse'
 
@@ -142,5 +142,63 @@ describe('the message box when sending', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the message box after the AI model changes', () => {
+  const asked = (content: string) =>
+    ({ id: 'u1', conversation_id: 'c1', role: 'user', content, status: 'complete', provider: 'local', model_id: 'light' }) as unknown as Message
+
+  function shown(conversation: Conversation) {
+    return (
+      <MemoryRouter>
+        <TooltipProvider>
+          <Composer conversation={conversation} />
+        </TooltipProvider>
+      </MemoryRouter>
+    )
+  }
+
+  it('puts the last question back in the box, ready to send to the new model', () => {
+    useStore.setState({ messages: [asked('What is the YOLO and COCO ratio?')] })
+    const { rerender } = render(shown(CONVERSATION))
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement
+    expect(box.value).toBe('') // opening a conversation fills nothing
+    box.blur() // the model menu had focus
+    rerender(shown({ ...CONVERSATION, current_provider: 'resource', model_id: 'gemini-3.1-pro' }))
+    expect(box.value).toBe('What is the YOLO and COCO ratio?')
+    // ready for one press: the box has focus, with the cursor at the end
+    expect(document.activeElement).toBe(box)
+    expect(box.selectionStart).toBe(box.value.length)
+    expect(box.selectionEnd).toBe(box.value.length)
+  })
+
+  it('does the same for another model on the same provider (setModel)', () => {
+    const send = vi.spyOn(api.conversations, 'send')
+    useStore.setState({ messages: [asked('Summarise the backup policy')] })
+    const { rerender } = render(shown(CONVERSATION))
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement
+    box.blur()
+    rerender(shown({ ...CONVERSATION, model_id: 'medium' }))
+    expect(box.value).toBe('Summarise the backup policy')
+    expect(document.activeElement).toBe(box)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('does not replace what the person is typing', () => {
+    useStore.setState({ messages: [asked('What is the YOLO and COCO ratio?')] })
+    const { rerender } = render(shown(CONVERSATION))
+    const box = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'something new' } })
+    rerender(shown({ ...CONVERSATION, model_id: 'other' }))
+    expect(box.value).toBe('something new')
+  })
+
+  it('never sends it by itself', () => {
+    const send = vi.spyOn(api.conversations, 'send')
+    useStore.setState({ messages: [asked('hello')] })
+    const { rerender } = render(shown(CONVERSATION))
+    rerender(shown({ ...CONVERSATION, model_id: 'other' }))
+    expect(send).not.toHaveBeenCalled()
   })
 })

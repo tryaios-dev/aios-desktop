@@ -288,7 +288,7 @@ function MoveDivider({ to, at, modelName }: { to: ProviderType; at: string; /** 
       <span className={cn('h-px flex-1', away ? 'bg-ink/30' : 'bg-green/40')} />
       <span className={cn('inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-2xs font-medium', away ? 'border-ink/30 bg-paper-deep text-ink' : 'border-green/30 bg-green-wash text-green-dark')}>
         <ArrowRightLeft className="size-3" />
-        {away ? `Moved to ${where} · ${formatTime(at)} · its history was sent` : `Moved back to this computer · ${formatTime(at)} · nothing was sent`}
+        {away ? `Moved to ${where} · ${formatTime(at)} · its history goes with your next message` : `Moved back to this computer · ${formatTime(at)} · nothing was sent`}
       </span>
       <span className={cn('h-px flex-1', away ? 'bg-ink/30' : 'bg-green/40')} />
     </div>

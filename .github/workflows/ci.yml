@@ -35,6 +35,11 @@ env:
   # and transcribes (ADR 0016). The speech sample is samples/jfk.wav from the pinned source.
   WHISPER_TEST_MODEL_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin
   WHISPER_TEST_MODEL_SHA256: 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
+  # Every job installs everything once with `uv sync --frozen`; `uv run` then uses that environment
+  # as it is. Without this, each `uv run` checks the project again and fetches the spaCy model wheel
+  # (a direct GitHub release URL) every time, so a GitHub download outage (503/504) failed steps
+  # whose packages were already installed.
+  UV_NO_SYNC: "1"
 
 jobs:
   py-lint:

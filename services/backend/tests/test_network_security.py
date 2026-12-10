@@ -42,10 +42,11 @@ from aios_common.platforms.network import (
     Remote,
     Share,
     Stopped,
+    Unchecked,
     place_of,
     scope_of,
 )
-from aios_common.platforms.windows_network import parse, run_powershell
+from aios_common.platforms.windows_network import SCRIPT_PATH, parse, run_powershell
 from db.session import Database
 
 NOW = datetime(2026, 12, 4, 9, 40, tzinfo=UTC)
@@ -93,8 +94,10 @@ def check(read: Reading, previous: Kept | None = None, at: datetime = NOW) -> Ke
     """One check after ``previous``, as the service makes it."""
     kept = previous.model_copy(deep=True) if previous else Kept()
     snapshot = snapshot_of(read, at)
-    rules.carry_first_seen(snapshot, kept.snapshot, at)
-    kept.findings = rules.findings(snapshot, kept.snapshot, kept.findings, at)
+    base = kept.baseline if kept.baseline is not None else kept.snapshot
+    rules.carry_first_seen(snapshot, base, at)
+    kept.findings = rules.findings(snapshot, base, kept.findings, at)
+    kept.baseline, kept.read_at = rules.baseline(snapshot, base, kept.read_at, at)
     kept.snapshot = snapshot
     return kept
 
@@ -113,9 +116,12 @@ def test_an_ordinary_computer_has_nothing_to_report() -> None:
 
 
 def test_a_program_with_no_publisher_is_new_only_since_the_last_check() -> None:
+    # The first check flags one already connected: it may have been running before the skill.
     first = check(reading(connected=(Connected(UPDATER, (WEB,)),)))
-    assert first.findings == []  # the first check has nothing to compare with
+    assert kinds(first) == [("unsigned_program_connected", "new")]
+    assert kinds(check(reading(connected=(Connected(UPDATER, (WEB,)),)), first)) == kinds(first)
     second = check(reading(), first)
+    assert second.findings == []
     third = check(
         reading(connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,)))), second
     )
@@ -136,6 +142,12 @@ def test_a_publisher_that_could_not_be_read_is_not_a_finding() -> None:
     second = check(reading(connected=(Connected(HIDDEN, (WEB,)),)), first)
     assert second.findings == []
     assert second.snapshot.connected[0].program.publisher.status == "unknown"
+    # A program first seen when its publisher could not be read, then read as naming none:
+    # flagged then, since it was never checked before.
+    unread = check(reading(connected=(Connected(UNREAD_UPDATER, (WEB,)),)), first)
+    assert unread.findings == []
+    read = check(reading(connected=(Connected(UPDATER, (WEB,)),)), unread)
+    assert kinds(read) == [("unsigned_program_connected", "new")]
 
 
 def test_remote_access_and_unsigned_programs_listening_on_the_network() -> None:
@@ -181,6 +193,34 @@ def test_firewall_off_and_switched_off_since_the_last_check() -> None:
     assert unsure.findings[0].others_unknown is True
 
 
+def test_firewall_off_counts_only_for_the_kind_of_network_connected_now() -> None:
+    public_off = Firewall(
+        (
+            FirewallProfile("domain", True),
+            FirewallProfile("private", True),
+            FirewallProfile("public", False),
+        ),
+        (),
+    )
+    at_home = replace(public_off, current=("private",))
+    first = check(reading(firewall=at_home))
+    assert first.findings == []  # public is off, but this is a private network
+    assert first.snapshot is not None and first.snapshot.firewall is not None
+    assert [p.on for p in first.snapshot.firewall.profiles] == [True, True, False]  # still shown
+    # Connected to a public network (a café): now it counts.
+    cafe = check(reading(firewall=replace(public_off, current=("private", "public"))), first)
+    assert kinds(cafe) == [("firewall_off", "firewall_off")]
+    assert cafe.findings[0].firewall == "public"
+    # Back home: the finding goes. Offline: nothing counts.
+    assert check(reading(firewall=at_home), cafe).findings == []
+    assert check(reading(firewall=replace(public_off, current=())), cafe).findings == []
+    # A kind that could not be read keeps its finding only while connected to it.
+    unread = replace(
+        public_off, profiles=(*public_off.profiles[:2], FirewallProfile("public", None))
+    )
+    assert check(reading(firewall=replace(unread, current=("private",))), cafe).findings == []
+
+
 def test_shared_folders() -> None:
     readable = Share("Photos", "D:\\Photos", (), ())
     first = check(reading(shares=(CLIENTS, readable)))
@@ -208,6 +248,91 @@ def test_a_share_read_at_last_is_not_kept_under_the_other_rule() -> None:
     assert kinds(check(reading(shares=(readable,)), fourth)) == []
 
 
+PUBLIC_OFF = Firewall(
+    (
+        FirewallProfile("domain", True),
+        FirewallProfile("private", True),
+        FirewallProfile("public", False),
+    ),
+    (),
+)
+UNREAD_UPDATER = replace(UPDATER, publisher=Publisher("unknown"))
+
+
+def test_a_part_that_could_not_be_read_keeps_its_findings_and_its_comparison() -> None:
+    """PowerShell timed out at one check: publishers, firewall and shares were not read. The
+    findings stay as they were, and the next check still compares with what was last read."""
+    start = check(reading())
+    seen = reading(
+        connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,))),
+        firewall=PUBLIC_OFF,
+        shares=(Share("Projects", "D:\\Projects", (), ()),),
+    )
+    first = check(seen, start, NOW + timedelta(minutes=15))
+    expected = [
+        ("unsigned_program_connected", "new"),
+        ("share_new", "new"),
+        ("firewall_off", "changed"),
+    ]
+    assert sorted(kinds(first)) == sorted(expected)
+
+    timed_out = reading(
+        connected=(Connected(BROWSER, (WEB,)), Connected(UNREAD_UPDATER, (WEB,))),
+        firewall=None,
+        shares=None,
+    )
+    second = check(timed_out, first, NOW + timedelta(minutes=30))
+    assert sorted(kinds(second)) == sorted(expected)
+    by_kind = {f.kind: f for f in second.findings}
+    assert by_kind["firewall_off"].last_seen == NOW + timedelta(minutes=15)  # not seen again
+    assert by_kind["unsigned_program_connected"].program.publisher.status == "none"
+
+    # Read again: nothing comes back as new, and a folder shared meanwhile is spotted.
+    later = replace(seen, shares=(*seen.shares, Share("Extra", "D:\\Extra", (), ())))
+    third = check(later, second, NOW + timedelta(minutes=45))
+    assert sorted(kinds(third)) == sorted([*expected, ("share_new", "new")])
+    assert {f.share.name for f in third.findings if f.share} == {"Projects", "Extra"}
+
+
+def test_connections_that_could_not_be_read_keep_their_findings() -> None:
+    first = check(reading())
+    with_updater = reading(connected=(Connected(BROWSER, (WEB,)), Connected(UPDATER, (WEB,))))
+    second = check(with_updater, first)
+    denied = replace(
+        reading(connected=(), listening=()),
+        unchecked=(
+            Unchecked("connected", "access_denied"),
+            Unchecked("listening", "access_denied"),
+        ),
+    )
+    third = check(denied, second)
+    assert kinds(third) == [("unsigned_program_connected", "new")]
+    fourth = check(with_updater, third)
+    assert kinds(fourth) == [("unsigned_program_connected", "new")]
+    assert not check(reading(), fourth).findings  # gone once it is no longer connected
+
+
+def test_a_kind_of_network_that_could_not_be_read_keeps_its_firewall_finding() -> None:
+    first = check(reading(firewall=PUBLIC_OFF))
+    unread = replace(
+        PUBLIC_OFF, profiles=(*PUBLIC_OFF.profiles[:2], FirewallProfile("public", None))
+    )
+    second = check(reading(firewall=unread), first)
+    assert kinds(second) == [("firewall_off", "firewall_off")]
+    # Read as on, then off again: "changed", compared with the last reading of it.
+    on = check(reading(), second)
+    assert kinds(check(reading(firewall=PUBLIC_OFF), on)) == [("firewall_off", "changed")]
+
+
+def test_what_a_part_last_read_is_forgotten_after_fourteen_days() -> None:
+    first = check(reading(shares=(Share("Projects", "D:\\Projects", (), ()),)))
+    assert first.baseline is not None and first.baseline.shares
+    later = NOW + timedelta(days=KEEP_DAYS + 1)
+    assert rules.forget_old(first.baseline, first.read_at, later)
+    assert first.baseline.shares is None and first.baseline.firewall is None
+    assert first.read_at == {}
+
+
 def test_first_seen_is_kept_no_longer_than_fourteen_days() -> None:
     first = check(reading())
     assert first.snapshot.connected[0].program.first_seen == NOW
@@ -228,6 +353,14 @@ def test_places_and_scopes() -> None:
     assert scope_of("192.168.1.20") == "network"
 
 
+def test_the_windows_script_ships_as_a_plain_file() -> None:
+    """Run with -File (not an encoded command), so it must be in the build; Windows PowerShell
+    5.1 reads a file without a byte order mark as the local code page, so it stays ASCII."""
+    SCRIPT_PATH.read_bytes().decode("ascii")
+    spec = Path(__file__).resolve().parents[3] / "build" / "pyinstaller" / "backend.spec"
+    assert '"platforms/*.ps1"' in spec.read_text(encoding="utf-8")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 def test_the_windows_script_reads_publishers_firewall_and_shares() -> None:
     """The real script on the CI runner: every path sent comes back with its publisher."""
@@ -238,17 +371,21 @@ def test_the_windows_script_reads_publishers_firewall_and_shares() -> None:
     extras = parse(raw)
     assert set(extras.publishers) == set(paths)
     assert all(p.status == "named" and p.name for p in extras.publishers.values()), raw
-    assert extras.firewall is not None
+    assert extras.firewall is not None and extras.firewall.current is not None, raw
     assert extras.shares is not None
 
 
 def test_the_model_gets_the_facts_as_data_without_keys() -> None:
     first = check(reading(connected=()))
     kept = check(reading(connected=(Connected(UPDATER, (WEB,) * 1),)), first)
-    data = json.loads(facts(kept.findings[0]))
+    finding = kept.findings[0]
+    assert finding.program is not None and finding.program.first_seen is not None
+    data = json.loads(facts(finding))
     assert data["kind"] == "unsigned_program_connected"
     assert data["program"]["name"] == "updater.exe" and "key" not in data["program"]
     assert "id" not in data
+    assert "first_seen" not in data and "last_seen" not in data
+    assert "first_seen" not in data["program"]  # no time anywhere, the program's included
 
 
 # ------------------------------------------------------------------ Windows' answer
@@ -268,6 +405,7 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
                 {"name": "Public", "enabled": "False"},
             ],
             "others": [],
+            "networks": "Private",  # a list of one, as the item itself
             # PowerShell writes a list of one as the item itself.
             "shares": {
                 "name": "Clients",
@@ -290,6 +428,7 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
         "C:\\e.exe": "unknown",
     }
     assert out.firewall is not None and out.firewall.others == ()
+    assert out.firewall.current == ("private",)
     assert [(p.kind, p.on) for p in out.firewall.profiles] == [
         ("domain", True),
         ("private", True),
@@ -311,6 +450,11 @@ def test_windows_answer_is_read_by_sid_and_anything_odd_counts_as_not_read() -> 
 def test_windows_answer_with_parts_that_failed() -> None:
     out = parse({"signatures": [], "firewall_error": "failed", "shares_error": "access_denied"})
     assert out.firewall is None and out.shares is None
+    # Which network is connected could not be read: every kind that is off counts.
+    firewall = parse({"firewall": [{"name": "Public", "enabled": "False"}], "networks_error": "x"})
+    assert firewall.firewall is not None and firewall.firewall.current is None
+    offline = parse({"firewall": [], "networks": []}).firewall
+    assert offline is not None and offline.current == ()
     assert [(u.part, u.reason) for u in out.unchecked] == [
         ("firewall", "failed"),
         ("sharing", "access_denied"),
@@ -422,6 +566,18 @@ def test_check_again_says_whether_the_finding_is_still_seen(
     assert state["recheck"]["result"] == "gone" and state["findings"] == []
     missing = app_client.post("/network-security/check", json={"finding_id": "0" * 16})
     assert missing.json() == {"error": "finding_not_found"}
+
+
+def test_check_again_cannot_say_still_when_the_part_was_not_read(
+    app_client: TestClient, reader: FakeReader
+) -> None:
+    reader.reading = reading(firewall=PUBLIC_OFF)
+    app_client.post("/skills/network-security")
+    fid = settled(app_client, lambda s: bool(s["findings"]))["findings"][0]["id"]
+    reader.reading = reading(firewall=None)
+    app_client.post("/network-security/check", json={"finding_id": fid})
+    state = settled(app_client, lambda s: s["recheck"] is not None and s["running"] is None)
+    assert state["recheck"]["result"] == "failed" and state["findings"][0]["id"] == fid
 
 
 def test_a_check_that_fails_keeps_the_last_one(app_client: TestClient, reader: FakeReader) -> None:

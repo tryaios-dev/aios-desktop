@@ -14,6 +14,7 @@ from tests.engine_support import client as backend_client
 from tests.engine_support import install_test_model
 from tests.test_setup import first_run
 
+from aios_backend.apps.chat import titles
 from aios_backend.components import Components
 from aios_backend.config import Settings
 from aios_backend.engine import EngineManager
@@ -350,8 +351,14 @@ def local_chat(
 
 
 def _sent_to_engine() -> list[list[dict[str, str]]]:
-    """The messages of every chat request the engine received, oldest first."""
-    return [r["messages"] for r in FakeEngine.requests if r.get("stream") is True]  # type: ignore[misc]
+    """The messages of every chat answer request the engine received, oldest first. The request
+    for a conversation title (made after the first answer, test_chat_titles.py) is left out."""
+    return [
+        r["messages"]
+        for r in FakeEngine.requests  # type: ignore[misc]
+        if r.get("stream") is True
+        and not any(titles.TITLE_INSTRUCTION in m.get("content", "") for m in r["messages"])
+    ]
 
 
 def _new_conversation(c: TestClient) -> str:

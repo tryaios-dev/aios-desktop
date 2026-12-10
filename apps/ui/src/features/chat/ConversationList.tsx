@@ -1,16 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Archive, ArchiveRestore, ArrowRight, ChevronDown, MessageSquarePlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useStore, useStoreShallow } from '@/lib/store'
 import type { Conversation, Project } from '@/lib/types'
 import { cn } from '@/lib/cn'
-import { relativeTime } from '@/lib/format'
 import { STARTERS, type Starter } from '@/data/stack'
 import { Button, IconButton } from '@/components/ui/button'
 import { starterIcon } from './Starters'
-import { ProviderBadge, StatusDot } from '@/components/ui/chips'
-import { ConfirmDialog, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/overlays'
+import { StatusDot } from '@/components/ui/chips'
+import { ConfirmDialog, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from '@/components/ui/overlays'
 import { RenameDialog } from '@/features/projects/ProjectDialogs'
 
 export function ConversationList({ project, activeId, full }: { project: Project; activeId?: string; full?: boolean }) {
@@ -104,37 +103,75 @@ export function ConversationList({ project, activeId, full }: { project: Project
   )
 }
 
+/**
+ * A conversation's title in the list: a title too long for the row fades out at the right instead
+ * of ending in "…", and stops before the "..." button on hover; the whole title shows in a tooltip
+ * under the row (asked for on 10 December 2026).
+ */
+function RowTitle({ title, active }: { title: string; active: boolean }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [overflow, setOverflow] = useState(false)
+
+  // Whether the title runs past the row, measured again when the list changes width.
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (box.current) setOverflow(box.current.scrollWidth > box.current.clientWidth)
+    }
+    measure()
+    if (!box.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(box.current)
+    return () => observer.disconnect()
+  }, [title])
+
+  return (
+    <span
+      ref={box}
+      className={cn(
+        'min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm group-hover:mr-8 group-focus-within:mr-8',
+        active ? 'font-medium text-ink' : 'text-ink',
+        overflow && '[mask-image:linear-gradient(to_right,black_80%,transparent)]',
+      )}
+    >
+      {title}
+    </span>
+  )
+}
+
 function ConversationRow({ conversation: c, active, projectId }: { conversation: Conversation; active: boolean; projectId: string }) {
   const navigate = useNavigate()
   const [rename, setRename] = useState(false)
   const [del, setDel] = useState(false)
   const generating = useStore((s) => s.generation?.conversation_id === c.id)
-  // Where a conversation runs is shown only when it is not this computer.
-  const elsewhere = c.current_provider !== 'local'
-  const companyModelName = useStore((s) => s.health.company.model_name)
+  // Titles made before short titles were cut at 48 characters with a final "…", kept in the
+  // stored title: shown without it (the row fades a long title out; asked for on 10 December 2026).
+  const shown = c.title.replace(/\s*…$/, '')
 
+  // Each row shows only the title, as in ChatGPT and Claude (asked for on 10 December 2026): where
+  // it runs, the last message and the time are in the conversation itself.
   return (
     <li className="group relative">
+      {/* The whole title under the row on hover (asked for on 10 December 2026). */}
+      <Tooltip content={shown} side="bottom" align="start">
       <button
         onClick={() => navigate(`/projects/${projectId}/c/${c.id}`)}
         className={cn(
-          'flex w-full flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors duration-(--duration-micro)',
+          'flex w-full items-center rounded-md px-2.5 py-2 text-left transition-colors duration-(--duration-micro)',
           active ? 'bg-white shadow-[0_1px_0_rgba(22,33,27,0.05)] ring-1 ring-line' : 'hover:bg-ink-6',
           c.archived && 'opacity-70',
         )}
         aria-current={active ? 'true' : undefined}
       >
-        <span className="flex items-center justify-between gap-2">
-          <span className={cn('min-w-0 flex-1 truncate text-sm', active ? 'font-medium text-ink' : 'text-ink')}>{c.title}</span>
-          <span className="shrink-0 text-2xs tabular text-ink-50 transition-opacity duration-(--duration-micro) group-hover:opacity-0 group-focus-within:opacity-0">{generating ? <StatusDot tone="green" pulse label="Answering" /> : relativeTime(c.updated_at)}</span>
+        <span className="flex w-full items-center justify-between gap-2">
+          <RowTitle title={shown} active={active} />
+          {generating && (
+            <span className="shrink-0 transition-opacity duration-(--duration-micro) group-hover:opacity-0 group-focus-within:opacity-0">
+              <StatusDot tone="green" pulse label="Answering" />
+            </span>
+          )}
         </span>
-        {elsewhere && (
-          <span className="flex items-center gap-2">
-            <ProviderBadge provider={c.current_provider} model={c.current_provider === 'company' ? companyModelName : undefined} muted={!active} />
-          </span>
-        )}
-        {c.last_message_preview && <span className="line-clamp-1 text-xs leading-4 text-ink-50">{c.last_message_preview}</span>}
       </button>
+      </Tooltip>
       <div className="absolute right-1.5 top-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
         <Menu>
           <MenuTrigger asChild>

@@ -44,7 +44,7 @@ def test_send_stores_both_sides_and_names_the_conversation(chat: TestClient) -> 
     assert out["assistant"]["status"] == "complete" and out["assistant"]["evidence_pending"] is True
 
     convs = chat.get(f"/projects/{conv['project_id']}/conversations").json()
-    assert convs[0]["title"] == "What is AIOS?"
+    assert convs[0]["title"] == "What is AIOS"  # a topic, not the sentence (test_chat_titles.py)
     assert convs[0]["last_message_preview"] == "A local answer."
 
 

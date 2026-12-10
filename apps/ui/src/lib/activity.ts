@@ -113,7 +113,7 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
       return { ...base, kind: 'questions', who: 'AIOS', what: 'Did not send a message to the AI because it was too long', about: conversation }
     case 'provider_changed':
       if (p.scope === 'project_default') return { ...base, kind: 'sharing', what: p.enabled ? 'Set new conversations in a project to run on the company server' : 'Set new conversations in a project to run on this computer again', about: project, left: false }
-      return { ...base, kind: 'sharing', what: e.provider === 'company' ? 'Moved a conversation to the company server. Its history was sent there' : e.provider === 'resource' ? 'Moved a conversation to a linked cloud AI model. Its history was sent there' : 'Moved a conversation back to this computer. Nothing was sent', about: conversation }
+      return { ...base, kind: 'sharing', what: e.provider === 'company' ? 'Moved a conversation to the company server. Its history goes there with the next message' : e.provider === 'resource' ? 'Moved a conversation to a linked cloud AI model. Its history goes there with the next message' : 'Moved a conversation back to this computer. Nothing was sent', about: conversation }
     case 'project_created':
       return { ...base, kind: 'projects', what: p.default ? 'Created your first project' : 'Created a project', about: project }
     case 'project_reclassified':

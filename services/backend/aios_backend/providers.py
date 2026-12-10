@@ -99,6 +99,13 @@ class ProviderRouter:
         source = self._sources.get(provider)
         return source.model(provider, model_id) if source is not None else None
 
+    def loaded_local(self) -> str | None:
+        """The local model that is running now, or None. Background work that should not load a
+        model only for itself (a conversation title) asks this first."""
+        loaded = getattr(self._sources["local"], "loaded_local", None)
+        result = loaded() if callable(loaded) else None
+        return result if isinstance(result, str) else None
+
     def count_tokens(self, provider: str, model_id: str, text: str) -> int | None:
         """The model's own token count, or None (chat then estimates). Only a provider that can
         count (the local engine's tokenizer, G-04) gives one."""

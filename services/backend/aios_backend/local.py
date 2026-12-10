@@ -225,6 +225,12 @@ class LocalModels:
             fallback=fallback,
         )
 
+    def loaded_local(self) -> str | None:
+        """The installed model the engine has running now, or None (not started, loading,
+        unloaded while idle, failed)."""
+        current = self.state()
+        return current.loaded_model_id if current.state == "ready" else None
+
     def start(self, model_id: str, model_path: str, cpu_only: bool) -> EngineState:
         self._call(self._manager.set_safe_mode(cpu_only))
         try:  # the person waits on this: say "busy" at once rather than wait for the answer

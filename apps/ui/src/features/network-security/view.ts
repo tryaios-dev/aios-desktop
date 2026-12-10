@@ -167,10 +167,10 @@ function unsignedConnected(f: LiveFinding, p: LiveProgram): Words {
   const where = placesWords(remotes) === 'Internet' ? 'the internet' : placesWords(remotes) === 'Your network' ? 'your network' : 'the internet and your network'
   return {
     subject: 'program',
-    sentence: `A program that ${invalid ? 'has a signature that does not check out' : 'names no publisher'}, ${file}, is connected to ${where}. It was not connected at the check before.`,
+    sentence: `A program that ${invalid ? 'has a signature that does not check out' : 'names no publisher'}, ${file}, is connected to ${where}.`,
     first_step: 'Check its publisher and folder first.',
     facts: [...programFacts(p), addressesFact(remotes), { k: 'Where that is', v: placesWords(remotes) }],
-    why: `Most programs that connect to ${where} are ordinary. This one ${invalid ? 'carries a signature that does not match the file' : 'does not say who made it'}, and it was not connected at the check before, so it is worth knowing what it is and who put it there.`,
+    why: `Most programs that connect to ${where} are ordinary. This one ${invalid ? 'carries a signature that does not match the file' : 'does not say who made it'}, so it is worth knowing what it is and who put it there.`,
     certain: p.path ? 'the program is running from this folder and is connected to these addresses.' : 'the program is connected to these addresses.',
     not_verified: 'who made it, and what it is for. AIOS does not read what a program sends.',
     steps: STEPS_FIND_PROGRAM(file),
