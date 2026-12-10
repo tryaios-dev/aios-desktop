@@ -68,12 +68,16 @@ const bridge: AiosBridge = {
     setProvider: (id, to, confirmed, resourceId, modelId) =>
       invoke("conversations.setProvider", id, to, confirmed, resourceId, modelId),
     messages: (id) => invoke("conversations.messages", id),
-    send: (id, text, knowledgeIds, allowed, sendOnce, searchId) =>
-      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, searchId),
+    send: (id, text, knowledgeIds, allowed, sendOnce, mode, searchId) =>
+      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId),
     searchSuggest: (id, input) => invoke("conversations.searchSuggest", id, input),
     searchRun: (id, searchId, words) => invoke("conversations.searchRun", id, searchId, words),
-    regenerate: (id, allowed, knowledgeIds, sendOnce) =>
-      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce),
+    regenerate: (id, allowed, knowledgeIds, sendOnce, mode) =>
+      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode),
+    startCheck: (id, messageId) => invoke("conversations.startCheck", id, messageId),
+    checks: (id) => invoke("conversations.checks", id),
+    stopCheck: (id, checkId) => invoke("conversations.stopCheck", id, checkId),
+    addAnswer: (id, messageId, added) => invoke("conversations.addAnswer", id, messageId, added),
     continueLocally: (id, input) => invoke("conversations.continueLocally", id, input),
     maskingPreview: (id, input) => invoke("conversations.maskingPreview", id, input),
     maskingChoice: (id, value, choice) => invoke("conversations.maskingChoice", id, value, choice),
@@ -122,6 +126,11 @@ const bridge: AiosBridge = {
     addFolder: (folder) => invoke("knowledge.addFolder", folder),
     retry: (id) => invoke("knowledge.retry", id),
     remove: (id) => invoke("knowledge.remove", id),
+    progress: () => invoke("knowledge.progress"),
+    collections: () => invoke("knowledge.collections"),
+    setAutoUse: (name, autoUse) => invoke("knowledge.setAutoUse", name, autoUse),
+    searchModel: () => invoke("knowledge.searchModel"),
+    downloadSearchModel: () => invoke("knowledge.downloadSearchModel"),
     // A dropped file's place on disk; only the path string crosses to the backend, never the file.
     pathOf: (file) => {
       try {

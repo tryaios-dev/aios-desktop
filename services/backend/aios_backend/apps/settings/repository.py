@@ -25,6 +25,7 @@ def load(session: Session) -> UserSettings:
                 catalogue_check=True,
                 safe_mode_cpu=False,
                 allow_web_search=True,
+                knowledge_auto=True,
             )
             .on_conflict_do_nothing()
         )

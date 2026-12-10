@@ -157,8 +157,15 @@ export const KnowledgeDoc = z.object({
   collection: z.string(),
   origin: z.string(),
   added_at: z.string(),
-  status: z.enum(["ready", "failed"]),
+  /** waiting and reading: the background queue has not finished with it yet. */
+  status: z.enum(["waiting", "reading", "ready", "failed"]),
+  /** The stage shown beside the file (F10). */
+  stage: z.enum(["waiting", "reading", "ready", "summarised", "read_in_full", "failed"]).optional(),
   problem: z.string().nullable().optional(),
+  /** The catalogue: the original file's date, the document's own date and the version in its name. */
+  file_date: z.string().nullable().optional(),
+  doc_date: z.string().nullable().optional(),
+  version: z.string().nullable().optional(),
   /** The local model reads each document once, part by part, in the background. */
   read_in_full: z.boolean().optional(),
   parts_read: z.number().int().optional(),
@@ -183,11 +190,45 @@ export const FolderPreview = z.object({
 export type FolderPreview = z.infer<typeof FolderPreview>;
 
 /** Absolute paths of files to add (from the file dialog, or dropped on the page). */
-export const KnowledgePaths = z.array(z.string().min(1).max(1024)).min(1).max(500);
+export const KnowledgePaths = z.array(z.string().min(1).max(1024)).min(1).max(10_000);
 /** The collection dropped loose files go into; folders are named after themselves. */
 export const KnowledgeCollection = z.string().min(1).max(260).optional();
 /** Documents chosen for one question. */
 export const KnowledgeIds = z.array(z.string().min(1).max(64)).max(50).optional();
+
+/** A collection of My secure knowledge and whether Auto may use it (R11). */
+export const KnowledgeCollectionInfo = z.object({
+  name: z.string(),
+  documents: z.number().int(),
+  ready: z.number().int(),
+  auto_use: z.boolean(),
+  summary: z.string().nullable().optional(),
+});
+export type KnowledgeCollectionInfo = z.infer<typeof KnowledgeCollectionInfo>;
+
+/** One bar for the whole library (F10): how many files are at each stage. */
+export const LibraryProgress = z.object({
+  total: z.number().int(),
+  waiting: z.number().int(),
+  reading: z.number().int(),
+  ready: z.number().int(),
+  summarised: z.number().int(),
+  read_in_full: z.number().int(),
+  failed: z.number().int(),
+});
+export type LibraryProgress = z.infer<typeof LibraryProgress>;
+
+/** The search model of the meaning index (B5): pinned files, downloaded on request (R10). */
+export const SearchModel = z.object({
+  state: z.enum(["installed", "downloading", "failed", "not_installed"]),
+  received_bytes: z.number().int(),
+  total_bytes: z.number().int(),
+  error: z.string().nullable().optional(),
+  model: z.string(),
+  indexed: z.number().int().optional(),
+  passages: z.number().int().optional(),
+});
+export type SearchModel = z.infer<typeof SearchModel>;
 
 /** A skill: an instruction the AI on this computer follows while it is on. */
 export const SkillEntry = z.object({
@@ -366,6 +407,8 @@ export const Settings = z.object({
   default_model_id: z.string().nullable(),
   /** Voice: the languages the person speaks, main first (Whisper codes); null until chosen. */
   voice_languages: z.array(z.string()).nullable(),
+  /** My secure knowledge used automatically (whole-library spec R12): one switch for the app. */
+  knowledge_auto: z.boolean().optional(),
   last_update_check: z.string().nullable(),
   last_catalogue_check: z.string().nullable(),
   update_available: UpdateAvailable.nullable(),
@@ -387,6 +430,7 @@ export const SettingsPatch = z
       .array(z.string().regex(/^[a-z]{2,3}$/))
       .max(5)
       .nullable(),
+    knowledge_auto: z.boolean(),
   })
   .partial()
   .strict();
@@ -633,6 +677,86 @@ export const ConversationPatch = z
   .strict();
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
 
+/** A passage an answer was written from: the file and the place, and the passage itself. */
+export const Source = z.object({
+  n: z.number().int(),
+  doc_id: z.string(),
+  name: z.string(),
+  page: z.number().int(),
+  place: z.string(),
+  text: z.string(),
+  /** The file's own date, else its file date (C6); ``date_kind`` says which. */
+  date: z.string().nullable().optional(),
+  date_kind: z.string().nullable().optional(),
+});
+export type Source = z.infer<typeof Source>;
+
+/** What an answer from My secure knowledge was (whole-library spec v1.0). Fields the backend
+ * adds later are kept as they are. */
+export const AnswerKnowledge = z
+  .object({
+    /** "none": normal chat, with documents that seem to hold the answer offered (`suggest`). */
+    kind: z.enum(["find", "answer", "summarise", "across", "chosen", "none"]),
+    used: z.boolean().optional(),
+    searched: z.number().int().optional(),
+    total: z.number().int().optional(),
+    waiting: z.number().int().optional(),
+    failed: z.number().int().optional(),
+    passages: z.number().int().optional(),
+    documents: z.number().int().optional(),
+    files: z.number().int().optional(),
+    covered: z.number().int().optional(),
+    doc_ids: z.array(z.string()).optional(),
+    reason: z.enum(["nothing_found", "still_indexing", "no_documents", "left_out"]).optional(),
+    local_only: z.boolean().optional(),
+    choices: z.array(z.string()).optional(),
+    /** "Budget plan.xlsx · Finance": one per choice, to tell them apart. */
+    choice_labels: z.array(z.string()).optional(),
+    offer_check: z.object({ files: z.number().int() }).optional(),
+    cited: z.array(z.number().int()).optional(),
+    /** The person chose to send this answer to another model too (R3). */
+    added: z.boolean().optional(),
+    /** Figures across files, side by side with file and date, never added up (C7). */
+    figures: z
+      .array(
+        z.object({
+          n: z.number().int(),
+          name: z.string(),
+          place: z.string(),
+          date: z.string().nullable().optional(),
+          date_kind: z.string().nullable().optional(),
+          line: z.string(),
+        }),
+      )
+      .optional(),
+    summary_of: z.string().optional(),
+    reading_in_full: z.boolean().optional(),
+    unsupported: z.array(z.string()).optional(),
+    /** The answer says the documents do not hold it: its passages were searched, not used (found in QA). */
+    not_found: z.boolean().optional(),
+    /** Normal chat, but these documents seem to hold the answer: "Answer from" each (found in QA). */
+    suggest: z.array(z.object({ doc_id: z.string(), name: z.string() })).optional(),
+  })
+  .passthrough();
+export type AnswerKnowledge = z.infer<typeof AnswerKnowledge>;
+
+/** Use my knowledge (F1): Auto lets AIOS find the documents; Chosen files uses those picked; Off uses none. */
+export const KnowledgeMode = z.enum(["auto", "chosen", "off"]);
+export type KnowledgeMode = z.infer<typeof KnowledgeMode>;
+
+/** A check across many files (F11): its progress and what it found, file by file. */
+export const KnowledgeCheck = z.object({
+  id: z.string(),
+  message_id: z.string(),
+  status: z.enum(["running", "stopped", "done"]),
+  paused: z.boolean(),
+  done: z.number().int(),
+  total: z.number().int(),
+  findings: z.array(z.object({ doc_id: z.string(), name: z.string(), text: z.string() })),
+  result: z.string(),
+});
+export type KnowledgeCheck = z.infer<typeof KnowledgeCheck>;
+
 export const Message = z.object({
   id: z.string(),
   conversation_id: z.string(),
@@ -668,6 +792,11 @@ export const Message = z.object({
     })
     .nullable()
     .optional(),
+  /** An answer from My secure knowledge (whole-library spec F8, R3): its kind, how much of the
+   * library was searched, and why documents were not used, when they were not. */
+  knowledge: AnswerKnowledge.nullable().optional(),
+  /** The passages it was written from (F5, R5). */
+  sources: z.array(Source).optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -819,6 +948,9 @@ export const GenerationState = z.object({
   phase: z.enum(["loading_engine", "preparing", "streaming"]).nullable(),
   provider: Provider.nullable(),
   text: z.string().nullable().optional(),
+  /** What the document step found, before the answer starts (F3, F4). */
+  knowledge: AnswerKnowledge.nullable().optional(),
+  sources: z.array(Source).optional(),
 });
 export type GenerationState = z.infer<typeof GenerationState>;
 
@@ -1264,14 +1396,37 @@ export interface AiosBridge {
     /** `knowledgeIds`: documents from My secure knowledge whose text goes with the question. */
     /** ``allowed``: the person pressed "Allow once" (a linked resource asks every time). */
     /** ``sendOnce``: details the person chose to send as they are, this time only (Review). */
-    /** ``searchId``: the question was searched for first; its results go in front of it. */
-    send(id: string, text: string, knowledgeIds?: string[], allowed?: boolean, sendOnce?: string[], searchId?: string): Promise<Exchange>;
+    /** ``mode``: Use my knowledge (F1); "auto" lets AIOS find the documents in the whole library.
+     * ``searchId``: the question was searched for first; its results go in front of it. */
+    send(
+      id: string,
+      text: string,
+      knowledgeIds?: string[],
+      allowed?: boolean,
+      sendOnce?: string[],
+      mode?: KnowledgeMode,
+      searchId?: string,
+    ): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
     searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[] }): Promise<SearchSuggestion>;
     /** Search the web for exactly the words the person checked. */
     searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
     /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */
-    regenerate(id: string, allowed?: boolean, knowledgeIds?: string[], sendOnce?: string[]): Promise<Exchange>;
+    regenerate(
+      id: string,
+      allowed?: boolean,
+      knowledgeIds?: string[],
+      sendOnce?: string[],
+      mode?: KnowledgeMode,
+    ): Promise<Exchange>;
+    /** Check every matching file for a question across many files (F11), in the background. */
+    startCheck(id: string, messageId: string): Promise<KnowledgeCheck>;
+    /** The checks of a conversation: progress and what each found. */
+    checks(id: string): Promise<KnowledgeCheck[]>;
+    /** Stop a check; what it found is kept. */
+    stopCheck(id: string, checkId: string): Promise<KnowledgeCheck>;
+    /** Send an answer written from documents to another model too (R3), or keep it back. */
+    addAnswer(id: string, messageId: string, added: boolean): Promise<Message>;
     /** The company server could not be reached, or dropped part-way through an answer: move to this
      * computer (never asks) and carry on there. Exactly one of ``partialMessageId`` or ``text``. */
     continueLocally(id: string, input: { partialMessageId: string } | { text: string }): Promise<ContinueExchange>;
@@ -1353,6 +1508,16 @@ export interface AiosBridge {
     retry(id: string): Promise<KnowledgeDoc>;
     /** Removes the copy only; the original file is never touched. */
     remove(id: string): Promise<void>;
+    /** How many files are at each stage: one bar for the whole library (F10). */
+    progress(): Promise<LibraryProgress>;
+    /** Collections, and whether Auto may use each (R11). */
+    collections(): Promise<KnowledgeCollectionInfo[]>;
+    /** Leave a collection out of automatic use, or use it again. Chosen files still work. */
+    setAutoUse(name: string, autoUse: boolean): Promise<KnowledgeCollectionInfo[]>;
+    /** The search model for meaning search, and how far the library is indexed. */
+    searchModel(): Promise<SearchModel>;
+    /** Download the pinned search model (about 120 MB) through the network door. */
+    downloadSearchModel(): Promise<SearchModel>;
     /** Where a file dropped on the page is on this computer ("" when it is not a file there). */
     pathOf(file: object): string;
   };

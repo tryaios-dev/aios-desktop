@@ -227,7 +227,8 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
     if (!text.trim() || busy || waiting || disabled || searchStage) return
     setMaskFailed(false)
     const sent = text
-    const names = isCompany ? [] : chosenDocs.map((d) => d.name)
+    const chosenMode = (useKnowledgeUse.getState().mode[conversation.id] ?? 'auto') === 'chosen'
+    const names = isCompany || !chosenMode ? [] : chosenDocs.map((d) => d.name)
     sending.current = names.length ? { text: sent.trim(), names } : null
     // The box empties as soon as the message goes, as in other chat apps: the question shows in
     // the conversation, not twice. It also means a second Enter has nothing to send again.
@@ -235,8 +236,11 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
     setFromVoice(false)
     setSampleId(null)
     setTooLong(false)
-    // The chosen documents' text goes with the question; Company never gets them (they stay on this computer).
-    const result = await api.conversations.send(conversation.id, sent, isCompany ? [] : chosenDocs.map((d) => d.id), review)
+    // Use my knowledge: Auto lets AIOS find the documents; Chosen files sends the chosen documents'
+    // text with the question. Company never gets them (they stay on this computer).
+    const mode = useKnowledgeUse.getState().mode[conversation.id] ?? 'auto'
+    const ids = isCompany || mode !== 'chosen' ? [] : chosenDocs.map((d) => d.id)
+    const result = await api.conversations.send(conversation.id, sent, ids, review, mode)
     if (result.ok) return
     // Not sent: the text comes back so nothing is lost, unless the person already typed something new.
     setText((now) => (now ? now : sent))

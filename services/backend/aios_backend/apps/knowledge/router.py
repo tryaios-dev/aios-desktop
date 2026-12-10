@@ -1,18 +1,35 @@
 """HTTP endpoints for My secure knowledge. Thin: validate, call the service."""
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from aios_backend.apps.knowledge import service
+from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.schemas import (
     AddFilesIn,
     AddFolderIn,
+    CollectionOut,
+    CollectionScopeIn,
     DocTextOut,
     FolderPreviewOut,
     KnowledgeDocOut,
+    LibraryProgressOut,
+    SearchModelOut,
 )
 from db.session import DbSession
 
 router = APIRouter(tags=["knowledge"])
+
+
+def _queue(request: Request) -> ReadingQueue | None:
+    """The background queue (backend.exe); None in tests and development: files are read as they
+    are added."""
+    queue: ReadingQueue | None = getattr(request.app.state, "knowledge_queue", None)
+    return queue
+
+
+def _woken(queue: ReadingQueue | None) -> None:
+    if queue is not None:
+        queue.wake()
 
 
 @router.get("/knowledge", summary="Documents in My secure knowledge, newest first")
@@ -20,9 +37,43 @@ def list_docs(session: DbSession) -> list[KnowledgeDocOut]:
     return service.list_docs(session)
 
 
-@router.post("/knowledge", summary="Copy files in and read them; originals are never changed")
-def add_files(body: AddFilesIn, session: DbSession) -> list[KnowledgeDocOut]:
-    return service.add_files(session, body.paths, body.collection)
+@router.get("/knowledge/progress", summary="How many files are at each stage (one bar)")
+def progress(session: DbSession) -> LibraryProgressOut:
+    return service.progress(session)
+
+
+@router.get("/knowledge/search-model", summary="The search model and the meaning index")
+def search_model(session: DbSession, request: Request) -> SearchModelOut:
+    return service.search_model(session, getattr(request.app.state, "search_model", None))
+
+
+@router.post(
+    "/knowledge/search-model/download",
+    summary="Download the pinned search model (about 124 MB) through the network door",
+)
+def download_search_model(session: DbSession, request: Request) -> SearchModelOut:
+    return service.download_search_model(session, getattr(request.app.state, "search_model", None))
+
+
+@router.get("/knowledge/collections", summary="Collections, and whether Auto may use each")
+def collections(session: DbSession) -> list[CollectionOut]:
+    return service.collections(session)
+
+
+@router.put(
+    "/knowledge/collections/auto",
+    summary="Leave a collection out of automatic use, or use it again",
+)
+def set_auto_use(body: CollectionScopeIn, session: DbSession) -> list[CollectionOut]:
+    return service.set_auto_use(session, body.name, body.auto_use)
+
+
+@router.post("/knowledge", summary="Copy files in to be read; originals are never changed")
+def add_files(body: AddFilesIn, session: DbSession, request: Request) -> list[KnowledgeDocOut]:
+    queue = _queue(request)
+    out = service.add_files(session, body.paths, body.collection, read_now=queue is None)
+    _woken(queue)
+    return out
 
 
 @router.post("/knowledge/folder/preview", summary="What adding a folder would copy; adds nothing")
@@ -31,13 +82,20 @@ def preview_folder(body: AddFolderIn, session: DbSession) -> FolderPreviewOut:
 
 
 @router.post("/knowledge/folder", summary="Copy the files of a folder in, as one collection")
-def add_folder(body: AddFolderIn, session: DbSession) -> list[KnowledgeDocOut]:
-    return service.add_folder(session, body.path)
+def add_folder(body: AddFolderIn, session: DbSession, request: Request) -> list[KnowledgeDocOut]:
+    queue = _queue(request)
+    out = service.add_folder(session, body.path, read_now=queue is None)
+    _woken(queue)
+    return out
 
 
 @router.post("/knowledge/{doc_id}/retry", summary="Read a document again from its encrypted copy")
-def retry(doc_id: str, session: DbSession) -> KnowledgeDocOut:
-    return service.retry(session, doc_id)
+def retry(doc_id: str, session: DbSession, request: Request) -> KnowledgeDocOut:
+    queue = _queue(request)
+    out = service.retry(session, doc_id, read_now=queue is None)
+    session.commit()
+    _woken(queue)
+    return out
 
 
 @router.get("/knowledge/{doc_id}/text", summary="The text AIOS read from a document")

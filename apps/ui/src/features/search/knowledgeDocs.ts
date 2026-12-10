@@ -11,6 +11,7 @@ import type { BadgeTone } from '@/components/ui/chips'
 export const DOC_STATUS: Record<KnowledgeStatus, { label: string; tone: BadgeTone }> = {
   ready: { label: 'Ready', tone: 'green' },
   copying: { label: 'Being added', tone: 'neutral' },
+  waiting: { label: 'Waiting', tone: 'neutral' },
   reading: { label: 'Being read', tone: 'neutral' },
   failed: { label: 'Could not be read', tone: 'brass' },
 }

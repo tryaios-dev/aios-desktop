@@ -42,7 +42,13 @@ def voice_languages(session: Session) -> tuple[str, ...]:
 
 def setting_flag(session: Session, name: str) -> bool:
     """One boolean of the settings row (apps/settings); the column default when there is no row."""
-    if name not in ("update_check", "catalogue_check", "safe_mode_cpu", "allow_web_search"):
+    if name not in (
+        "update_check",
+        "catalogue_check",
+        "safe_mode_cpu",
+        "allow_web_search",
+        "knowledge_auto",
+    ):
         raise ValueError(name)
     value = session.execute(text(f"SELECT {name} FROM settings WHERE id = 1")).scalar()  # noqa: S608
     return name != "safe_mode_cpu" if value is None else bool(value)
@@ -143,3 +149,16 @@ def model_reference(session: Session, model_id: str) -> tuple[str, str, str] | N
         {"m": model_id},
     ).first()
     return None if row is None else (str(row[0]), str(row[1]), str(row[2]))
+
+
+def prompt_speed(session: Session, model_id: str) -> float | None:
+    """How fast this computer's engine read a prompt with this model, tokens a second, from its
+    latest speed test (table of apps/models); None if it was never measured."""
+    value = session.execute(
+        text(
+            "SELECT prompt_tokens_per_second FROM benchmarks WHERE model_id = :id "
+            "AND prompt_tokens_per_second IS NOT NULL ORDER BY run_at DESC, id DESC LIMIT 1"
+        ),
+        {"id": model_id},
+    ).scalar()
+    return float(value) if isinstance(value, int | float) else None

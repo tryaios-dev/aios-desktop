@@ -8,6 +8,7 @@ summary (MVP 11.2), so the next request does not wait for it.
 """
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -81,6 +82,7 @@ class Generations:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._current: Generation | None = None
+        self._last_end: float | None = None  # time.monotonic() when the last answer ended
         self.background = Background()
 
     def begin(self, conversation_id: str, message_id: str, provider: str) -> Generation:
@@ -95,6 +97,7 @@ class Generations:
             generation.result = result
             if self._current is generation:
                 self._current = None
+            self._last_end = time.monotonic()
         generation.finished.set()
 
     def current(self) -> Generation | None:
@@ -107,6 +110,15 @@ class Generations:
 
     def busy(self) -> bool:
         return self.current() is not None
+
+    def quiet_for(self, seconds: float) -> bool:
+        """No answer is being written, and none ended in the last ``seconds``: the person is not
+        chatting, so work in the background may ask the local model (it does one thing at a
+        time, and a question would otherwise wait behind it)."""
+        with self._lock:
+            if self._current is not None:
+                return False
+            return self._last_end is None or time.monotonic() - self._last_end >= seconds
 
 
 def get_generations(request: Request) -> Generations:

@@ -9,7 +9,14 @@ import type { KnowledgeDoc } from '@/lib/types'
  * nothing is added to the message text and the conversation store is unchanged.
  * It lasts for the session, so the chips are still there after a look at another page.
  */
+/** Use my knowledge (whole-library spec F1): Auto, the default, lets AIOS find the documents in the
+ * whole library; Chosen files uses the documents picked here, as before; Off uses none. */
+export type KnowledgeMode = 'auto' | 'chosen' | 'off'
+
 interface KnowledgeUseState {
+  /** Conversation id to its Use my knowledge setting; a conversation not listed is on Auto. */
+  mode: Record<string, KnowledgeMode>
+  setMode: (conversationId: string, mode: KnowledgeMode) => void
   /** Conversation id to the ids of the documents it is using. The choice stays until the person changes it. */
   chosen: Record<string, string[]>
   /** Message id to the names of the documents it was asked with. Names, so a chip still reads if the document is later removed. */
@@ -21,20 +28,40 @@ interface KnowledgeUseState {
 }
 
 export const useKnowledgeUse = create<KnowledgeUseState>()((set) => ({
+  mode: {},
   chosen: {},
   askedWith: {},
-  setChosen: (conversationId, ids) => set((s) => ({ chosen: { ...s.chosen, [conversationId]: ids } })),
+  // Auto and Off use no chosen files: the choice is cleared, so no tick is left that does nothing.
+  setMode: (conversationId, mode) =>
+    set((s) => ({
+      mode: { ...s.mode, [conversationId]: mode },
+      chosen: mode === 'chosen' ? s.chosen : { ...s.chosen, [conversationId]: [] },
+    })),
+  // Choosing documents means Chosen files: the person picked what to use.
+  setChosen: (conversationId, ids) =>
+    set((s) => ({
+      chosen: { ...s.chosen, [conversationId]: ids },
+      mode: ids.length ? { ...s.mode, [conversationId]: 'chosen' } : s.mode,
+    })),
   toggle: (conversationId, id) =>
     set((s) => {
       const now = s.chosen[conversationId] ?? []
-      return { chosen: { ...s.chosen, [conversationId]: now.includes(id) ? now.filter((x) => x !== id) : [...now, id] } }
+      const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id]
+      // Ticking a file means Chosen files; unticking one leaves the setting as it is.
+      const mode = now.includes(id) ? s.mode : { ...s.mode, [conversationId]: 'chosen' as const }
+      return { chosen: { ...s.chosen, [conversationId]: next }, mode }
     }),
   recordSent: (messageId, names) => set((s) => (names.length ? { askedWith: { ...s.askedWith, [messageId]: names } } : s)),
 }))
 
 // The prototype's reset buttons start everything again, this included.
 if (typeof window !== 'undefined') {
-  window.addEventListener('aios:reset', () => useKnowledgeUse.setState({ chosen: {}, askedWith: {} }))
+  window.addEventListener('aios:reset', () => useKnowledgeUse.setState({ mode: {}, chosen: {}, askedWith: {} }))
+}
+
+/** The Use my knowledge setting of a conversation (Auto unless changed). */
+export function useKnowledgeMode(conversationId: string): KnowledgeMode {
+  return useKnowledgeUse((s) => s.mode[conversationId] ?? 'auto')
 }
 
 /** One stable empty list, so a selector never hands back a new array. */

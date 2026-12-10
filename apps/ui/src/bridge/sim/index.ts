@@ -190,6 +190,8 @@ const state = {
   models: SEED_INSTALLED_MODELS.map((m) => ({ ...m })) as LiveModel[],
   downloads: new Map<string, LiveDownload>(),
   knowledge: [] as LiveKnowledgeDoc[],
+  /** Collections left out of automatic use (whole-library spec R11). */
+  offCollections: new Set<string>(),
   skills: [] as LiveInstalledSkill[],
   settings: {
     update_check: true,
@@ -198,6 +200,7 @@ const state = {
     allow_web_search: true,
     default_model_id: SEED_INSTALLED_MODELS[0]?.id ?? null,
     voice_languages: null,
+    knowledge_auto: true,
     last_update_check: new Date(Date.now() - 3 * 3_600_000).toISOString(),
     last_catalogue_check: null,
     update_available: null,
@@ -401,6 +404,20 @@ const SIM_FOLDER = "Documents/Client contracts";
 const SIM_FILES = ["Lease agreement.docx", "Payment terms.pdf", "Budget 2026.xlsx"];
 
 /** One sample document; the same file again keeps the one copy, as the backend does. */
+function simCollections() {
+  const names = [...new Set(state.knowledge.map((d) => d.collection))].sort();
+  return names.map((name) => {
+    const docs = state.knowledge.filter((d) => d.collection === name);
+    return {
+      name,
+      documents: docs.length,
+      ready: docs.filter((d) => d.status === "ready").length,
+      auto_use: !state.offCollections.has(name),
+      summary: null,
+    };
+  });
+}
+
 function simAdd(path: string, collection: string): LiveKnowledgeDoc {
   const parts = path.split("/");
   const name = parts.at(-1) ?? path;
@@ -905,6 +922,11 @@ export const simBridge: AiosBridge = {
     maskingPreview: async () => ({ applies: false, messages: [], details: [], hidden: 0, sent: 0, counts: {}, password: false }),
     maskingChoice: async () => undefined,
     maskingRecord: async () => fail("masking_record_not_found"),
+    // Checks across many files need the local model and the library: the desktop app only.
+    startCheck: async () => fail("no_check_offered"),
+    checks: async () => [],
+    stopCheck: async () => fail("check_not_found"),
+    addAnswer: async () => fail("not_from_documents"),
   },
 
   // The preview has no key store: linking says it needs the desktop app.
@@ -990,6 +1012,27 @@ export const simBridge: AiosBridge = {
       record("knowledge_removed", { actor: "user", payload: { kind: doc.kind } });
     },
     pathOf: (file) => ("name" in file && typeof file.name === "string" ? file.name : ""),
+    progress: async () => {
+      const count = (status: string) => state.knowledge.filter((d) => d.status === status).length;
+      return {
+        total: state.knowledge.length,
+        waiting: count("waiting"),
+        reading: count("reading"),
+        ready: count("ready"),
+        summarised: 0,
+        read_in_full: state.knowledge.filter((d) => d.read_in_full).length,
+        failed: count("failed"),
+      };
+    },
+    collections: async () => simCollections(),
+    // The preview has no search model; meaning search needs the desktop app.
+    searchModel: async () => ({ state: "not_installed" as const, received_bytes: 0, total_bytes: 123_549_550, model: "granite-embedding-97m-multilingual-r2-q8" }),
+    downloadSearchModel: async () => fail("search_model_unavailable"),
+    setAutoUse: async (name, autoUse) => {
+      if (autoUse) state.offCollections.delete(name);
+      else state.offCollections.add(name);
+      return simCollections();
+    },
   },
 
   search: {

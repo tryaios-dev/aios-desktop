@@ -1,7 +1,7 @@
 """web search: services, searches, the switch and the app setting
 
-Revision ID: 0024
-Revises: 0023
+Revision ID: 0028
+Revises: 0027
 Create Date: 2026-12-09 12:15:27.027886
 """
 
@@ -12,8 +12,8 @@ from alembic import op
 
 from db.base import UTCDateTime
 
-revision: str = "0024"
-down_revision: str | None = "0023"
+revision: str = "0028"
+down_revision: str | None = "0027"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

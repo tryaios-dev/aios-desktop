@@ -1,7 +1,8 @@
 """Long documents for the local model: the parts of a document that answer a question.
 
-A document from My secure knowledge can be up to 50 pages long (``MAX_PAGES``), far more than the
-local model reads at once (about 7 pages). So a document that does not fit is split into parts of
+A document from My secure knowledge can be of any length (whole-library spec C9), far more than
+the local model reads at once (about 7 pages); those of up to ``MAX_PAGES`` are also read in full
+in the background (``aios_backend.digests``). So a document that does not fit is split into parts of
 about a page, each with its page number, and for every question only the parts that match it go
 to the model, best first, as many as fit. The model is never trained on anything: it is shown the
 right pages, like opening a book at the right place.
@@ -19,7 +20,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-MAX_PAGES = 50  # the longest document AIOS reads (pages, slides, or about 500 words a page)
+MAX_PAGES = 50  # the longest document read in full in the background; longer ones get a gist
 WORDS_PER_PAGE = 500  # for files without pages (Word, text): how pages are counted
 PART_WORDS = 300  # a page is split into parts of about this many words (half a page)
 SECTION_CHARS = 6_000  # what the local model reads at once when it reads a whole document
@@ -32,6 +33,7 @@ _STOP = frozenset(
     "this to was were what when where which who why will with you your me my our we they them "
     "there their can could should would about into than then so if not no yes all any".split()
 )
+STOP_WORDS = _STOP  # also used by knowledge.passages
 _K1, _B = 1.5, 0.75
 
 
@@ -76,6 +78,11 @@ def _pages(text: str, pages: int | None) -> list[tuple[int, str]]:
         for i in range(0, len(words), size)
         if words[i : i + size]
     ]
+
+
+def page_texts(text: str, pages: int | None = None) -> list[tuple[int, str]]:
+    """(page number, its text) for every page that has text (``knowledge.passages`` too)."""
+    return _pages(text, pages)
 
 
 def split(doc: int, text: str, pages: int | None = None) -> list[Part]:

@@ -127,8 +127,15 @@ class ProviderRouter:
         body = {"model": model_id, "messages": messages, "stream": True, "provider": provider}
         headers = {"Authorization": f"Bearer {derive(GATEWAY_PURPOSE)}"}
         client = self._shared() if self._shared else _new_client()
+        if not self._shared:
+            out._client = client  # this request's own: Stop may close it (``Streamed.abort``)
+        if out.aborted:  # Stop pressed before the request was sent: it is not sent
+            if not self._shared:
+                client.close()
+            raise EngineError("engine_failed")
         try:
             with client.stream("POST", self._url, json=body, headers=headers) as resp:
+                out._response = resp  # Stop can close it (``Streamed.abort``)
                 if resp.status_code == 404:
                     raise NoModel
                 if resp.status_code != 200:

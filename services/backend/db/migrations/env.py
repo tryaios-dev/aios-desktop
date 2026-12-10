@@ -6,6 +6,7 @@ command with services/backend/alembic.ini (database from $AIOS_ENV, default dev)
 
 from alembic import context
 
+from aios_backend.apps.knowledge.models import FTS_TABLE as KNOWLEDGE_FTS
 from aios_backend.apps.search.models import FTS_TABLE
 from aios_backend.config import Profile, load
 from db.registry import metadata
@@ -17,9 +18,10 @@ config = context.config
 def include_object(
     obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
 ) -> bool:
-    """The FTS5 search index and its shadow tables are made by hand in a migration."""
-    if type_ == "table" and name and (name == FTS_TABLE or name.startswith(FTS_TABLE + "_")):
-        return False
+    """The FTS5 search indexes and their shadow tables are made by hand in a migration."""
+    for fts in (FTS_TABLE, KNOWLEDGE_FTS):
+        if type_ == "table" and name and (name == fts or name.startswith(fts + "_")):
+            return False
     return True
 
 

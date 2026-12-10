@@ -60,6 +60,10 @@ export const EVENT_META: Record<EventType, EventMeta> = {
   shutdown: { label: 'Shutdown', icon: Power },
   knowledge_added: { label: 'Knowledge added', icon: FileUp },
   knowledge_removed: { label: 'Knowledge removed', icon: Trash2 },
+  knowledge_used: { label: 'Knowledge used', icon: Database },
+  knowledge_scope_changed: { label: 'Knowledge scope changed', icon: Database },
+  knowledge_check_started: { label: 'Knowledge check started', icon: Database },
+  knowledge_check_ended: { label: 'Knowledge check ended', icon: Database },
   skill_installed: { label: 'Skill installed', icon: Package },
   skill_removed: { label: 'Skill removed', icon: Trash2 },
   skill_turned_on: { label: 'Skill turned on', icon: Power },
@@ -192,6 +196,14 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       if (num(p.size_bytes)) parts.push(formatBytes(num(p.size_bytes)!))
       return parts.join(' · ')
     }
+    case 'knowledge_used':
+      return [str(p.kind), `${num(p.documents) ?? 0} documents`, `${num(p.passages) ?? 0} passages`, `${num(p.searched) ?? 0} searched`, `${num(p.not_searched) ?? 0} not searched`].filter(Boolean).join(' · ')
+    case 'knowledge_check_started':
+      return `${num(p.documents) ?? 0} files to check`
+    case 'knowledge_check_ended':
+      return `${str(p.status) ?? ''} · ${num(p.read) ?? 0} of ${num(p.documents) ?? 0} read · found in ${num(p.found_in) ?? 0}`
+    case 'knowledge_scope_changed':
+      return p.auto_use ? 'collection used automatically' : 'collection left out of automatic use'
     case 'knowledge_removed': {
       const n = num(p.documents) ?? 1
       return `${n} document${n === 1 ? '' : 's'} removed${str(p.collection) ? ` · ${str(p.collection)}` : ''} · originals untouched`

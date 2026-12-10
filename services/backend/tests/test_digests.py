@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from tests.conftest import LAUNCH_TOKEN, LOOPBACK, FakeAnswers
 
 from aios_backend import digests
@@ -14,7 +15,7 @@ from aios_backend.config import Settings
 from aios_backend.digests import Digests
 from aios_backend.main import create_app
 from aios_backend.runtime import Generations
-from db.models import KnowledgeDoc
+from db.models import KnowledgeCollectionSummary, KnowledgeDoc
 from db.session import Database
 
 FILLER = "planning budget review market team project quarter results growth customer " * 50
@@ -52,12 +53,53 @@ def test_a_long_document_is_read_section_by_section(
     before = client.get("/knowledge").json()[0]
     assert before["read_in_full"] is False and before["parts"] > 1 and before["parts_read"] == 0
     rounds = _read_all(db, model)
-    assert rounds == before["parts"] + 1  # a note per section, then the overview
+    # its gist, its collection's summary, a note per section, then the overview (B11)
+    assert rounds == 2 + before["parts"] + 1
     after = client.get("/knowledge").json()[0]
     assert after["read_in_full"] is True and after["parts_read"] == after["parts"]
+    assert after["stage"] == "read_in_full"
     with db.session() as session:
         doc = session.get(KnowledgeDoc, doc_id)
-        assert doc is not None and doc.overview and len(json.loads(doc.notes or "[]")) == rounds - 1
+        assert doc is not None and doc.overview and doc.gist
+        assert len(json.loads(doc.notes or "[]")) == before["parts"]
+
+
+def test_b11_every_document_gets_its_gist_first_then_its_collection_a_summary(
+    setup: tuple[TestClient, FakeAnswers, str], db: Database, tmp_path: Path
+) -> None:
+    client, model, _ = setup
+    folder = tmp_path / "Contracts"
+    folder.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (folder / name).write_text(f"The contract {name} ends in March.", "utf-8")
+    client.post("/knowledge/folder", json={"path": str(folder)})
+    reader = Digests(db, lambda: model, Generations())
+    for _ in range(3):  # three gists before any section is read in full
+        assert reader.step()
+    prompts = [c["messages"][-1]["content"] for c in model.calls]
+    assert all("In at most two short sentences" in p for p in prompts)
+    assert reader.step()  # then the first collection summary, from the gists
+    assert "documents in the collection" in model.calls[-1]["messages"][-1]["content"]
+    _read_all(db, model)
+    with db.session() as session:
+        rows = {r.collection: r for r in session.scalars(select(KnowledgeCollectionSummary))}
+    assert rows["Contracts"].docs == 2 and rows["Contracts"].summary
+    assert client.get("/knowledge").json()[0]["stage"] in ("summarised", "read_in_full")
+
+
+def test_c9_a_document_over_50_pages_gets_a_gist_but_is_not_read_in_full(
+    setup: tuple[TestClient, FakeAnswers, str], db: Database, tmp_path: Path
+) -> None:
+    client, model, _ = setup
+    long = tmp_path / "book.txt"
+    long.write_text("chapter " * (60 * 500), "utf-8")
+    [doc] = client.post("/knowledge", json={"paths": [str(long)]}).json()
+    _read_all(db, model)
+    with db.session() as session:
+        row = session.get(KnowledgeDoc, doc["id"])
+        assert row is not None and row.gist and row.overview is None and row.notes is None
+    listed = {d["id"]: d for d in client.get("/knowledge").json()}
+    assert listed[doc["id"]]["stage"] == "summarised"
 
 
 def test_a_question_gets_the_overview_and_the_matching_pages(
