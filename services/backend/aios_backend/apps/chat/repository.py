@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
+from sqlalchemy import delete as delete_
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,12 +11,14 @@ from db import lookups, outbox
 from db.models import (
     Conversation,
     EvidenceOutbox,
+    KnowledgeCheck,
     KnowledgeDoc,
     LinkedModelPrice,
     LinkedResource,
     MaskingRecord,
     MaskingValue,
     Message,
+    MessageSource,
     Project,
     ProviderMove,
     Skill,
@@ -56,6 +59,30 @@ def knowledge_docs(session: Session, ids: Sequence[str]) -> list[KnowledgeDoc]:
         return []
     found = {d.id: d for d in session.scalars(select(KnowledgeDoc).where(KnowledgeDoc.id.in_(ids)))}
     return [found[i] for i in ids if i in found]
+
+
+def sources(
+    session: Session, message_ids: Sequence[str]
+) -> dict[str, list[tuple[MessageSource, str, datetime | None, datetime | None]]]:
+    """The sources saved with each answer (whole-library spec R5), with each file's name, its own
+    date and its file date."""
+    if not message_ids:
+        return {}
+    rows = session.execute(
+        select(MessageSource, KnowledgeDoc.name, KnowledgeDoc.doc_date, KnowledgeDoc.file_date)
+        .join(KnowledgeDoc, KnowledgeDoc.id == MessageSource.doc_id)
+        .where(MessageSource.message_id.in_(message_ids))
+        .order_by(MessageSource.message_id, MessageSource.n)
+    ).all()
+    out: dict[str, list[tuple[MessageSource, str, datetime | None, datetime | None]]] = {}
+    for source, name, doc_date, file_date in rows:
+        out.setdefault(source.message_id, []).append((source, name, doc_date, file_date))
+    return out
+
+
+def clear_sources(session: Session, message_id: str) -> None:
+    """An answer asked again gets its sources again."""
+    session.execute(delete_(MessageSource).where(MessageSource.message_id == message_id))
 
 
 def enabled_skill_instructions(session: Session) -> list[str]:
@@ -164,3 +191,29 @@ def masking_records(session: Session, message_ids: list[str]) -> list[MaskingRec
     return list(
         session.scalars(select(MaskingRecord).where(MaskingRecord.message_id.in_(message_ids)))
     )
+
+
+def checks(session: Session, conversation_id: str) -> Sequence[KnowledgeCheck]:
+    return session.scalars(
+        select(KnowledgeCheck)
+        .where(KnowledgeCheck.conversation_id == conversation_id)
+        .order_by(KnowledgeCheck.created_at)
+    ).all()
+
+
+def get_check(session: Session, check_id: str) -> KnowledgeCheck | None:
+    return session.get(KnowledgeCheck, check_id)
+
+
+def doc_names(
+    session: Session, ids: Sequence[str]
+) -> dict[str, tuple[str, datetime | None, datetime | None]]:
+    """(name, its own date, file date) of each document still in the library."""
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            KnowledgeDoc.id, KnowledgeDoc.name, KnowledgeDoc.doc_date, KnowledgeDoc.file_date
+        ).where(KnowledgeDoc.id.in_(ids))
+    )
+    return {doc_id: (name, doc_date, file_date) for doc_id, name, doc_date, file_date in rows}

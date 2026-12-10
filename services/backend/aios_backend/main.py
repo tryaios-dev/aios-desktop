@@ -14,6 +14,8 @@ from aios_backend import linked, prices
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.apps.chat.router import router as chat_router
 from aios_backend.apps.evidence.router import router as evidence_router
+from aios_backend.apps.knowledge import service as knowledge_service
+from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.router import router as knowledge_router
 from aios_backend.apps.media.router import router as media_router
 from aios_backend.apps.models import service as models_service
@@ -42,6 +44,7 @@ from aios_backend.errors import AppError
 from aios_backend.evidence import process as writer_process
 from aios_backend.evidence import pump
 from aios_backend.evidence.client import WriterClient
+from aios_backend.library import meaning
 from aios_backend.local import LocalModels
 from aios_backend.media import MediaSource
 from aios_backend.origin import HuggingFaceOrigin
@@ -133,6 +136,25 @@ def remember_resource_models(database: Database) -> None:
         log_event(log, "resource_models_unreadable", error_code=type(exc).__name__)
 
 
+def index_knowledge(database: Database) -> None:
+    """Passages for documents in My secure knowledge read before passages existed (migration
+    0024). In the background at start-up; a library that cannot be read now is indexed next time."""
+    try:
+        with database.session() as session:
+            if knowledge_service.index_missing(session):
+                session.commit()
+        # Read again once, a few at a time, documents read before headings, sheets and rows
+        # were kept (B3, F5).
+        while True:
+            with database.session() as session:
+                done = knowledge_service.read_again_old(session)
+                session.commit()
+            if not done:
+                break
+    except Exception as exc:
+        log_event(log, "knowledge_index_failed", error_code=type(exc).__name__)
+
+
 def load_safe_mode(database: Database) -> bool:
     """Saved Safe mode; off if chats.db cannot be read (then nothing else works either)."""
     try:
@@ -221,6 +243,16 @@ def create_app(
         reading = asyncio.create_task(
             asyncio.to_thread(reread_hardware, database, settings, engine_api, True)
         )
+        indexing = asyncio.create_task(asyncio.to_thread(index_knowledge, database))
+        queue: ReadingQueue | None = app.state.knowledge_queue
+        if queue is not None:
+            queue.start()  # files left waiting when the app stopped are read now (B1)
+        if indexer is not None:
+            # The model is opened in the background: start-up does not wait for it.
+            opening = asyncio.create_task(
+                asyncio.to_thread(lambda: meaning.use(meaning.load(settings.models_dir)))
+            )
+            indexer.start()
         child = None
         if app.state.writer is None and start_writer:
             try:
@@ -237,7 +269,13 @@ def create_app(
             components.evidence_writer = ComponentState.STARTING
             pumping = asyncio.create_task(pump.run(database, app.state.writer, components))
         yield
-        await asyncio.wait([reading], timeout=10)  # a reading still running finishes first
+        await asyncio.wait([reading, indexing], timeout=10)  # work still running finishes first
+        if queue is not None:
+            await asyncio.to_thread(queue.stop)
+        if indexer is not None:
+            await asyncio.wait([opening], timeout=10)
+            await asyncio.to_thread(indexer.stop)
+            meaning.use(None)
         # A summary still being written after the last answer: let it finish briefly (G-05).
         await asyncio.to_thread(app.state.generations.background.wait, 5.0)
         if pumping is not None:
@@ -288,6 +326,13 @@ def create_app(
     # fixed development seed. Tests that rotate keys pass their own.
     app.state.signing_seed = signing_seed
     app.state.downloads = Downloads()
+    # Files added to My secure knowledge are read one by one in the background (backend.exe);
+    # without it (tests, development) they are read as they are added.
+    app.state.knowledge_queue = ReadingQueue(database) if local else None
+    # The meaning index (whole-library spec B5): its pinned model, downloaded on request, and the
+    # background indexer. Without the model, keyword search answers alone (C11).
+    app.state.search_model = meaning.ModelFiles(settings.models_dir) if local else None
+    indexer = meaning.Indexer(database, app.state.generations) if local else None
     desktop = settings.profile == Profile.DESKTOP
     app.state.network = network_service.NetworkChecks(
         database,

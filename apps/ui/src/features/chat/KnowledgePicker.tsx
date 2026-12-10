@@ -8,7 +8,41 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/fields'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays'
 import { DocIcon } from '@/features/search/DocIcon'
-import { useChosenDocuments, useKnowledgeUse } from './knowledgeUse'
+import { useChosenDocuments, useKnowledgeMode, useKnowledgeUse, type KnowledgeMode } from './knowledgeUse'
+
+const MODES: { value: KnowledgeMode; label: string; line: string }[] = [
+  { value: 'auto', label: 'Auto', line: 'AIOS finds the documents in your whole library when a question needs them.' },
+  { value: 'chosen', label: 'Chosen files', line: 'Only the documents you choose below are used.' },
+  { value: 'off', label: 'Off', line: 'No documents are used.' },
+]
+
+/** Use my knowledge: Auto, Chosen files or Off (whole-library spec F1). Auto is the default. */
+function ModeSwitch({ conversationId }: { conversationId: string }) {
+  const mode = useKnowledgeMode(conversationId)
+  const line = MODES.find((m) => m.value === mode)?.line
+  return (
+    <div className="mt-2">
+      <div role="radiogroup" aria-label="Use my knowledge" className="inline-flex rounded-md border border-line-control bg-white p-0.5">
+        {MODES.map((m) => (
+          <button
+            key={m.value}
+            type="button"
+            role="radio"
+            aria-checked={mode === m.value}
+            onClick={() => useKnowledgeUse.getState().setMode(conversationId, m.value)}
+            className={cn(
+              'h-6.5 rounded-sm px-2.5 text-xs font-medium transition-colors duration-(--duration-micro)',
+              mode === m.value ? 'bg-green text-white' : 'text-ink-soft hover:bg-ink-6 hover:text-ink',
+            )}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs leading-4.5 text-ink-50">{line}</p>
+    </div>
+  )
+}
 
 const quietLink = 'rounded-xs font-medium text-green underline-offset-4 hover:underline'
 
@@ -18,9 +52,11 @@ const quietLink = 'rounded-xs font-medium text-green underline-offset-4 hover:un
  */
 export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: { conversationId: string; disabled?: boolean; /** Documents are used only in conversations that run on this computer. */ onCompanyServer?: boolean }) {
   const { ready, chosen, total } = useChosenDocuments(conversationId)
+  const mode = useKnowledgeMode(conversationId)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const count = onCompanyServer ? 0 : chosen.length
+  const count = onCompanyServer || mode !== 'chosen' ? 0 : chosen.length
+  const modeLabel = mode === 'auto' ? 'Auto' : mode === 'off' ? 'Off' : null
 
   const q = query.trim().toLowerCase()
   const groups = useMemo(() => {
@@ -50,7 +86,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
         <button
           type="button"
           disabled={disabled}
-          aria-label={count ? `Use my knowledge. ${pluralise(count, 'document')} chosen.` : 'Use my knowledge'}
+          aria-label={count ? `Use my knowledge. ${pluralise(count, 'document')} chosen.` : `Use my knowledge${modeLabel && !onCompanyServer ? `: ${modeLabel}` : ''}`}
           className={cn(
             'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors duration-(--duration-micro) hover:bg-ink-6 hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent data-[state=open]:bg-ink-6 data-[state=open]:text-ink',
             count ? 'text-green-dark' : 'text-ink-soft',
@@ -58,6 +94,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
         >
           <LibraryBig className="size-3.5 shrink-0" />
           <span className="hidden sm:inline">Use my knowledge</span>
+          {!onCompanyServer && modeLabel && <span className={cn('text-2xs font-semibold leading-none', mode === 'auto' ? 'text-green-dark' : 'text-ink-50')}>{modeLabel}</span>}
           {count > 0 && <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-green px-1 text-2xs font-semibold leading-none text-white tabular">{count}</span>}
         </button>
       </PopoverTrigger>
@@ -87,6 +124,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
           ) : (
             <p className="mt-0.5 text-xs leading-4.5 text-ink-50">Choose the documents the AI should use in this conversation. They stay on this computer.</p>
           )}
+          {!onCompanyServer && total > 0 && <ModeSwitch conversationId={conversationId} />}
         </div>
 
         {!onCompanyServer && ready.length > 0 && (
@@ -161,7 +199,8 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
 /** The chosen documents, above the message box: "Using 2 documents", each one removable. */
 export function KnowledgeChips({ conversationId }: { conversationId: string }) {
   const { chosen } = useChosenDocuments(conversationId)
-  if (chosen.length === 0) return null
+  const mode = useKnowledgeMode(conversationId)
+  if (mode !== 'chosen' || chosen.length === 0) return null
   return (
     <div className="flex animate-fade flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line-soft px-3 py-2">
       <span className="inline-flex items-center gap-1.5 pl-1 text-xs font-medium leading-4.5 text-ink-soft">

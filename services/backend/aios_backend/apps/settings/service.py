@@ -44,6 +44,7 @@ EDITABLE = (
     "safe_mode_cpu",
     "default_model_id",
     "voice_languages",
+    "knowledge_auto",
 )
 
 # The allowlist itself lives in aios_backend.net, the one client that enforces it (G-08).
@@ -65,6 +66,7 @@ def get(session: Session) -> SettingsOut:
         safe_mode_cpu=row.safe_mode_cpu,
         default_model_id=row.default_model_id,
         voice_languages=row.voice_languages.split(",") if row.voice_languages else None,
+        knowledge_auto=row.knowledge_auto,
         last_update_check=row.last_update_check,
         last_catalogue_check=row.last_catalogue_check,
         update_available=update,

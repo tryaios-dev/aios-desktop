@@ -9,10 +9,12 @@ server's ``reasoning_content`` is ignored, and any ``<think>`` block that still 
 ``content`` is dropped by ``ThinkFilter``.
 """
 
+import contextlib
 import json
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -66,6 +68,13 @@ class Streamed:
     def __init__(self) -> None:
         self.usage: tuple[int, int] | None = None
         self._chunks: Iterator[str] = iter(())
+        # What ``abort`` closes: the open response, or the stream this one passes on.
+        self._response: Any = None
+        # The request's own client: closed when no response has come yet (the engine sends its
+        # headers only once it has read the question).
+        self._client: Any = None
+        self._inner: Streamed | None = None
+        self.aborted = False
 
     def __iter__(self) -> "Streamed":
         return self
@@ -77,6 +86,18 @@ class Streamed:
         close = getattr(self._chunks, "close", None)
         if callable(close):
             close()
+
+    def abort(self) -> None:
+        """From another thread (Stop): close the connection now, also while the engine is still
+        reading the question and no word has come yet; the reader then ends at once."""
+        self.aborted = True
+        if self._inner is not None:
+            self._inner.abort()
+        for part in (self._response, self._client):
+            if part is not None:
+                # Already closed, or closing from this thread is refused: nothing more to do.
+                with contextlib.suppress(Exception):
+                    part.close()
 
 
 def _usage(event: dict[str, object]) -> tuple[int, int] | None:
@@ -127,6 +148,15 @@ def _delta(event: dict[str, object]) -> str:
     return content if isinstance(content, str) else ""
 
 
+def _owned(client: httpx.Client, out: Streamed) -> httpx.Client:
+    """The client of this one request, which Stop may close (``Streamed.abort``). Stop pressed
+    before the request is sent: it is not sent at all."""
+    out._client = client
+    if out.aborted:
+        raise EngineAnswerError("stopped")
+    return client
+
+
 def stream_chat(
     engine: Engine, messages: list[dict[str, str]], max_tokens: int | None = None
 ) -> Streamed:
@@ -142,13 +172,14 @@ def _chunks(
     think = ThinkFilter()
     with (
         httpx.Client(timeout=httpx.Timeout(600.0, connect=5.0), trust_env=False) as client,
-        client.stream(
+        _owned(client, out).stream(
             "POST",
             f"{engine.base_url}/v1/chat/completions",
             json=_body(messages, max_tokens),
             headers={"Authorization": f"Bearer {engine.key}"},
         ) as resp,
     ):
+        out._response = resp  # Stop can close it (``Streamed.abort``)
         if resp.status_code != 200:
             raise EngineAnswerError(f"engine_status_{resp.status_code}")
         for event in _events(resp):

@@ -41,6 +41,16 @@ export function GeneralSection() {
           />
         </SettingPanel>
       </SettingGroup>
+      <SettingGroup title="My secure knowledge" description="Your documents stay on this computer. Only the AI on this computer reads them.">
+        <SettingPanel>
+          <SettingRow
+            htmlFor="settings-knowledge-auto"
+            label="Find documents automatically"
+            hint="When a question needs your documents, AIOS searches My secure knowledge and shows where each answer came from. Off: documents are used only when you choose them."
+            control={<Switch id="settings-knowledge-auto" checked={settings.knowledge_auto ?? true} onCheckedChange={(v) => api.settings.update({ knowledge_auto: v })} />}
+          />
+        </SettingPanel>
+      </SettingGroup>
       <Advanced summary="Other version numbers">
         <SettingGroup title="Versions">
           <SettingPanel>

@@ -1,7 +1,7 @@
 """Request and response bodies for conversations and messages (UI types Conversation, Message)."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -53,6 +53,22 @@ class ProviderChange(BaseModel):
     model_id: str | None = Field(default=None, max_length=100)
 
 
+class SourceOut(BaseModel):
+    """A passage an answer was written from (whole-library spec F5, R5): the file and the place,
+    and the passage itself, so a click can open it."""
+
+    n: int  # the number the answer cites it by: [1]
+    doc_id: str
+    name: str
+    page: int
+    place: str
+    text: str
+    # The file's date (its own date, else the file date), so sources that disagree can be told
+    # apart (C6); ``date_kind`` says which it is.
+    date: str | None = None
+    date_kind: str | None = None
+
+
 class MessageOut(BaseModel):
     id: str
     conversation_id: str
@@ -77,6 +93,17 @@ class MessageOut(BaseModel):
     # many the person chose to send as they are (prompt masking). None when it was not sent there.
     hidden: int | None = None
     sent_as_is: int | None = None
+    # An answer from My secure knowledge (whole-library spec F8, R3): the kind of question
+    # ("find", "answer", "summarise", "across", "chosen"), how many documents were searched and
+    # how many could not be ("searched", "total", "waiting", "failed"), whether documents were
+    # used ("used"), and, where they apply, "reason" ("nothing_found", "still_indexing", "left_out",
+    # "no_documents"), "local_only" (another model: documents need the local AI), "choices" (two
+    # files fit a name, F9), "offer_check" ({"files": n}, F11), "cited" and "unsupported" (B10).
+    knowledge: dict[str, Any] | None = None
+    sources: list[SourceOut] = Field(default_factory=list)
+
+
+KnowledgeMode = Literal["auto", "chosen", "off"]
 
 
 class SendIn(BaseModel):
@@ -88,6 +115,11 @@ class SendIn(BaseModel):
     # Prompt masking: details the person chose to send as they are, this time only ("Send this
     # time" in Review). Passwords and keys are never sent, whatever is listed here.
     send_once: list[str] = Field(default_factory=list, max_length=200)
+    # Use my knowledge (whole-library spec F1): "auto" lets AIOS find the documents; "chosen"
+    # uses ``knowledge_ids`` only; "off" (and no value, as before) uses no documents.
+    knowledge_mode: KnowledgeMode | None = None
+    # Keep an Auto question to one collection (R11).
+    collection: str | None = Field(default=None, min_length=1, max_length=260)
 
 
 class RegenerateIn(BaseModel):
@@ -96,6 +128,8 @@ class RegenerateIn(BaseModel):
     # Documents from My secure knowledge to ask it with again (those chosen in the composer).
     knowledge_ids: list[str] | None = Field(default=None, max_length=50)
     send_once: list[str] = Field(default_factory=list, max_length=200)
+    knowledge_mode: KnowledgeMode | None = None
+    collection: str | None = Field(default=None, min_length=1, max_length=260)
 
 
 class Exchange(BaseModel):
@@ -143,6 +177,10 @@ class GenerationOut(BaseModel):
     provider: Provider | None
     # The answer so far while it is written (live answers in the desktop app); null otherwise.
     text: str | None = None
+    # What the document step found, before the answer starts (whole-library spec F3, F4): the
+    # answer's ``knowledge`` and its sources.
+    knowledge: dict[str, Any] | None = None
+    sources: list[SourceOut] = Field(default_factory=list)
 
 
 class ContinueIn(BaseModel):
@@ -237,3 +275,38 @@ class MaskRecordOut(BaseModel):
     placeholders: list[MaskPlaceholder]
     hidden: int
     sent_as_is: int
+
+
+class AddAnswerIn(BaseModel):
+    """Send an answer written from documents to another model too (true), or keep it back."""
+
+    added: bool
+
+
+class CheckIn(BaseModel):
+    """Check every matching file for the question an answer was written for (F11): the answer
+    that offered it (``offer_check`` in its ``knowledge``)."""
+
+    message_id: str = Field(min_length=1, max_length=36)
+
+
+class FindingOut(BaseModel):
+    """What the local model found in one file, with the file as its source."""
+
+    doc_id: str
+    name: str
+    text: str
+
+
+class CheckOut(BaseModel):
+    """A check across many files: its progress (F11) and what it has found so far. ``paused``:
+    it waits while an answer is being written."""
+
+    id: str
+    message_id: str
+    status: Literal["running", "stopped", "done"]
+    paused: bool
+    done: int
+    total: int
+    findings: list[FindingOut]
+    result: str  # one list, put together by code, with the file of each line

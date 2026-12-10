@@ -19,7 +19,13 @@ def load(session: Session) -> UserSettings:
         # Another request may create it at the same moment (the window asks in parallel at start).
         session.execute(
             sqlite_insert(UserSettings)
-            .values(id=SINGLE_ROW, update_check=True, catalogue_check=True, safe_mode_cpu=False)
+            .values(
+                id=SINGLE_ROW,
+                update_check=True,
+                catalogue_check=True,
+                safe_mode_cpu=False,
+                knowledge_auto=True,
+            )
             .on_conflict_do_nothing()
         )
         row = session.get(UserSettings, SINGLE_ROW)

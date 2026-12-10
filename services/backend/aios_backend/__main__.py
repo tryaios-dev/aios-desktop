@@ -24,6 +24,7 @@ import uvicorn
 
 from aios_backend import linked_config
 from aios_backend.apps.chat.answers import AnswerSource
+from aios_backend.checks import Checks
 from aios_backend.company import CompanyModels
 from aios_backend.config import Profile, Settings, load
 from aios_backend.digests import Digests
@@ -152,6 +153,10 @@ async def serve(
         # Long documents are read in full in the background, on this computer only.
         digests = Digests(db, lambda: app.state.answers, app.state.generations)
         digests.start()
+        # Checks across many files the person agreed to (whole-library spec B12), one file at a
+        # time while no answer is being written.
+        checks = Checks(db, lambda: app.state.answers, app.state.generations)
+        checks.start()
         # The media app asks the router too: every model request goes through the gateway.
         app.state.media = router
 

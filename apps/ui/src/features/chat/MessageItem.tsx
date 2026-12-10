@@ -10,6 +10,7 @@ import { formatCost } from '@/data/resources'
 import { Button, IconButton } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/ui/overlays'
 import { Markdown } from './Markdown'
+import { KnowledgeFooter, KnowledgeProgress } from './KnowledgeAnswer'
 import { MaskShield } from './masking/MaskShield'
 
 /* A question opens a turn, so it has more room above it than the answer that follows. */
@@ -41,7 +42,7 @@ export function UserMessage({ message, highlighted, askedWith }: { message: Mess
   )
 }
 
-export function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, highlighted, phase }: { message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; onContinueLocally: () => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
+export function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, onAskAgainWith, highlighted, phase }: { message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; onContinueLocally: () => void; /** Ask the last question again with these documents only (a source removed). */ onAskAgainWith?: (docIds: string[]) => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
   const { copied, copy } = useCopy()
   const navigate = useNavigate()
   const [showPrevious, setShowPrevious] = useState(false)
@@ -112,6 +113,9 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
         )}
       </div>
 
+      {/* Sources found in My secure knowledge are on screen before the answer is written. */}
+      {streaming && <KnowledgeProgress message={message} />}
+
       {/* While waiting, one line the height of a line of text holds the place, so the first words arrive without a jump. */}
       {reading || startingUp ? (
         <WaitingLine label={startingUp ? 'Starting up' : 'Reading the conversation so far'} detail={startingUp ? 'Getting the AI model ready. This happens once after AIOS opens.' : 'Long conversations take a moment before the first word.'} />
@@ -124,6 +128,8 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
           <Markdown content={message.content} />
         </div>
       )}
+
+      {finished && message.knowledge && <KnowledgeFooter message={message} isLast={isLast} generating={generating} onAskAgainWith={onAskAgainWith ?? (() => undefined)} />}
 
       {/* A company answer cut off by a dropped connection, not yet carried on here (design: Connection lost mid-answer). */}
       {message.status === 'partial' && message.provider === 'company' && isLast && !generating && (

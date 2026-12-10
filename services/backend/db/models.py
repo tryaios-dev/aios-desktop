@@ -121,6 +121,9 @@ class Message(Base):
     evidence_outbox_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     previous_versions: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list
     continued_from: Mapped[str | None] = mapped_column(ID, nullable=True)
+    # An answer written from My secure knowledge (whole-library spec R3, F8): a JSON object with
+    # the kind of question and how many documents were searched. Null for every other message.
+    knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Fields this version does not understand, kept from an imported Project Package and written
     # back on export (MVP 9.5), plus the original classification source of an imported item.
     extensions: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
@@ -244,7 +247,8 @@ class KnowledgeDoc(Timestamps, Base):
     pages: Mapped[int | None] = mapped_column(Integer, nullable=True)
     collection: Mapped[str] = mapped_column(String(260))
     origin: Mapped[str] = mapped_column(String(1024))
-    status: Mapped[str] = mapped_column(String(16))  # ready | failed
+    # waiting | reading (the background queue, whole-library spec B1) | ready | failed
+    status: Mapped[str] = mapped_column(String(16))
     problem: Mapped[str | None] = mapped_column(String(300), nullable=True)
     text: Mapped[str] = mapped_column(Text, default="")
     data: Mapped[bytes] = mapped_column(LargeBinary)
@@ -253,6 +257,118 @@ class KnowledgeDoc(Timestamps, Base):
     # until it has been read; cleared when the document is read again.
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     overview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The catalogue (whole-library spec B2, C2, C3): the copy's SHA-256, the original file's date,
+    # the document's own date (from its properties or its name), the version in its name ("3",
+    # "1.2") and a group for copies and versions of one document (its name without them).
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    file_date: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    doc_date: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    group_key: Mapped[str | None] = mapped_column(String(260), nullable=True, index=True)
+    # A short gist written in the background by the local model (B11), before notes on every
+    # section. Library summaries are made from gists.
+    gist: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Read in full because its summary was asked for (whole-library spec C9): a document longer
+    # than ``retrieval.MAX_PAGES`` gets notes on every section only then.
+    read_wanted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # How the text was read: 2 keeps headings, sheets and rows (whole-library spec B3, F5). A
+    # document read before is read again once, at start-up, from its encrypted copy.
+    text_format: Mapped[int] = mapped_column(Integer, default=3, server_default="1")
+
+
+class KnowledgeScope(Base):
+    """A collection left out of automatic use (whole-library spec R11). A collection with no row
+    is used automatically. Chosen files can still use its documents."""
+
+    __tablename__ = "knowledge_scopes"
+
+    collection: Mapped[str] = mapped_column(String(260), primary_key=True)
+    auto_use: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class KnowledgeCollectionSummary(Base):
+    """What a collection holds, written by the local model from its documents' gists (B11) and
+    kept ready for a question such as "give me a summary of all my documents"."""
+
+    __tablename__ = "knowledge_collection_summaries"
+
+    collection: Mapped[str] = mapped_column(String(260), primary_key=True)
+    summary: Mapped[str] = mapped_column(Text)
+    docs: Mapped[int] = mapped_column(Integer)  # how many gists it was made from
+    made_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MessageSource(Base):
+    """A passage an answer was written from (whole-library spec R5, F5): saved with the message,
+    so its sources are still there after a restart. Gone with the message, and with the document
+    (R8, T14: a removed document appears in no later answer)."""
+
+    __tablename__ = "message_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    doc_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True
+    )
+    n: Mapped[int] = mapped_column(Integer)  # the number the answer cites it by: [1]
+    page: Mapped[int] = mapped_column(Integer)
+    place: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+
+
+class KnowledgeCheck(Timestamps, Base):
+    """A check across many files (whole-library spec B12, F11): a background job that reads each
+    matching file and keeps what it finds, with sources. ``status``: running | paused | stopped |
+    done. Its results are kept when it is stopped."""
+
+    __tablename__ = "knowledge_checks"
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    message_id: Mapped[str] = mapped_column(ID)  # the quick answer it was offered under
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    doc_ids: Mapped[str] = mapped_column(Text)  # JSON list, in reading order
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    findings: Mapped[str] = mapped_column(Text, default="[]")  # JSON list of {doc_id, n, text}
+    result_message_id: Mapped[str | None] = mapped_column(ID, nullable=True)
+
+
+class KnowledgeVector(Base):
+    """The meaning of a passage (whole-library spec B5): 384 numbers from the search model, kept
+    in the encrypted chats.db like the text itself (R8: research has rebuilt passages from their
+    vectors) and gone with the passage. ``model`` names the model that made it (C11): vectors of
+    another model are made again in the background."""
+
+    __tablename__ = "knowledge_vectors"
+
+    passage_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("knowledge_passages.id", ondelete="CASCADE"), primary_key=True
+    )
+    model: Mapped[str] = mapped_column(String(64))
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # float32, little-endian
+
+
+class KnowledgePassage(Base):
+    """A short passage of a document in My secure knowledge (whole-library spec B3): about 200
+    words that keep their place (page) and start with a line naming the file, so search finds a
+    file by its name too. Made when the document is read, gone with it (R8). The FTS5 keyword
+    index ``knowledge_search`` follows this table through triggers (migration 0024)."""
+
+    __tablename__ = "knowledge_passages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True
+    )
+    seq: Mapped[int] = mapped_column(Integer)  # its place in the document, from 0
+    page: Mapped[int] = mapped_column(Integer)  # the page it is on, from 1
+    place: Mapped[str] = mapped_column(String(200))  # how a source names it: "page 4"
+    text: Mapped[str] = mapped_column(Text)
 
 
 class Skill(Timestamps, Base):

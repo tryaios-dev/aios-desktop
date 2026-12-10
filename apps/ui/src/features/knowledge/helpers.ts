@@ -10,7 +10,7 @@ export const DROPPED = 'Dropped in'
 
 /* ---------------- Words ---------------- */
 
-export const isWorking = (d: KnowledgeDoc) => d.status === 'copying' || d.status === 'reading'
+export const isWorking = (d: KnowledgeDoc) => d.status === 'copying' || d.status === 'waiting' || d.status === 'reading'
 
 /** "1.8 MB", "94 KB": no decimals below a megabyte, where they only add noise. */
 export const sizeWords = (bytes: number) => formatBytes(bytes, bytes < 1024 * 1024 ? 0 : 1)
@@ -202,7 +202,7 @@ export interface AddingRun {
   dismiss: () => void
 }
 
-const WEIGHT: Record<KnowledgeDoc['status'], number> = { copying: 0.12, reading: 0.55, ready: 1, failed: 1 }
+const WEIGHT: Record<KnowledgeDoc['status'], number> = { copying: 0.12, waiting: 0.2, reading: 0.55, ready: 1, failed: 1 }
 
 /** The run after the library changed: unchanged while nothing is being added, otherwise everything in the addition under way. */
 function nextRun(prev: string[], knowledge: KnowledgeDoc[], retried: ReadonlySet<string>): string[] {

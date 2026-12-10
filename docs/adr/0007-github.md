@@ -3,7 +3,7 @@
 **Status:** accepted · **Date:** 2026-10-28
 
 **Context.** B-01 planned a private project on the self-hosted GitLab. The repository now lives at
-`github.com/tryaios-dev/aios-windows`, and Phase 1a focuses on the Windows desktop application.
+`github.com/tryaios-dev/aios-desktop`, and Phase 1a focuses on the Windows desktop application.
 
 **Decision.** GitHub hosts the repository and runs CI with GitHub Actions on GitHub-hosted runners
 (`windows-latest` for packaging and signing, `ubuntu-latest` for the Linux test run that M-23 requires).

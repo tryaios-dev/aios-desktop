@@ -18,6 +18,8 @@ class SettingsOut(BaseModel):
     default_model_id: str | None
     # Voice: languages spoken, main first (Whisper codes); null until chosen.
     voice_languages: list[str] | None
+    # My secure knowledge used automatically (whole-library spec R12): one switch for the app.
+    knowledge_auto: bool = True
     # Results of the update check (Electron main) and catalogue check (models app); null until run.
     last_update_check: datetime | None
     last_catalogue_check: datetime | None
@@ -36,6 +38,7 @@ class SettingsPatch(BaseModel):
     default_model_id: str | None = Field(default=None, min_length=1, max_length=100)
     # Empty list or null: no choice (Whisper's own guess, or the computer's languages).
     voice_languages: list[str] | None = Field(default=None, max_length=5)
+    knowledge_auto: bool | None = None
 
 
 class UpdateCheckIn(BaseModel):

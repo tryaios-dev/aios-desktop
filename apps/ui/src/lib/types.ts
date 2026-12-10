@@ -9,6 +9,10 @@ export type Classification = 'restricted' | 'internal' | 'public'
 export type ClassificationSource = 'project' | 'import' | 'review'
 /** 'resource': a cloud AI model linked on the Resources page (DeepSeek V4 first). */
 export type ProviderType = 'local' | 'company' | 'resource'
+import type { AnswerKnowledge, Source } from '@aios/bridge-contract'
+
+export type { AnswerKnowledge, Source }
+
 export type MessageRole = 'user' | 'assistant'
 export type MessageStatus = 'complete' | 'partial' | 'error' | 'stopped' | 'streaming'
 export type ModelTier = 'small' | 'medium' | 'large'
@@ -96,6 +100,10 @@ export interface Message {
   continuation_offered?: boolean
   /** This answer continues a partial answer locally; points at the partial message. */
   continued_from?: string
+  /** An answer from My secure knowledge: its kind and how much of the library was searched. */
+  knowledge?: AnswerKnowledge | null
+  /** The passages it was written from (file and place), each with its number. */
+  sources?: Source[]
 }
 
 export interface Summary {
@@ -239,6 +247,11 @@ export type EventType =
   /* Added on 12 November 2026 for knowledge, skills and resources. Proposed; the wire-format owner has to agree them. */
   | 'knowledge_added'
   | 'knowledge_removed'
+  /* Whole-library spec v1.0 (8 December 2026). Proposed, like the ones above. */
+  | 'knowledge_used'
+  | 'knowledge_scope_changed'
+  | 'knowledge_check_started'
+  | 'knowledge_check_ended'
   | 'skill_installed'
   | 'skill_removed'
   | 'resource_linked'
@@ -315,6 +328,8 @@ export interface Settings {
   default_model_id: string | null
   /** Voice: the languages the person speaks, main first (Whisper codes). Null until chosen. */
   voice_languages: string[] | null
+  /** My secure knowledge used automatically (whole-library spec R12). Missing: on. */
+  knowledge_auto?: boolean
   last_update_check: string | null
   last_catalogue_check: string | null
   update_available: { version: string; size_bytes: number } | null
@@ -435,7 +450,9 @@ export interface SetupProgress {
 /* My secure knowledge, skills and resources (12 November 2026)         */
 /* ------------------------------------------------------------------ */
 
-export type KnowledgeStatus = 'copying' | 'reading' | 'ready' | 'failed'
+export type KnowledgeStatus = 'copying' | 'waiting' | 'reading' | 'ready' | 'failed'
+/** The stage shown beside a file (whole-library spec F10). */
+export type KnowledgeStage = 'waiting' | 'reading' | 'ready' | 'summarised' | 'read_in_full' | 'failed'
 
 /** One document AIOS holds an encrypted copy of. The original file is never moved or changed. */
 export interface KnowledgeDoc {
@@ -451,8 +468,13 @@ export interface KnowledgeDoc {
   origin: string
   added_at: string
   status: KnowledgeStatus
+  stage?: KnowledgeStage
   /** Why it could not be read, in a sentence, when status is "failed". */
   problem?: string
+  /** The original file's date, the document's own date and the version in its name. */
+  file_date?: string
+  doc_date?: string
+  version?: string
   /** The local model reads each document once, part by part, in the background: whether it
    * has read all of it, and how many parts of how many. */
   read_in_full?: boolean

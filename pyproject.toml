@@ -57,7 +57,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["sqlcipher3", "sqlcipher3.*", "openpyxl", "openpyxl.*", "xx_ent_wiki_sm"]   # ship no type information
+module = ["sqlcipher3", "sqlcipher3.*", "openpyxl", "openpyxl.*", "xx_ent_wiki_sm", "onnxruntime", "onnxruntime.*"]   # ship no type information
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- import boundaries
@@ -120,8 +120,9 @@ layers = ["router", "service", "repository", "models"]
 name = "G-01: only backend.exe's start-up and the provider router import the gateway"
 type = "forbidden"
 source_modules = [
-    "aios_backend.apps", "aios_backend.cli", "aios_backend.company", "aios_backend.company_config",
-    "aios_backend.components", "aios_backend.config", "aios_backend.deps", "aios_backend.digests",
+    "aios_backend.apps", "aios_backend.checks", "aios_backend.cli", "aios_backend.company",
+    "aios_backend.company_config", "aios_backend.components", "aios_backend.config",
+    "aios_backend.deps", "aios_backend.digests", "aios_backend.library",
     "aios_backend.engine", "aios_backend.errors", "aios_backend.evidence", "aios_backend.linked",
     "aios_backend.linked_config", "aios_backend.local", "aios_backend.main", "aios_backend.media",
     "aios_backend.net", "aios_backend.origin", "aios_backend.prompting", "aios_backend.retrieval",

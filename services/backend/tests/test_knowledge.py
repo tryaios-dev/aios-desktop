@@ -263,14 +263,13 @@ def test_a_long_document_sends_the_pages_that_answer(
     assert "ORANGE HALL" not in note  # only what fits and matches, not the whole document
 
 
-def test_a_document_over_50_pages_is_not_read(client: TestClient, tmp_path: Path) -> None:
+def test_c9_a_document_over_50_pages_is_read(client: TestClient, tmp_path: Path) -> None:
+    """Whole-library spec C9: long documents are accepted and searchable (no 50-page limit)."""
     long = tmp_path / "book.txt"
     long.write_text("word " * (51 * 500), "utf-8")
     doc = add(client, long)[0]
-    assert doc["status"] == "failed" and "longer than 50 pages" in doc["problem"]
-    fifty = tmp_path / "fifty.txt"
-    fifty.write_text("word " * (50 * 500), "utf-8")
-    assert add(client, fifty)[0]["status"] == "ready"
+    assert doc["status"] == "ready" and doc["problem"] is None
+    assert doc["pages"] is None or doc["pages"] >= 51
 
 
 def test_a_pdf_keeps_its_page_numbers(client: TestClient, files: Path) -> None:

@@ -35,6 +35,9 @@ class UserSettings(Timestamps, Base):
     # Prompt masking, layer D: ask the local model for health details before a message goes to a
     # linked model. "off", "restricted" (Restricted projects only) or "all". Null: "restricted".
     masking_health_check: Mapped[str | None] = mapped_column(String(16))
+    # My secure knowledge used automatically (whole-library spec R12): one switch for the whole
+    # app. Off: no question uses documents unless they are chosen. Chosen files still work.
+    knowledge_auto: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     # Results of the checks. Null until a check has run.
     last_update_check: Mapped[datetime | None] = mapped_column(UTCDateTime)
     update_available_version: Mapped[str | None] = mapped_column(String(32))
