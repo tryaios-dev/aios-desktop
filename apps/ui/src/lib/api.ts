@@ -452,9 +452,27 @@ export const api = {
       }
       const allowed = answer.allowed
       if (toResource && !allowed) return
+      // The answer used the web, but its page text is gone (the app was closed, or a day passed;
+      // AIOS keeps it only in memory). With Search the web on, search again first, with the check.
+      let searchId: string | undefined
+      const conv = s().conversations.find((c) => c.id === id)
+      const mine = s().messages.filter((m) => m.conversation_id === id)
+      const last = mine[mine.length - 1]
+      const question = [...mine].reverse().find((m) => m.role === 'user')
+      if (conv?.web_search && last?.web && !last.web.pages_kept && question && s().settings.allow_web_search !== false && !searchesItself(conv, useExtras.getState().linkedResources)) {
+        const searched = await searchFirst(id, question.content, allowed, answer.sendOnce, knowledgeIds, true)
+        if (searched === 'cancelled') return
+        if ('error' in searched) {
+          useStore.getState().toast({ kind: 'deny', title: 'Not asked again', description: 'Nothing was sent.' })
+          return
+        }
+        searchId = searched.searchId ?? undefined
+      }
       const endLive = watchAnswer(id, null)
       try {
-        const exchange = await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode)
+        const exchange = searchId
+          ? await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode, searchId)
+          : await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode)
         endLive()
         clearRefusal(id)
         await loadMessages(id)

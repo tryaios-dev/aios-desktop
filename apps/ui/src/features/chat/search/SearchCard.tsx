@@ -30,9 +30,11 @@ export function SearchCard({ conversationId, restricted, linkedModel }: { conver
   if (!card) return null
   return (
     <div className="flex flex-col gap-3 pt-4">
-      <div className="flex justify-end">
-        <div className="max-w-[min(78%,640px)] whitespace-pre-wrap rounded-xl rounded-br-sm border border-line-soft bg-paper px-4 py-2.5 text-md leading-6 text-ink">{card.question}</div>
-      </div>
+      {!card.again && (
+        <div className="flex justify-end">
+          <div className="max-w-[min(78%,640px)] whitespace-pre-wrap rounded-xl rounded-br-sm border border-line-soft bg-paper px-4 py-2.5 text-md leading-6 text-ink">{card.question}</div>
+        </div>
+      )}
       <section aria-label="Web search" className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line-soft bg-paper-raised px-4 py-2">
           <span className="label-mono flex items-center gap-1.5">
@@ -59,7 +61,9 @@ function Suggesting({ card, linkedModel }: { card: WebSearchCard; linkedModel: s
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-ink">{card.rounds ? 'Reading what was found' : 'Working out what to search for'}</p>
         <p className="mt-0.5 text-xs leading-4.5 text-ink-soft">
-          {linkedModel ? `${linkedModel} is reading your question.` : 'The AI on this computer is reading your question.'} Nothing has been searched yet.
+          {card.rounds
+            ? `${linkedModel ?? 'The AI on this computer'} is reading the results to see if it needs another search.`
+            : `${linkedModel ? `${linkedModel} is reading your question.` : 'The AI on this computer is reading your question.'} Nothing has been searched yet.`}
         </p>
       </div>
       <Button size="sm" variant="ghost" onClick={() => chooseOnCard('cancel')}>

@@ -25,6 +25,7 @@ afterEach(() => {
 const CARD: WebSearchCard = {
   conversation_id: 'c1',
   question: 'How much notice does Sara Bianchi have to give Northwind Design?',
+  again: false,
   service: 'staan',
   language: 'en-gb',
   stage: 'check',

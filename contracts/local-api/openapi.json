@@ -5303,6 +5303,18 @@
             ],
             "title": "Knowledge Mode"
           },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          },
           "send_once": {
             "items": {
               "type": "string"
@@ -7183,6 +7195,11 @@
       "WebOut": {
         "description": "What an answer used from the web: the search service, the exact words sent (after the\nperson's check) and the pages AIOS gave the AI. Kept with the message, encrypted.",
         "properties": {
+          "pages_kept": {
+            "default": false,
+            "title": "Pages Kept",
+            "type": "boolean"
+          },
           "searches": {
             "title": "Searches",
             "type": "integer"

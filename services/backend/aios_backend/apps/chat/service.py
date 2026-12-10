@@ -405,6 +405,7 @@ def _web_used(session: Session, message_ids: list[str]) -> dict[str, WebOut]:
             searches=len(rows),
             words=[r.words for r in rows],
             sources=list(sources.values()),
+            pages_kept=searching.GIVEN.get(mid) is not None,
         )
     return out
 
@@ -1586,7 +1587,9 @@ def suggest_searches(
     except Exception:
         log_event(log, "search_words_unavailable")
     if not found.rounds and not words:
-        return out.model_copy(update={"words": [searching.as_typed(question)], "as_typed": True})
+        typed = [searching.as_typed(question)]
+        flagged = _taken_from_conversation(session, conv, question, typed, knowledge_ids)
+        return out.model_copy(update={"words": typed, "flagged": flagged, "as_typed": True})
     return out.model_copy(update={"words": words, "flagged": flagged, "done": not words})
 
 
@@ -1797,13 +1800,35 @@ def _again_context(
 
 
 def _results_again(
-    session: Session, conv: Conversation, info: ModelInfo, last: Message
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    last: Message,
+    search_id: str | None = None,
 ) -> str | None:
-    """The web pages the answer being asked again was given, so the new answer reads the same
-    results (it keeps the same sources and words). Nothing is searched again. The page text is
-    kept in memory only (``searching.GIVEN``): once it is gone (the app closed, or a day passed),
-    the new answer is written without the pages and is no longer marked as using the web."""
+    """The web pages for the answer being asked again. ``search_id``: a new search the window ran
+    for the question, because the earlier pages were gone; the new answer reads and keeps those.
+    Otherwise the pages the earlier answer was given, so the new one reads the same results and
+    keeps the same sources and words (nothing is searched again). The page text is kept in memory
+    only (``searching.GIVEN``): once it is gone (the app closed, or a day passed) and nothing was
+    searched again, the new answer is written without pages and is no longer marked."""
     rows = repo.message_searches(session, [last.id])
+    if search_id is not None:
+        new = searching.ROUNDS.get(search_id, conv.id)
+        if new is None:
+            raise AppError("search_not_found", 404)
+        for row in rows:
+            row.message_id = None  # still counted in the month's searches
+        results, given = searching.note(new.found, _search_room(conv, info, new.rounds))
+        kept = []
+        for row in repo.web_searches(session, [f.row_id for f in new.found]):
+            row.message_id = last.id
+            row.pages = json.dumps([{"title": p.title, "url": p.url} for p in given[row.id]])
+            kept.append(searching.Found(row.words, given[row.id], row.id))
+        searching.GIVEN.keep(last.id, kept)
+        searching.ROUNDS.end(new.id)
+        session.flush()
+        return results
     if not rows:
         return None
     found = searching.GIVEN.get(last.id)
@@ -1832,9 +1857,11 @@ def regenerate(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    search_id: str | None = None,
 ) -> Exchange:
     """Answer the last question again; the old answer is kept in ``previous_versions`` (A-03).
-    ``knowledge_ids``: the documents to ask it with again (those chosen in the composer)."""
+    ``knowledge_ids``: the documents to ask it with again (those chosen in the composer).
+    ``search_id``: a new web search for the question, when the earlier pages were gone."""
     conv = _conversation(session, conversation_id)
     last, earlier = _regenerate_target(session, conv)
     info = _ready_model(settings, answers, conv)
@@ -1842,7 +1869,7 @@ def regenerate(
     assert answers is not None
     if generations.busy():
         raise AppError("busy", 409)
-    results = _results_again(session, conv, info, last)
+    results = _results_again(session, conv, info, last, search_id)
     context, plan = _again_context(
         session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
     )
@@ -2041,6 +2068,7 @@ def stream_regenerate(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    search_id: str | None = None,
 ) -> Iterator[str]:
     with db.session() as session:
         conv = _conversation(session, conversation_id)
@@ -2050,8 +2078,9 @@ def stream_regenerate(
         assert answers is not None
         if generations.busy():
             raise AppError("busy", 409)
+        results = _results_again(session, conv, info, last, search_id)
         context, plan = _again_context(
-            session, answers, info, conv, earlier, knowledge_ids, last, mode, collection
+            session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
         )
         producer, info = _producer(answers, info, plan)
         question = next((m for m in reversed(earlier) if m.role == "user"), None)

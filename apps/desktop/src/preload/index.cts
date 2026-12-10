@@ -72,8 +72,8 @@ const bridge: AiosBridge = {
       invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId),
     searchSuggest: (id, input) => invoke("conversations.searchSuggest", id, input),
     searchRun: (id, searchId, words) => invoke("conversations.searchRun", id, searchId, words),
-    regenerate: (id, allowed, knowledgeIds, sendOnce, mode) =>
-      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode),
+    regenerate: (id, allowed, knowledgeIds, sendOnce, mode, searchId) =>
+      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode, searchId),
     startCheck: (id, messageId) => invoke("conversations.startCheck", id, messageId),
     checks: (id) => invoke("conversations.checks", id),
     stopCheck: (id, checkId) => invoke("conversations.stopCheck", id, checkId),

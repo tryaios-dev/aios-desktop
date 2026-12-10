@@ -359,6 +359,7 @@ def test_f3_f4_t3_the_checked_words_are_exactly_what_is_sent_and_the_answer_keep
         "searches": 1,
         "words": ["UK bank holidays 2027 England"],
         "sources": [{"title": "UK bank holidays", "url": "https://www.gov.uk/bank-holidays"}],
+        "pages_kept": True,
     }
     listed = web.get(f"/conversations/{conv}/messages").json()
     assert listed[-1]["web"]["words"] == ["UK bank holidays 2027 England"]
@@ -549,6 +550,33 @@ def test_b8_page_text_is_not_kept_in_chats_db_and_ask_again_later_answers_withou
     assert web.get("/resources").json()[0]["searches"] == 2  # the search still counts
 
 
+def test_ask_again_after_the_pages_are_gone_reads_a_new_search(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    # With Search the web on, the window searches again (with the check) and asks again with it.
+    conv = _conversation(web)
+    answers.text = '["UK bank holidays 2027"]'
+    sid = _suggest(web, conv)["search_id"]
+    _run(web, conv, sid, ["UK bank holidays 2027"])
+    answers.text = "In 2027 London has 8 bank holidays."
+    out = web.post(f"/conversations/{conv}/messages", json={"text": QUESTION, "search_id": sid})
+    assert out.json()["assistant"]["web"]["pages_kept"] is True
+    searching.GIVEN.clear()  # the app was closed
+    listed = web.get(f"/conversations/{conv}/messages").json()
+    assert listed[-1]["web"]["pages_kept"] is False  # so the window searches again
+
+    answers.text = '["bank holidays England 2027"]'
+    new = _suggest(web, conv)["search_id"]
+    _run(web, conv, new, ["bank holidays England 2027"])
+    answers.text = "London has 8 bank holidays in 2027."
+    again = web.post(f"/conversations/{conv}/regenerate", json={"search_id": new}).json()
+    asked = answers.calls[-1]["messages"][-1]["content"]
+    assert asked.startswith("Here are web search results") and "Christmas Day" in asked
+    assert again["assistant"]["web"]["words"] == ["bank holidays England 2027"]
+    assert again["assistant"]["web"]["pages_kept"] is True
+    assert web.get("/resources").json()[0]["searches"] == 3  # the old search still counts
+
+
 def test_decision_4_words_taken_from_the_conversation_are_marked_with_the_local_ai(
     web: TestClient, answers: FakeAnswers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -580,6 +608,23 @@ def test_decision_4_words_taken_from_the_conversation_are_marked_with_the_local_
         "UK notice period rules",
     ]
     assert out["flagged"] == ["sara@northwind.example notice period", "Sara Lindqvist"]
+
+
+def test_decision_4_the_message_as_typed_is_marked_when_it_holds_a_private_detail(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    # The model suggested nothing (seen on the VM with a 2B model): the message as typed is
+    # offered, and an email in it is marked like any suggested search.
+    conv = _conversation(web)
+    answers.text = "Noted."
+    web.post(
+        f"/conversations/{conv}/messages",
+        json={"text": "My colleague Sara's email is sara@northwind.example."},
+    )
+    answers.text = "I would look that up."
+    text = "What's the notice period for sara@northwind.example's contract in the UK?"
+    out = web.post(f"/conversations/{conv}/search/suggest", json={"text": text}).json()
+    assert out["as_typed"] is True and out["flagged"] == out["words"] == [text]
 
 
 def test_decision_6_no_aios_search_in_a_perplexity_conversation(

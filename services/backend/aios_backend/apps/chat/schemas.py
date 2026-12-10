@@ -125,6 +125,9 @@ class WebOut(BaseModel):
     searches: int
     words: list[str]
     sources: list[WebSourceOut]
+    # The page text is still in memory, so Ask again can read the same pages; once it is gone,
+    # Ask again searches again (with the check) when Search the web is on.
+    pages_kept: bool = False
 
 
 class SuggestIn(BaseModel):
@@ -206,6 +209,8 @@ class RegenerateIn(BaseModel):
     send_once: list[str] = Field(default_factory=list, max_length=200)
     knowledge_mode: KnowledgeMode | None = None
     collection: str | None = Field(default=None, min_length=1, max_length=260)
+    # A new search for the question (its pages were gone): the new answer reads these.
+    search_id: str | None = Field(default=None, max_length=64)
 
 
 class Exchange(BaseModel):

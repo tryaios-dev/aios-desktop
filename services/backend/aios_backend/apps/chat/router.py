@@ -229,6 +229,7 @@ def regenerate(
         send_once=body.send_once if body else None,
         mode=body.knowledge_mode if body else None,
         collection=body.collection if body else None,
+        search_id=body.search_id if body else None,
     )
 
 
@@ -258,6 +259,7 @@ def regenerate_stream(
         send_once=body.send_once if body else None,
         mode=body.knowledge_mode if body else None,
         collection=body.collection if body else None,
+        search_id=body.search_id if body else None,
     )
     return StreamingResponse(frames, media_type="text/event-stream", headers=SSE_HEADERS)
 

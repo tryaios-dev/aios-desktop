@@ -789,6 +789,8 @@ export const Message = z.object({
       searches: z.number().int(),
       words: z.array(z.string()),
       sources: z.array(z.object({ title: z.string(), url: z.string() })),
+      /** The page text is still in memory; once gone, Ask again searches again. */
+      pages_kept: z.boolean().optional(),
     })
     .nullable()
     .optional(),
@@ -1411,13 +1413,15 @@ export interface AiosBridge {
     searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] }): Promise<SearchSuggestion>;
     /** Search the web for exactly the words the person checked. */
     searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
-    /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */
+    /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer).
+     * ``searchId``: a new web search for the question, when the earlier pages are gone. */
     regenerate(
       id: string,
       allowed?: boolean,
       knowledgeIds?: string[],
       sendOnce?: string[],
       mode?: KnowledgeMode,
+      searchId?: string,
     ): Promise<Exchange>;
     /** Check every matching file for a question across many files (F11), in the background. */
     startCheck(id: string, messageId: string): Promise<KnowledgeCheck>;

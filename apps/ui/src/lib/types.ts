@@ -88,7 +88,7 @@ export interface Message {
   hidden?: number | null
   sent_as_is?: number | null
   /** An answer that used the web (F7): the service, the words searched and the pages the AI read. */
-  web?: { service: string; searches: number; words: string[]; sources: Array<{ title: string; url: string }> } | null
+  web?: { service: string; searches: number; words: string[]; sources: Array<{ title: string; url: string }>; pages_kept?: boolean } | null
   created_at: string
   /** The evidence event has not been acknowledged by the writer yet (outbox replay pending). */
   evidence_pending?: boolean

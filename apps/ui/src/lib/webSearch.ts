@@ -37,6 +37,9 @@ export interface SearchWord {
 export interface WebSearchCard {
   conversation_id: string
   question: string
+  /** Asking the last question again: the question is already shown above, so the card does not
+   * repeat it. */
+  again: boolean
   service: string
   language: string | null
   stage: SearchStage
@@ -57,6 +60,10 @@ export interface WebSearchCard {
 }
 
 let pending: ((choice: SearchChoice) => void) | null = null
+// Each search gets a number; Stop while the model is suggesting ends the search with that number
+// (nothing listens for a choice then, so the answer it is waiting for is dropped when it comes).
+let current = 0
+let stopped = -1
 
 const s = () => useStore.getState()
 
@@ -76,7 +83,15 @@ function waitFor(): Promise<SearchChoice> {
 export function chooseOnCard(choice: SearchChoice): void {
   const resolve = pending
   pending = null
-  resolve?.(choice)
+  if (resolve) {
+    resolve(choice)
+    return
+  }
+  // Stop while the model is suggesting: end now; nothing is searched or sent (seen on the VM).
+  if (choice === 'cancel' && s().webSearch?.stage === 'suggesting') {
+    stopped = current
+    useStore.setState({ webSearch: null })
+  }
 }
 
 /** Change the words of one search (they are sent exactly as they read). */
@@ -106,12 +121,14 @@ export type WebSearchOutcome = { searchId: string | null } | 'cancelled' | { err
  * that stops the send (for example Allow once refused by the backend). ``knowledgeIds``: the
  * documents chosen in the composer; a search holding a private detail from them is marked.
  */
-export async function searchFirst(conversationId: string, question: string, allowed: boolean, sendOnce: string[], knowledgeIds: string[] = []): Promise<WebSearchOutcome> {
+export async function searchFirst(conversationId: string, question: string, allowed: boolean, sendOnce: string[], knowledgeIds: string[] = [], again = false): Promise<WebSearchOutcome> {
   const linked = useExtras.getState().linkedResources.find((r) => r.kind === 'search')
+  const me = ++current
   useStore.setState({
     webSearch: {
       conversation_id: conversationId,
       question,
+      again,
       service: linked?.id ?? 'staan',
       language: linked?.language ?? null,
       stage: 'suggesting',
@@ -129,21 +146,25 @@ export async function searchFirst(conversationId: string, question: string, allo
   let searchId: string | null = null
   let found = false
   const finish = (outcome: WebSearchOutcome): WebSearchOutcome => {
+    if (current !== me) return 'cancelled' // stopped, or a newer search took the card
     pending = null
     useStore.setState({ webSearch: null })
     return outcome
   }
+  const ended = () => stopped === me || current !== me
   for (;;) {
     set({ stage: 'suggesting', failed: null })
     let suggestion
     try {
       suggestion = await bridge().conversations.searchSuggest(conversationId, { text: question, ...(searchId ? { searchId } : {}), allowed, sendOnce, ...(knowledgeIds.length ? { knowledgeIds } : {}) })
     } catch (err) {
+      if (ended()) return 'cancelled'
       const code = errorCode(err) ?? 'error'
       // The model could not be asked, or search was switched off meanwhile: answer from what was found.
       if (code === 'masking_failed' || code === 'allow_once_required' || code === 'resource_limit_reached') return finish({ error: code })
       return finish({ searchId: found ? searchId : null })
     }
+    if (ended()) return 'cancelled'
     searchId = suggestion.search_id
     set({ search_id: searchId, service: suggestion.service, language: suggestion.language, searches_so_far: suggestion.searches_so_far })
     if (suggestion.done || suggestion.words.length === 0) break

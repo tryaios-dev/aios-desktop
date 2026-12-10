@@ -61,8 +61,9 @@ option A; T10 tests the AIOS search server of option B and does not apply.
 - A question with search on can need several model calls before the answer; the local model's
   budget is small on purpose (the 8 GB test laptop reads a long prompt slowly).
 - Ask again reads the same pages without searching again while their text is in memory. After
-  that it answers without them, and the new answer is no longer marked as using the web (its
-  searches still count in the month).
+  that, with Search the web on, the window searches again for the question (checked as usual) and
+  the new answer reads and keeps the new pages; with it off, the answer is written without pages
+  and is no longer marked. The earlier searches still count in the month.
 - What Staan replies to a wrong key or an empty balance is not documented: any 401 or 403 is a
   refused key, any other refusal "did not run the search". The trial (delivery step 1) reads the
   real replies, and the wording is changed then if needed.

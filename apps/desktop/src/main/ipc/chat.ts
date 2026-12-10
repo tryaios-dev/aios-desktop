@@ -105,15 +105,18 @@ export const chatHandlers: Record<string, Handler> = {
         words: z.array(z.string().min(1).max(200)).min(1).max(3).parse(words),
       }),
     ),
-  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce, mode) =>
-    Exchange.parse(
+  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce, mode, searchId) => {
+    const search = SearchId.optional().parse(searchId);
+    return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/regenerate`, {
         allowed: z.boolean().optional().parse(allowed) ?? false,
         knowledge_ids: KnowledgeIds.parse(knowledgeIds) ?? [],
         send_once: SendOnce.parse(sendOnce) ?? [],
         knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
+        ...(search ? { search_id: search } : {}),
       }),
-    ),
+    );
+  },
   "conversations.startCheck": async (b, id, messageId) =>
     KnowledgeCheck.parse(await b.client.request("POST", `${conv(id)}/checks`, { message_id: Id.parse(messageId) })),
   "conversations.checks": async (b, id) =>

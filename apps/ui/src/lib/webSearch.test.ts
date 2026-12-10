@@ -60,6 +60,22 @@ describe('web search: check the words (F4, T3, T4)', () => {
   })
 })
 
+describe('web search: Stop while the model suggests', () => {
+  it('ends the search at once, and what the model suggests later is dropped (seen on the VM)', async () => {
+    let reply: (value: ReturnType<typeof suggestion>) => void = () => undefined
+    vi.spyOn(simBridge.conversations, 'searchSuggest').mockReturnValue(new Promise((resolve) => (reply = resolve)))
+    const run = vi.spyOn(simBridge.conversations, 'searchRun')
+    const stopped = searchFirst('c1', 'q', false, [])
+    await until('suggesting')
+    chooseOnCard('cancel')
+    expect(card()).toBeNull()
+    reply(suggestion(['a b']))
+    expect(await stopped).toBe('cancelled')
+    expect(card()).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+  })
+})
+
 describe('web search: when a search fails (F10, T8)', () => {
   it('says why, and Try again resends the same words with no second check', async () => {
     vi.spyOn(simBridge.conversations, 'searchSuggest')
