@@ -610,6 +610,35 @@ def test_decision_4_words_taken_from_the_conversation_are_marked_with_the_local_
     assert out["flagged"] == ["sara@northwind.example notice period", "Sara Lindqvist"]
 
 
+def test_decision_4_company_names_and_places_from_the_conversation_are_not_marked(
+    web: TestClient, answers: FakeAnswers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # "Microsoft annual report 2025" is an ordinary search: marking it would teach people to
+    # ignore the warning (found in review). A person's name in the same question still is.
+    def names(text: str) -> Iterator[tuple[int, int, str]]:
+        for name, cat in (
+            ("Microsoft", "COMPANY"),
+            ("Redmond", "PLACE"),
+            ("Sara Lindqvist", "PERSON"),
+        ):
+            if (at := text.find(name)) >= 0:
+                yield at, at + len(name), cat
+
+    monkeypatch.setattr(masking_rules, "ENTITIES", names)
+    conv = _conversation(web)
+    answers.text = '["Microsoft annual report 2025", "Microsoft Redmond office", "Sara Lindqvist"]'
+    out = web.post(
+        f"/conversations/{conv}/search/suggest",
+        json={"text": "Sara Lindqvist wants the Microsoft annual report 2025 from Redmond."},
+    ).json()
+    assert out["words"] == [
+        "Microsoft annual report 2025",
+        "Microsoft Redmond office",
+        "Sara Lindqvist",
+    ]
+    assert out["flagged"] == ["Sara Lindqvist"]
+
+
 def test_decision_4_the_message_as_typed_is_marked_when_it_holds_a_private_detail(
     web: TestClient, answers: FakeAnswers
 ) -> None:

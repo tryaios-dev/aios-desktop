@@ -37,9 +37,11 @@ ROUND_TTL_SECONDS = 30 * 60
 # day passes, for the last answers (B8: Brave allows only temporary storage of results).
 GIVEN_TTL_SECONDS = 24 * 60 * 60
 GIVEN_ANSWERS = 50
-# What a suggested search may hold from the conversation without being marked: places are left
-# out, as "restaurants in Bucharest" is an ordinary search (decision 4 of the flows document).
-UNMARKED = frozenset({"PLACE", "AGE"})
+# What a suggested search may hold from the conversation without being marked: places and
+# companies are left out, as "restaurants in Bucharest" and "Microsoft annual report 2025" are
+# ordinary searches (decision 4 of the flows document); a warning on those would teach people to
+# ignore it.
+UNMARKED = frozenset({"PLACE", "COMPANY", "AGE"})
 # Web text a question may take, in tokens: the local model reads slowly, so less a round and in all.
 LOCAL_ROUND_TOKENS = 2_000
 LOCAL_TOTAL_TOKENS = 6_000

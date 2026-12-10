@@ -44,7 +44,8 @@ option A; T10 tests the AIOS search server of option B and does not apply.
   email, number, name or other private detail (the masking finders) that is also in the question,
   an earlier message or a chosen document is shown marked, as is one holding a detail hidden from a
   linked model, so a hostile page cannot get the AI to search for private text unnoticed (flows
-  decision 4). Places are not marked: "restaurants in Bucharest" is an ordinary search.
+  decision 4). Places and company names are not marked: "restaurants in Bucharest" and
+  "Microsoft annual report 2025" are ordinary searches, and a warning on them would be ignored.
 - **No AIOS search with Perplexity.** Perplexity searches the web itself, so in its conversations
   the switch cannot be turned on, `suggest` and `run` are refused (`searches_the_web_itself`) and
   the model gets no "search is off" note (flows decision 6). Nobody searches, or pays, twice.
