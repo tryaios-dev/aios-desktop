@@ -471,6 +471,7 @@ def facts(finding: FindingOut) -> str:
         data["remotes"] = data["remotes"][:MAX_FACT_REMOTES]
     if "program" in data:
         data["program"].pop("key", None)
+        data["program"].pop("first_seen", None)
     return json.dumps(data, ensure_ascii=False, sort_keys=True)
 
 

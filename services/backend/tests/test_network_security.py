@@ -378,11 +378,14 @@ def test_the_windows_script_reads_publishers_firewall_and_shares() -> None:
 def test_the_model_gets_the_facts_as_data_without_keys() -> None:
     first = check(reading(connected=()))
     kept = check(reading(connected=(Connected(UPDATER, (WEB,) * 1),)), first)
-    data = json.loads(facts(kept.findings[0]))
+    finding = kept.findings[0]
+    assert finding.program is not None and finding.program.first_seen is not None
+    data = json.loads(facts(finding))
     assert data["kind"] == "unsigned_program_connected"
     assert data["program"]["name"] == "updater.exe" and "key" not in data["program"]
     assert "id" not in data
     assert "first_seen" not in data and "last_seen" not in data
+    assert "first_seen" not in data["program"]  # no time anywhere, the program's included
 
 
 # ------------------------------------------------------------------ Windows' answer
