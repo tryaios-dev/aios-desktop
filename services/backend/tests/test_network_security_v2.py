@@ -596,3 +596,19 @@ def test_the_windows_record_is_off_when_there_is_none(tmp_path: Path) -> None:
 
     out = WindowsNetworkLogs(tmp_path).read({}, threading.Event())
     assert {u.reason for u in out.unchecked} == {"not_on"} and os.listdir(tmp_path) == []
+
+
+def test_the_first_look_after_adding_shows_the_check_running(
+    settings: Settings, db: Database, answers: FakeAnswers
+) -> None:
+    """Found on the VM: the check started on the next tick, so the screen that asked showed
+    "Check now" while it ran. A due check now starts when the state is asked for."""
+    reader = FakeReader()
+    reader.hold = threading.Event()
+    app = create_app(settings, db, answers, network_reader=lambda: reader)
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(app, client=LOOPBACK, headers=headers) as c:
+        c.post("/skills/network-security")
+        assert c.get("/network-security").json()["running"] is not None
+        reader.hold.set()
+        wait(c, lambda s: s["running"] is None and s["last_check"] is not None)

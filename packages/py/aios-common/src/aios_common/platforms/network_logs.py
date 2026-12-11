@@ -126,9 +126,13 @@ ADMIN_OFF = AdminState(False, {})
 
 
 class AdminError(Exception):
-    def __init__(self, problem: AdminProblem) -> None:
+    """``detail``: which step failed, as a code with no content (``shell_execute:5``,
+    ``exit:1``), so the log says where it stopped."""
+
+    def __init__(self, problem: AdminProblem, detail: str = "") -> None:
         super().__init__(problem)
         self.problem = problem
+        self.detail = detail or problem
 
 
 class NetworkLogs:

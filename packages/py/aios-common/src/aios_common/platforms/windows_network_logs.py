@@ -387,29 +387,67 @@ _SW_HIDE = 0
 _WAIT_TIMEOUT = 0x102
 
 
-def _user_sid() -> str:
-    """The person running AIOS, as a SID, read from this process's own token."""
+def _win32() -> tuple[Any, Any, Any]:
+    """advapi32, kernel32 and shell32 with their prototypes declared: without them ctypes passes
+    a handle as a 32-bit int, and on 64-bit Windows the call gets a broken handle."""
     if sys.platform != "win32":  # pragma: no cover - Windows only
         raise AdminError("not_this_os")
     advapi = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel.GetCurrentProcess.argtypes = []
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    advapi.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi.OpenProcessToken.restype = wintypes.BOOL
+    advapi.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi.GetTokenInformation.restype = wintypes.BOOL
+    advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
+    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+    shell.ShellExecuteExW.argtypes = [ctypes.POINTER(_ShellExecuteInfo)]
+    shell.ShellExecuteExW.restype = wintypes.BOOL
+    return advapi, kernel, shell
+
+
+def _user_sid() -> str:
+    """The person running AIOS, as a SID, read from this process's own token."""
+    if sys.platform != "win32":  # pragma: no cover - Windows only
+        raise AdminError("not_this_os")
+    advapi, kernel, _ = _win32()
     token = wintypes.HANDLE()
     if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
-        raise AdminError("failed")
+        raise AdminError("failed", f"token:{ctypes.get_last_error()}")
     try:
         size = wintypes.DWORD()
         advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
         buffer = ctypes.create_string_buffer(size.value)
         if not advapi.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
-            raise AdminError("failed")
-        sid_pointer = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
+            raise AdminError("failed", f"token_user:{ctypes.get_last_error()}")
+        sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]  # TOKEN_USER.User.Sid
         text = wintypes.LPWSTR()
-        if not advapi.ConvertSidToStringSidW(ctypes.c_void_p(sid_pointer), ctypes.byref(text)):
-            raise AdminError("failed")
+        if not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise AdminError("failed", f"sid:{ctypes.get_last_error()}")
         try:
             return str(text.value)
         finally:
-            kernel.LocalFree(text)
+            kernel.LocalFree(ctypes.cast(text, ctypes.c_void_p))
     finally:
         kernel.CloseHandle(token)
 
@@ -425,6 +463,7 @@ def _elevated(mode: str, stop: threading.Event) -> None:
         f'-NoProfile -NonInteractive -NoLogo -ExecutionPolicy Bypass -File "{ADMIN_SCRIPT}" '
         f"-Mode {mode} -UserSid {sid}"
     )
+    _, kernel, shell = _win32()
     info = _ShellExecuteInfo()
     info.cbSize = ctypes.sizeof(info)
     info.fMask = _SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_NOASYNC
@@ -432,12 +471,13 @@ def _elevated(mode: str, stop: threading.Event) -> None:
     info.lpFile = powershell
     info.lpParameters = params
     info.nShow = _SW_HIDE
-    shell = ctypes.WinDLL("shell32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     if not shell.ShellExecuteExW(ctypes.byref(info)):
-        if ctypes.get_last_error() == _ERROR_CANCELLED:
+        error = ctypes.get_last_error()
+        if error == _ERROR_CANCELLED:
             raise AdminError("declined")
-        raise AdminError("failed")
+        raise AdminError("failed", f"shell_execute:{error}")
+    if not info.hProcess:
+        raise AdminError("failed", "no_process")
     try:
         deadline = time.monotonic() + ADMIN_TIMEOUT_S
         # The changes are not stopped half-way once approved: a half-made change is worse.
@@ -447,6 +487,6 @@ def _elevated(mode: str, stop: threading.Event) -> None:
         code = wintypes.DWORD()
         kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
         if code.value != 0:
-            raise AdminError("failed")
+            raise AdminError("failed", f"exit:{code.value}")
     finally:
         kernel.CloseHandle(info.hProcess)

@@ -439,8 +439,13 @@ class NetworkChecks:
         with self._lock:
             self._follow(added, on)
             kept = self._load() if added else Kept()
-            if added and self._purge(kept, _now()):
+            now = _now()
+            if added and self._purge(kept, now):
                 self._store.save(kept)
+            # A check that is due starts now, not at the next tick: the screen that asked (just
+            # after the skill was added or switched on) then shows it running at once.
+            if on and self._running is None and self._due(kept, now):
+                self._begin(None)
             out = NetworkStateOut(
                 added=added,
                 on=on,
@@ -534,6 +539,8 @@ class NetworkChecks:
                     logs.turn_off(threading.Event())
             except AdminError as exc:
                 problem = exc.problem
+                # Where it stopped, as a code (a Windows error number, the script's exit code).
+                log_event(log, "network_admin_failed", error_code=exc.detail)
             except Exception as exc:
                 log_event(log, "network_admin_failed", error_code=type(exc).__name__)
                 problem = "failed"
