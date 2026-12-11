@@ -1,8 +1,8 @@
-"""Network security version 2 (proposal of 2 December 2026: F6-F8, R2, R7, R9-R11; ADR 0020).
+"""Network security version 2 (proposal of 2 December 2026: F6, F7, R2, R7, R9-R11; ADR 0020).
 
 Administrator mode is one approval for a few listed Windows changes, made by a script that runs
 once; the collector then reads Windows' own logs as a standard user. Fixed checks over those logs
-make the findings (failed sign-ins, port scans, repeated knocks); each program's history is kept
+make the findings (failed sign-ins); each program's history is kept
 for 14 days. Windows itself is checked on a Windows computer; here fakes stand in, and the parsers
 of Windows' answers are tested on their own.
 """
@@ -24,7 +24,6 @@ from tests.test_network_security import BROWSER, UPDATER, WEB, FakeReader, readi
 
 from aios_backend.apps.network_security import watch
 from aios_backend.apps.network_security.schemas import (
-    BlockedEvent,
     ConnectedOut,
     FindingOut,
     Recent,
@@ -38,7 +37,6 @@ from aios_common.platforms.network_logs import (
     AdminError,
     AdminProblem,
     AdminState,
-    Blocked,
     Contact,
     FailedSignIn,
     LogReading,
@@ -49,10 +47,8 @@ from aios_common.platforms.network_logs import (
 from aios_common.platforms.windows_network_logs import (
     ADMIN_SCRIPT,
     LOGS_SCRIPT,
-    parse_firewall_log,
     parse_logs,
     parse_state,
-    read_new_lines,
 )
 from db.session import Database
 
@@ -72,19 +68,6 @@ def sign_ins(n: int, source: str | None = LAN, every: float = 30, kind: int = 3)
             unknown_account=i % 2 == 0,
         )
         for i in range(n)
-    ]
-
-
-def blocked(ports: list[int], source: str = NET, every: float = 1) -> list[BlockedEvent]:
-    return [
-        BlockedEvent(
-            at=NOW + timedelta(seconds=i * every),
-            protocol="TCP",
-            source=source,
-            port=port,
-            place="internet" if source == NET else "local_network",
-        )
-        for i, port in enumerate(ports)
     ]
 
 
@@ -117,13 +100,13 @@ def test_f7_too_few_spread_out_or_typed_at_this_computer_is_not_a_finding() -> N
 
 def test_f7_a_burst_across_two_checks_is_one_burst() -> None:
     events = sign_ins(12, every=40)  # 8 minutes in all
-    first = watch.keep_recent(Recent(), events[:6], [])
+    first = watch.keep_recent(Recent(), events[:6])
     assert found(first) == []
-    second = watch.keep_recent(watch.tail(first), events[6:], [])
+    second = watch.keep_recent(watch.tail(first), events[6:])
     out = found(second)
     assert len(out) == 1 and out[0].burst is not None and out[0].burst.count == 12
     # Read twice (a cursor that did not move), an entry still counts once.
-    assert len(watch.keep_recent(second, events[6:], []).sign_ins) == 12
+    assert len(watch.keep_recent(second, events[6:]).sign_ins) == 12
     # What is read again is the last ten minutes before the newest entry, however old it is.
     old = sign_ins(3, every=400)
     assert watch.tail(Recent(sign_ins=old)).sign_ins == old[1:]
@@ -139,24 +122,6 @@ def test_f7_the_same_burst_grows_a_later_one_is_new_again() -> None:
     later = [e.model_copy(update={"at": e.at + timedelta(hours=3)}) for e in sign_ins(10, every=10)]
     renewed, fresh = watch.log_findings(Recent(sign_ins=later), grown, NOW)
     assert fresh and renewed[0].label == "new" and renewed[0].first_seen == first[0].first_seen
-
-
-# ------------------------------------------------------------------ F8 knocks on closed doors
-def test_f8_many_closed_ports_in_a_minute_is_a_port_scan() -> None:
-    out = found(Recent(blocked=blocked(list(range(1, 31)))))
-    assert [(f.kind, f.label) for f in out] == [("port_scan", "new")]
-    burst = out[0].burst
-    assert burst is not None and burst.count == 30 and burst.protocols == ["TCP"]
-    assert burst.ports == list(range(1, 21)) and burst.more_ports == 10
-
-
-def test_f8_the_same_door_again_and_again_is_knocking_not_a_scan() -> None:
-    out = found(Recent(blocked=blocked([3389] * 25, every=10)))
-    assert [f.kind for f in out] == ["blocked_knocks"]
-    assert out[0].burst is not None and out[0].burst.ports == [3389]
-    assert found(Recent(blocked=blocked([3389] * 19, every=10))) == []
-    # Ten ports, but over ten minutes: not a scan, and too few to be knocking.
-    assert found(Recent(blocked=blocked(list(range(1, 11)), every=60))) == []
 
 
 def test_log_findings_stay_fourteen_days_after_the_burst() -> None:
@@ -305,42 +270,6 @@ def test_the_activity_log_gives_contacts_and_lookups() -> None:
     assert out.cursors == {"activity_log": "99"}
 
 
-def test_the_firewall_log_keeps_blocked_connections_aimed_at_this_computer() -> None:
-    lines = [
-        "#Version: 1.5",
-        "#Fields: date time action protocol src-ip dst-ip src-port dst-port size tcpflags tcpsyn "
-        "tcpack tcpwin icmptype icmpcode info path pid",
-        f"2026-12-11 02:14:01 DROP TCP {NET} 192.168.1.10 51515 3389 52 S 1 0 64240 - - - RECEIVE 0",
-        f"2026-12-11 02:14:02 DROP UDP {LAN} 192.168.1.255 137 137 78 - - - - - - - RECEIVE 0",
-        f"2026-12-11 02:14:03 DROP UDP {LAN} 239.255.255.250 50000 1900 200 - - - - - - - RECEIVE 0",
-        f"2026-12-11 02:14:04 ALLOW TCP {NET} 192.168.1.10 51516 443 52 - - - - - - - RECEIVE 0",
-        "2026-12-11 02:14:05 DROP TCP 192.168.1.10 203.0.113.7 5000 80 52 - - - - - - - SEND 0",
-        f"2026-12-11 02:14:06 DROP ICMP {NET} 192.168.1.10 - - 60 - - - - 8 0 - RECEIVE 0",
-        "half a line",
-    ]
-    out = parse_firewall_log(lines)
-    assert [(b.protocol, b.source, b.port, b.place) for b in out] == [
-        ("TCP", NET, 3389, "internet"),
-        ("ICMP", NET, None, "internet"),
-    ]
-    assert out[0].at == datetime(2026, 12, 11, 2, 14, 1).astimezone()  # the computer's own time
-
-
-def test_the_firewall_log_is_read_from_where_it_was_left_also_after_windows_starts_it_again(
-    tmp_path: Path,
-) -> None:
-    log = tmp_path / "firewall.log"
-    log.write_bytes(b"#Fields: a\none\ntwo\nthr")
-    lines, end = read_new_lines(log, 0)
-    assert lines == ["#Fields: a", "one", "two"] and end == len(b"#Fields: a\none\ntwo\n")
-    log.write_bytes(b"#Fields: a\none\ntwo\nthree\n")
-    assert read_new_lines(log, end) == (["three"], len(log.read_bytes()))
-    # Windows moved the full log to firewall.log.old and started again.
-    (tmp_path / "firewall.log.old").write_bytes(log.read_bytes() + b"four\n")
-    log.write_bytes(b"five\n")
-    assert read_new_lines(log, len(b"#Fields: a\none\ntwo\nthree\n")) == (["four", "five"], 5)
-
-
 def test_the_record_of_changes_counts_as_off_when_odd() -> None:
     assert parse_state(None) == AdminState(False, {})
     assert parse_state({"on": "yes"}).on is False
@@ -348,15 +277,12 @@ def test_the_record_of_changes_counts_as_off_when_odd() -> None:
         {
             "on": True,
             "at": "2026-12-11T09:00:00Z",
-            "sources": {"sign_ins": "ready", "firewall_log": "managed", "activity_log": "odd"},
+            "sources": {"sign_ins": "ready", "firewall_log": "ready", "activity_log": "odd"},
         }
     )
     assert state.on and state.since == datetime(2026, 12, 11, 9, tzinfo=UTC)
-    assert dict(state.sources) == {
-        "sign_ins": "ready",
-        "firewall_log": "managed",
-        "activity_log": "failed",
-    }
+    # A log from an older record is left out; an odd state counts as failed.
+    assert dict(state.sources) == {"sign_ins": "ready", "activity_log": "failed"}
 
 
 # ------------------------------------------------------------------ the scripts
@@ -383,8 +309,14 @@ def test_r7_administrator_mode_clears_no_log_and_runs_nothing_afterwards() -> No
     ):
         assert never not in text, never
     # It only changes what it writes down first, and "Off" reads that record.
-    assert text.index("save $r") < text.index("set-netfirewallprofile")
+    assert text.index("save $r") < text.index("auditpol /set")
     assert "$mode" in text and "validatepattern('^s-1-5-21-" in text
+
+
+def test_f8_is_left_out_administrator_mode_does_not_touch_the_firewall() -> None:
+    text = ADMIN_SCRIPT.read_text(encoding="ascii").lower()
+    for never in ("netfirewall", "netsh", "logblocked", "mpssvc", "0cce9225"):
+        assert never not in text, never
 
 
 def test_r11_the_activity_log_settings_record_nothing_about_files_and_make_no_lookups() -> None:
@@ -429,7 +361,7 @@ class FakeLogs(NetworkLogs):
             raise AdminError(self.problem)
         self.admin = AdminState(
             True,
-            {"sign_ins": "ready", "firewall_log": "ready", "activity_log": "not_available"},
+            {"sign_ins": "ready", "activity_log": "not_available"},
             NOW,
         )
         return self.admin
@@ -513,10 +445,9 @@ def test_r2_one_approval_then_the_logs_are_read_with_each_check(
             FailedSignIn(NOW + timedelta(seconds=i), 3, LAN, "KALI", "local_network", False)
             for i in range(12)
         ),
-        (Blocked(NOW, "TCP", NET, 3389, "internet"),),
         (Contact(NOW, UPDATER.path, "updater.exe", "203.0.113.7", 443, "internet"),),
         (Lookup(NOW, UPDATER.path, "updater.exe", "updates.example", ("203.0.113.7",)),),
-        {"sign_ins": "12", "firewall_log": "300"},
+        {"sign_ins": "12", "activity_log": "300"},
         (LogUnchecked("activity_log", "not_on"),),
     )
     client.post("/network-security/admin", json={"on": True})
@@ -533,7 +464,7 @@ def test_r2_one_approval_then_the_logs_are_read_with_each_check(
 
     client.post("/network-security/check", json={})
     wait(client, lambda s: idle(s) and len(logs.reads) > 1)
-    assert logs.reads[-1] == {"sign_ins": "12", "firewall_log": "300"}  # from where it was left
+    assert logs.reads[-1] == {"sign_ins": "12", "activity_log": "300"}  # from where it was left
 
     history = client.get("/network-security/history").json()
     assert history["keep_days"] == 14 and history["activity_log"] is False

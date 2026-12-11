@@ -329,18 +329,15 @@ const NetworkBurst = z.object({
   started_at: z.string(),
   ended_at: z.string(),
   minutes: z.number().int(),
-  ports: z.array(z.number().int()).optional(),
-  more_ports: z.number().int().optional(),
-  protocols: z.array(z.string()).optional(),
   logon_types: z.array(z.number().int()).optional(),
   unknown_accounts: z.number().int().optional(),
 });
-const NetworkSource = z.enum(["sign_ins", "firewall_log", "activity_log"]);
+const NetworkSource = z.enum(["sign_ins", "activity_log"]);
 /** Administrator mode (version 2): one approval for a few listed Windows changes. */
 export const NetworkAdmin = z.object({
   on: z.boolean(),
   since: z.string().nullish(),
-  sources: z.partialRecord(NetworkSource, z.enum(["ready", "managed", "not_available", "failed"])).optional(),
+  sources: z.partialRecord(NetworkSource, z.enum(["ready", "not_available", "failed"])).optional(),
   busy: z.enum(["on", "off"]).nullish(),
   problem: z.enum(["declined", "not_this_os", "failed", "timeout"]).nullish(),
 });
@@ -381,8 +378,6 @@ export const NetworkFinding = z.object({
     "share_unchecked",
     // Version 2, from the logs Windows writes (administrator mode).
     "failed_sign_ins",
-    "port_scan",
-    "blocked_knocks",
   ]),
   label: z.enum(["new", "changed", "listening", "firewall_off", "unchecked"]),
   first_seen: z.string(),
@@ -393,7 +388,7 @@ export const NetworkFinding = z.object({
   firewall: FirewallKind.nullish(),
   others_unknown: z.boolean().optional(),
   share: NetworkShare.nullish(),
-  /** failed_sign_ins, port_scan, blocked_knocks: the busiest stretch seen from one place. */
+  /** failed_sign_ins: the busiest stretch seen from one place. */
   burst: NetworkBurst.nullish(),
 });
 export type NetworkFinding = z.infer<typeof NetworkFinding>;

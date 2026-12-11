@@ -6,12 +6,7 @@ nothing is fetched while it runs, and no rule can run code (R10).
 * ``failed_sign_ins`` (F7): at least ``SIGN_IN_ATTEMPTS`` failed sign-ins from one place within
   ``SIGN_IN_WINDOW``, tried from another computer (over the network, or Remote Desktop). Typing a
   wrong PIN at this computer is not a finding: it says nothing about where an attempt came from.
-* ``port_scan`` (F8): one place tried at least ``SCAN_PORTS`` different closed ports within
-  ``SCAN_WINDOW``.
-* ``blocked_knocks`` (F8): one place was blocked at least ``KNOCKS`` times within ``KNOCK_WINDOW``,
-  and it was not a port scan.
-
-A burst can start in one check and end in the next, so the last ``RECENT`` of each log is kept
+A burst can start in one check and end in the next, so the last ``RECENT`` of the log is kept
 and read again with the new entries. A finding keeps the busiest stretch seen from its place; a
 later, separate stretch takes its place and is marked new again. Findings from the logs stay
 ``KEEP_DAYS`` after the stretch ended (R7).
@@ -25,14 +20,13 @@ read or kept (R11).
 import ipaddress
 import math
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PureWindowsPath
 
 from aios_backend.apps.network_security.rules import KEEP_DAYS, finding_id
 from aios_backend.apps.network_security.schemas import (
-    BlockedEvent,
     BurstOut,
     ConnectedOut,
     DestinationOut,
@@ -48,68 +42,42 @@ SIGN_IN_ATTEMPTS = 10
 SIGN_IN_WINDOW = timedelta(minutes=10)
 # 3: over the network (file sharing); 8: over the network, password in clear; 10: Remote Desktop.
 FROM_ELSEWHERE = frozenset({3, 8, 10})
-SCAN_PORTS = 10
-SCAN_WINDOW = timedelta(minutes=1)
-KNOCKS = 20
-KNOCK_WINDOW = timedelta(minutes=10)
 RECENT = timedelta(minutes=10)
 MAX_RECENT = 5_000
-MAX_PORTS = 20
-LOG_KINDS: frozenset[FindingKind] = frozenset({"failed_sign_ins", "port_scan", "blocked_knocks"})
+LOG_KINDS: frozenset[FindingKind] = frozenset({"failed_sign_ins"})
 MAX_PROGRAMS = 200
 MAX_DESTINATIONS = 100
 MAX_NAMES = 5
 NIGHT_HOURS = range(0, 6)
 
 
-@dataclass(frozen=True)
-class _Stretch:
-    events: Sequence[SignInEvent | BlockedEvent]
-    score: int
-
-
-def keep_recent(
-    old: Recent, sign_ins: Iterable[SignInEvent], blocked: Iterable[BlockedEvent]
-) -> Recent:
+def keep_recent(old: Recent, sign_ins: Iterable[SignInEvent]) -> Recent:
     """The last minutes kept from the check before, with this check's new entries: what the
     checks read. An entry read twice counts once."""
-    return Recent(
-        sign_ins=_unique([*old.sign_ins, *sign_ins]), blocked=_unique([*old.blocked, *blocked])
-    )
+    found = {e.model_dump_json(): e for e in [*old.sign_ins, *sign_ins]}
+    return Recent(sign_ins=sorted(found.values(), key=lambda e: e.at))
 
 
 def tail(recent: Recent) -> Recent:
-    """What the next check reads again: the last ``RECENT`` of each log, counted back from its
+    """What the next check reads again: the last ``RECENT`` of the log, counted back from its
     newest entry (not from now: the first read goes back a day)."""
-    return Recent(sign_ins=_last(recent.sign_ins), blocked=_last(recent.blocked))
-
-
-def _last[E: (SignInEvent, BlockedEvent)](events: list[E]) -> list[E]:
+    events = recent.sign_ins
     if not events:
-        return []
+        return Recent()
     since = events[-1].at - RECENT
-    return [e for e in events if e.at >= since][-MAX_RECENT:]
+    return Recent(sign_ins=[e for e in events if e.at >= since][-MAX_RECENT:])
 
 
-def _unique[E: (SignInEvent, BlockedEvent)](events: list[E]) -> list[E]:
-    found = {e.model_dump_json(): e for e in events}  # a re-read entry is one entry
-    return sorted(found.values(), key=lambda e: e.at)
-
-
-def _best[E: (SignInEvent, BlockedEvent)](
-    events: list[E], window: timedelta, score: Callable[[list[E]], int]
-) -> _Stretch | None:
-    """The stretch no longer than ``window`` with the highest ``score``."""
+def _busiest(events: list[SignInEvent], window: timedelta) -> list[SignInEvent]:
+    """The most entries within any stretch no longer than ``window``."""
     events = sorted(events, key=lambda e: e.at)
-    best: _Stretch | None = None
+    best: list[SignInEvent] = []
     start = 0
     for end in range(len(events)):
         while events[end].at - events[start].at > window:
             start += 1
-        part = events[start : end + 1]
-        value = score(part)
-        if best is None or value > best.score:
-            best = _Stretch(part, value)
+        if end + 1 - start > len(best):
+            best = events[start : end + 1]
     return best
 
 
@@ -117,10 +85,8 @@ def _minutes(a: datetime, b: datetime) -> int:
     return max(1, math.ceil((b - a).total_seconds() / 60))
 
 
-def _where(e: SignInEvent | BlockedEvent) -> str:
-    if isinstance(e, SignInEvent):
-        return e.source or (f"name:{e.workstation.lower()}" if e.workstation else "unknown")
-    return e.source
+def _where(e: SignInEvent) -> str:
+    return e.source or (f"name:{e.workstation.lower()}" if e.workstation else "unknown")
 
 
 def sign_in_bursts(events: Iterable[SignInEvent]) -> list[BurstOut]:
@@ -130,10 +96,9 @@ def sign_in_bursts(events: Iterable[SignInEvent]) -> list[BurstOut]:
             by_place[_where(e)].append(e)
     out = []
     for found in by_place.values():
-        best = _best(found, SIGN_IN_WINDOW, len)
-        if best is None or best.score < SIGN_IN_ATTEMPTS:
+        part = _busiest(found, SIGN_IN_WINDOW)
+        if len(part) < SIGN_IN_ATTEMPTS:
             continue
-        part = [e for e in best.events if isinstance(e, SignInEvent)]
         first, last = part[0], part[-1]
         names = Counter(e.workstation for e in part if e.workstation)
         out.append(
@@ -152,39 +117,6 @@ def sign_in_bursts(events: Iterable[SignInEvent]) -> list[BurstOut]:
     return out
 
 
-def blocked_bursts(events: Iterable[BlockedEvent]) -> list[tuple[FindingKind, BurstOut]]:
-    by_place: dict[str, list[BlockedEvent]] = defaultdict(list)
-    for e in events:
-        by_place[e.source].append(e)
-    out: list[tuple[FindingKind, BurstOut]] = []
-    for found in by_place.values():
-        scan = _best(found, SCAN_WINDOW, lambda part: len({e.port for e in part}))
-        if scan is not None and scan.score >= SCAN_PORTS:
-            out.append(("port_scan", _blocked_burst(scan.events)))
-            continue
-        knocks = _best(found, KNOCK_WINDOW, len)
-        if knocks is not None and knocks.score >= KNOCKS:
-            out.append(("blocked_knocks", _blocked_burst(knocks.events)))
-    return out
-
-
-def _blocked_burst(events: Sequence[SignInEvent | BlockedEvent]) -> BurstOut:
-    part = [e for e in events if isinstance(e, BlockedEvent)]
-    first, last = part[0], part[-1]
-    ports = sorted({e.port for e in part if e.port is not None})
-    return BurstOut(
-        source=first.source,
-        place=first.place,
-        count=len(part),
-        started_at=first.at,
-        ended_at=last.at,
-        minutes=_minutes(first.at, last.at),
-        ports=ports[:MAX_PORTS],
-        more_ports=max(0, len(ports) - MAX_PORTS),
-        protocols=sorted({e.protocol for e in part}),
-    )
-
-
 def log_findings(
     recent: Recent, before: list[FindingOut], now: datetime
 ) -> tuple[list[FindingOut], bool]:
@@ -192,10 +124,8 @@ def log_findings(
     one is new or marked new again."""
     kept = {f.id: f for f in before if f.kind in LOG_KINDS}
     fresh = False
-    found: list[tuple[FindingKind, BurstOut]] = [
-        ("failed_sign_ins", b) for b in sign_in_bursts(recent.sign_ins)
-    ] + blocked_bursts(recent.blocked)
-    for kind, burst in found:
+    kind: FindingKind = "failed_sign_ins"
+    for burst in sign_in_bursts(recent.sign_ins):
         place = burst.source or (f"name:{burst.workstation}" if burst.workstation else "unknown")
         fid = finding_id(f"{kind}:{place.lower()}")
         old = kept.get(fid)

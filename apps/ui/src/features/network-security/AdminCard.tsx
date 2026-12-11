@@ -10,7 +10,7 @@ import { NumberedList, SettingPanel } from '@/features/settings/SettingRow'
 import { ADMIN_PROBLEM, ADMIN_PROMISE, ADMIN_TEXT, SOURCE_STATE } from './words'
 
 const N = platform.network
-const SOURCES = ['sign_ins', 'firewall_log', 'activity_log'] as const
+const SOURCES = ['sign_ins', 'activity_log'] as const
 
 /**
  * Administrator mode (version 2): the listed changes to the OS, one button for the one approval, and

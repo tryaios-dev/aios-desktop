@@ -29,7 +29,6 @@ from aios_backend.apps.network_security import repository as repo
 from aios_backend.apps.network_security import rules, watch
 from aios_backend.apps.network_security.schemas import (
     AdminOut,
-    BlockedEvent,
     ExplainingOut,
     ExplanationOut,
     FindingOut,
@@ -402,11 +401,10 @@ class NetworkChecks:
                 UncheckedOut(part="logs", reason=u.reason, item=u.source) for u in logs.unchecked
             ]
             sign_ins = [SignInEvent.model_validate(asdict(e)) for e in logs.sign_ins or ()]
-            blocked = [BlockedEvent.model_validate(asdict(e)) for e in logs.blocked or ()]
         old = [f for f in kept.findings if f.kind in watch.LOG_KINDS]
         found, fresh = old, False
         if logs is not None:
-            read = watch.keep_recent(kept.recent, sign_ins, blocked)
+            read = watch.keep_recent(kept.recent, sign_ins)
             found, fresh = watch.log_findings(read, old, now)
             kept.recent = watch.tail(read)
         if fresh:

@@ -3,8 +3,7 @@
 # the Windows prompt. It makes only the listed changes, writes down each one with what was there
 # before, and "Off" puts back only what that record says AIOS changed (R7). It clears no log.
 #
-#   On:  firewall logging of blocked connections, into a folder of AIOS's own;
-#        auditing of failed sign-ins, if it is off;
+#   On:  auditing of failed sign-ins, if it is off;
 #        read access to the Security log for this person (by SID);
 #        Windows' built-in Sysmon with AIOS's settings, if Windows has it and no Sysmon runs
 #        (one that runs already, such as the company's, is only read, never changed);
@@ -24,7 +23,6 @@ $ProgressPreference = 'SilentlyContinue'
 
 $folder = Join-Path $env:ProgramData 'AIOS\network-security'
 $record = Join-Path $folder 'changes.json'
-$firewallLog = Join-Path $folder 'firewall.log'
 $sysmonConfig = Join-Path $PSScriptRoot 'network-sysmon.xml'
 # Auditing of sign-ins ("Logon"), named by its GUID: the same in every language.
 $logonAudit = '{0CCE9215-69AE-11D9-BED3-505054503030}'
@@ -38,8 +36,8 @@ function Save($r) {
   Move-Item -LiteralPath $tmp -Destination $record -Force
 }
 
-# The folder: administrators and Windows change it, the firewall writes its log in it, and the
-# person who approved may read it. Nobody else.
+# The folder: administrators and Windows change it, and the person who approved may read the
+# record. Nobody else.
 function MakeFolder {
   if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
   $acl = New-Object System.Security.AccessControl.DirectorySecurity
@@ -50,7 +48,6 @@ function MakeFolder {
   foreach ($who in @(
       @('S-1-5-18', 'FullControl'),  # SYSTEM
       @('S-1-5-32-544', 'FullControl'),  # Administrators
-      @('S-1-5-80-3088073201-1464728630-1879813800-1107566885-823218052', 'Modify'),  # NT SERVICE\MpsSvc
       @($UserSid, 'ReadAndExecute'))) {
     $sid = New-Object System.Security.Principal.SecurityIdentifier($who[0])
     $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
@@ -82,29 +79,9 @@ function SysmonService {
 function TurnOn {
   if (Test-Path -LiteralPath $record) { TurnOff }  # a record left from before: start clean
   MakeFolder
-  $r = [ordered]@{ version = 1; user = $UserSid; firewall = @(); audit = $null; channels = @();
+  $r = [ordered]@{ version = 1; user = $UserSid; audit = $null; channels = @();
                    sysmon = [ordered]@{ feature = $false; installed = $false }; sources = [ordered]@{} }
   Save $r  # written first, so a failure part-way still leaves what to put back
-
-  # Firewall logging of blocked connections. A company policy that sets logging wins over the
-  # computer's own settings: then it is the company's, and left as it is.
-  try {
-    $policy = @(Get-NetFirewallProfile -PolicyStore RSOP -ErrorAction SilentlyContinue |
-      Where-Object { [string]$_.LogBlocked -ne 'NotConfigured' -or [string]$_.LogFileName -ne 'NotConfigured' })
-    if ($policy.Count -gt 0) {
-      $r.sources.firewall_log = 'managed'
-    } else {
-      foreach ($p in @(Get-NetFirewallProfile -PolicyStore PersistentStore)) {
-        $r.firewall += [ordered]@{ name = [string]$p.Name; log_blocked = [string]$p.LogBlocked;
-          file = [string]$p.LogFileName; size_kb = [int64]$p.LogMaxSizeKilobytes }
-        Save $r
-        Set-NetFirewallProfile -PolicyStore PersistentStore -Name $p.Name -LogBlocked True `
-          -LogFileName $firewallLog -LogMaxSizeKilobytes 4096
-      }
-      $r.sources.firewall_log = 'ready'
-    }
-  } catch { $r.sources.firewall_log = 'failed' }
-  Save $r
 
   # Failed sign-ins: audited by default on Windows; switched on only if it is off.
   try {
@@ -176,14 +153,8 @@ function TurnOff {
   if ($r.audit) {
     try { auditpol /set /subcategory:$logonAudit /failure:disable | Out-Null } catch { $failed = $true }
   }
-  foreach ($p in @($r.firewall)) {
-    try {
-      Set-NetFirewallProfile -PolicyStore PersistentStore -Name $p.name -LogBlocked $p.log_blocked `
-        -LogFileName $p.file -LogMaxSizeKilobytes $p.size_kb
-    } catch { $failed = $true }
-  }
   if ($failed) { throw "off" }
-  # AIOS's own folder, with the firewall log AIOS asked for. No log of Windows' own is touched.
+  # AIOS's own folder, with the record. No log of Windows' own is touched.
   Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
 }
 

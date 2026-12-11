@@ -105,7 +105,7 @@ export class SimNetwork {
     this.admin = { ...this.admin, busy: on ? "on" : "off", problem: null };
     setTimeout(() => {
       this.admin = on
-        ? { on: true, since: new Date().toISOString(), sources: { sign_ins: "ready", firewall_log: "ready", activity_log: "ready" }, busy: null, problem: null }
+        ? { on: true, since: new Date().toISOString(), sources: { sign_ins: "ready", activity_log: "ready" }, busy: null, problem: null }
         : { on: false, since: null, sources: {}, busy: null, problem: null };
       if (!on) return;
       const ended = new Date(Date.now() - 8 * 3600_000);

@@ -57,7 +57,7 @@ export interface NetworkText {
   /** Version 2, administrator mode: the logs the OS writes, and the changes the one approval makes. */
   admin: {
     /** Each log, as the OS names it. */
-    logs: { sign_ins: string; firewall_log: string; activity_log: string };
+    logs: { sign_ins: string; activity_log: string };
     /** The listed changes, in the order they are made. */
     changes: string[];
     /** Where a person sees and controls how they sign in. */
@@ -121,11 +121,9 @@ const WINDOWS: PlatformText = {
     admin: {
       logs: {
         sign_ins: "Failed sign-ins (Windows' Security log)",
-        firewall_log: "Blocked connections (Windows Firewall's log)",
         activity_log: "Activity log (Sysmon, built into Windows 11)",
       },
       changes: [
-        "Windows Firewall writes the connections it blocks to a log, in a folder of AIOS's own.",
         "Windows notes failed sign-ins, if that is off. It is on by default.",
         "Your Windows account may read the Security log and the activity log.",
         "Windows 11's built-in Sysmon is switched on, with settings that note connections and site names only. If your organisation already runs Sysmon, AIOS only reads it.",

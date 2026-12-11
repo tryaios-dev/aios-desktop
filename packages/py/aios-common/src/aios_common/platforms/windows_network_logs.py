@@ -5,8 +5,7 @@
   writes what it changed to ``%ProgramData%\\AIOS\\network-security\\changes.json``, which only
   administrators can change and this person can read; switching off runs it again with "Off".
 * Reading, as a standard user (R9): failed sign-ins (Security log, 4625) and Sysmon's log (events
-  3 and 22) through ``network-logs.ps1``, from the record after the last one read; the firewall's
-  log of blocked connections straight from its file, from the byte after the last one read.
+  3 and 22) through ``network-logs.ps1``, from the record after the last one read.
 
 Nothing is logged here: addresses and program names are Restricted data (R4).
 """
@@ -25,12 +24,10 @@ from typing import Any, cast, get_args
 
 from aios_common.platforms.network import MAX_TEXT, place_of
 from aios_common.platforms.network_logs import (
-    FIRST_READ_HOURS,
     MAX_EVENTS,
     SOURCES,
     AdminError,
     AdminState,
-    Blocked,
     Contact,
     FailedSignIn,
     LogReading,
@@ -47,8 +44,6 @@ ADMIN_SCRIPT = HERE / "network-admin.ps1"
 LOGS_SCRIPT = HERE / "network-logs.ps1"
 # The approval and the changes: enabling Sysmon can take minutes on a slow disk.
 ADMIN_TIMEOUT_S = 15 * 60
-FIREWALL_LOG = "firewall.log"
-MAX_LINE = 2048
 _SOURCE_STATES = frozenset(get_args(SourceState))
 _ERROR_CANCELLED = 1223  # the person closed the prompt or said no
 
@@ -96,8 +91,8 @@ def _program(image: Any) -> tuple[str | None, str]:
 
 
 def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReading:
-    """``network-logs.ps1``'s answer (sign-ins and Sysmon) as a LogReading, without the firewall
-    log. Anything missing or odd counts as not read."""
+    """``network-logs.ps1``'s answer (sign-ins and Sysmon) as a LogReading. Anything missing or
+    odd counts as not read."""
     out_cursors = dict(cursors)
     unchecked: list[LogUnchecked] = []
     more: list[Source] = []
@@ -154,7 +149,7 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
         _cursor(data, "activity_log", out_cursors)
         if data.get("activity_log_more") is True:
             more.append("activity_log")
-    return LogReading(sign_ins, None, contacts, lookups, out_cursors, tuple(unchecked), tuple(more))
+    return LogReading(sign_ins, contacts, lookups, out_cursors, tuple(unchecked), tuple(more))
 
 
 def _reason(value: Any) -> Any:
@@ -178,95 +173,6 @@ def _addresses(results: Any) -> tuple[str, ...]:
         if place_of(address) is not None and any(ch.isdigit() for ch in address):
             out.append(address[:64])
     return tuple(out[:20])
-
-
-def parse_firewall_log(lines: list[str]) -> list[Blocked]:
-    """Lines of the firewall's log as the connections it blocked on their way in. The log's
-    times are this computer's local time. Broadcast and multicast are left out: devices on a
-    network send those to everyone, and they are not aimed at this computer."""
-    fields = [
-        "date",
-        "time",
-        "action",
-        "protocol",
-        "src-ip",
-        "dst-ip",
-        "src-port",
-        "dst-port",
-        "size",
-        "tcpflags",
-        "tcpsyn",
-        "tcpack",
-        "tcpwin",
-        "icmptype",
-        "icmpcode",
-        "info",
-        "path",
-    ]
-    out = []
-    for line in lines:
-        line = line.strip()
-        if line.startswith("#Fields:"):
-            fields = line.removeprefix("#Fields:").split()
-            continue
-        if not line or line.startswith("#"):
-            continue
-        row = dict(zip(fields, line.split(), strict=False))
-        if row.get("action") != "DROP" or row.get("path") != "RECEIVE":
-            continue
-        source, target = row.get("src-ip", ""), row.get("dst-ip", "")
-        place = place_of(source)
-        if place is None or _to_everyone(target):
-            continue
-        try:
-            at = datetime.strptime(f"{row['date']} {row['time']}", "%Y-%m-%d %H:%M:%S").astimezone()
-        except (KeyError, ValueError):
-            continue
-        protocol = row.get("protocol", "")[:8]
-        port = row.get("dst-port", "-")
-        out.append(Blocked(at, protocol, source[:64], int(port) if port.isdigit() else None, place))
-    return out
-
-
-def _to_everyone(address: str) -> bool:
-    import ipaddress
-
-    try:
-        ip = ipaddress.ip_address(address.split("%", 1)[0])
-    except ValueError:
-        return False
-    if ip.is_multicast or address == "255.255.255.255":
-        return True
-    return isinstance(ip, ipaddress.IPv4Address) and address.endswith(".255")
-
-
-def read_new_lines(path: Path, offset: int) -> tuple[list[str], int]:
-    """The whole lines after ``offset``, and the offset to start from next time. A file shorter
-    than ``offset`` was started again by Windows (the old one became ``<name>.old``): the rest of
-    the old one, then the new one from the start. Windows keeps the file under 4 MB (the size
-    administrator mode sets), so it is read in one go."""
-    lines: list[str] = []
-    size = path.stat().st_size
-    if size < offset:
-        old = path.with_name(path.name + ".old")
-        if old.is_file() and old.stat().st_size >= offset:
-            lines += _lines(old, offset, old.stat().st_size)[0]
-        offset = 0
-    found, end = _lines(path, offset, size)
-    return lines + found, end
-
-
-def _lines(path: Path, start: int, end: int) -> tuple[list[str], int]:
-    with path.open("rb") as f:
-        f.seek(start)
-        data = f.read(max(0, end - start))
-    cut = data.rfind(b"\n")
-    if cut < 0:
-        return [], start  # half a line: read with the rest next time
-    whole = data[: cut + 1]
-    return [
-        line.decode("utf-8", errors="replace")[:MAX_LINE] for line in whole.splitlines()
-    ], start + len(whole)
 
 
 class WindowsNetworkLogs(NetworkLogs):
@@ -295,69 +201,27 @@ class WindowsNetworkLogs(NetworkLogs):
         return state
 
     def read(self, cursors: Mapping[str, str], stop: threading.Event) -> LogReading:
-        state = self.state()
-        if not state.on:
+        if not self.state().on:
             return LogReading(
-                None,
                 None,
                 None,
                 None,
                 dict(cursors),
                 tuple(LogUnchecked(s, "not_on") for s in SOURCES),
             )
-        wanted = {k: v for k, v in cursors.items() if k in ("sign_ins", "activity_log")}
+        wanted = {k: v for k, v in cursors.items() if k in SOURCES}
         raw, reason = run_powershell(
             json.dumps({**wanted, "max": MAX_EVENTS}), stop, script=LOGS_SCRIPT
         )
         if raw is None:
-            base = LogReading(
-                None,
+            return LogReading(
                 None,
                 None,
                 None,
                 dict(cursors),
-                (LogUnchecked("sign_ins", reason), LogUnchecked("activity_log", reason)),
+                tuple(LogUnchecked(s, reason) for s in SOURCES),
             )
-        else:
-            base = parse_logs(raw, cursors)
-        blocked, firewall_unchecked, firewall_more = self._firewall(base.cursors)
-        return LogReading(
-            base.sign_ins,
-            blocked,
-            base.contacts,
-            base.lookups,
-            base.cursors,
-            base.unchecked + firewall_unchecked,
-            base.more + (("firewall_log",) if firewall_more else ()),
-        )
-
-    def _firewall(
-        self, cursors: dict[str, str]
-    ) -> tuple[tuple[Blocked, ...] | None, tuple[LogUnchecked, ...], bool]:
-        path = self.folder / FIREWALL_LOG
-        if not path.is_file():
-            # Logging on, but nothing blocked yet; or the company's logging: not ours to read.
-            state = self.state().sources.get("firewall_log")
-            if state == "ready":
-                return (), (), False
-            return None, (LogUnchecked("firewall_log", "not_on"),), False
-        start = cursors.get("firewall_log", "")
-        try:
-            lines, end = read_new_lines(path, int(start) if start.isdigit() else 0)
-        except PermissionError:
-            return None, (LogUnchecked("firewall_log", "access_denied"),), False
-        except OSError:
-            return None, (LogUnchecked("firewall_log", "failed"),), False
-        cursors["firewall_log"] = str(end)
-        found = parse_firewall_log(lines)
-        if not start.isdigit():  # the first read: only what is from the last day
-            newest = max((b.at for b in found), default=None)
-            if newest is not None:
-                found = [
-                    b for b in found if (newest - b.at).total_seconds() <= FIRST_READ_HOURS * 3600
-                ]
-        more = len(found) > MAX_EVENTS
-        return tuple(found[-MAX_EVENTS:]), (), more
+        return parse_logs(raw, cursors)
 
 
 # ---- the approval ------------------------------------------------------------------------------

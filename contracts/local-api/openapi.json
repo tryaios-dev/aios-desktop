@@ -159,7 +159,6 @@
             "additionalProperties": {
               "enum": [
                 "ready",
-                "managed",
                 "not_available",
                 "failed"
               ],
@@ -169,7 +168,6 @@
             "propertyNames": {
               "enum": [
                 "sign_ins",
-                "firewall_log",
                 "activity_log"
               ]
             },
@@ -360,11 +358,6 @@
             "title": "Minutes",
             "type": "integer"
           },
-          "more_ports": {
-            "default": 0,
-            "title": "More Ports",
-            "type": "integer"
-          },
           "place": {
             "anyOf": [
               {
@@ -379,22 +372,6 @@
               }
             ],
             "title": "Place"
-          },
-          "ports": {
-            "default": [],
-            "items": {
-              "type": "integer"
-            },
-            "title": "Ports",
-            "type": "array"
-          },
-          "protocols": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Protocols",
-            "type": "array"
           },
           "source": {
             "anyOf": [
@@ -7861,9 +7838,7 @@
               "firewall_off",
               "share_new",
               "share_unchecked",
-              "failed_sign_ins",
-              "port_scan",
-              "blocked_knocks"
+              "failed_sign_ins"
             ],
             "title": "Kind",
             "type": "string"

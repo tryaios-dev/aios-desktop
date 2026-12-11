@@ -108,7 +108,7 @@ class Platform(ABC):
 
     def network_logs(self) -> "NetworkLogs":
         """Network security version 2: administrator mode and the logs the OS itself writes
-        (failed sign-ins, blocked connections, the activity log), read without administrator
+        (failed sign-ins, the activity log), read without administrator
         rights once the person approved. Base: none."""
         from aios_common.platforms.network_logs import NetworkLogs
 

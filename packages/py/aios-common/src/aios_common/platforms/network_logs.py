@@ -1,10 +1,9 @@
 """Network security version 2: what the logs the OS itself writes say, and administrator mode.
 
-Version 1 reads what the computer shows right now. Version 2 also reads three logs the OS writes
+Version 1 reads what the computer shows right now. Version 2 also reads two logs the OS writes
 (R2), once a person has approved administrator mode:
 
 * failed sign-ins to this computer (F7);
-* connections the firewall blocked (F8);
 * the activity log (Windows' Sysmon, F6): which program connected to which address, and the site
   names it looked up.
 
@@ -25,12 +24,15 @@ from typing import Literal
 
 from aios_common.platforms.network import Place, Reason
 
-Source = Literal["sign_ins", "firewall_log", "activity_log"]
-SOURCES: tuple[Source, ...] = ("sign_ins", "firewall_log", "activity_log")
+# Connections the firewall blocked (F8) are not read: Windows' firewall log leaves out most
+# closed-port attempts and loses its permissions on every restart, and auditing them in the
+# Security log writes thousands of entries a day, pushing out older ones (R7).
+Source = Literal["sign_ins", "activity_log"]
+SOURCES: tuple[Source, ...] = ("sign_ins", "activity_log")
 # What administrator mode found for each log when it was switched on.
-# ``ready``: on, and readable by this person. ``managed``: the company manages it (left as it is).
+# ``ready``: on, and readable by this person (a Sysmon the company runs is read as it is).
 # ``not_available``: this version of the OS does not have it. ``failed``: could not be set up.
-SourceState = Literal["ready", "managed", "not_available", "failed"]
+SourceState = Literal["ready", "not_available", "failed"]
 # Why administrator mode could not be switched on or off.
 AdminProblem = Literal[
     "declined",  # the approval was not given (the prompt was closed or said no)
@@ -42,8 +44,6 @@ AdminProblem = Literal[
 # Enough for 15 minutes of a busy computer; more is cut and said (``more``).
 MAX_EVENTS = 5_000
 MAX_TEXT = 1024
-# How far back the first read of a log goes.
-FIRST_READ_HOURS = 24
 
 
 @dataclass(frozen=True)
@@ -56,17 +56,6 @@ class FailedSignIn:
     workstation: str | None  # the name the other computer gave itself; may be anything
     place: Place | None  # None: this computer
     unknown_account: bool  # the name typed is not an account here (a guess)
-
-
-@dataclass(frozen=True)
-class Blocked:
-    """A connection the firewall blocked on its way in."""
-
-    at: datetime
-    protocol: str  # "TCP", "UDP", "ICMP"
-    source: str
-    port: int | None  # None: ICMP
-    place: Place
 
 
 @dataclass(frozen=True)
@@ -104,7 +93,6 @@ class LogReading:
     with its reason in ``unchecked``; ``more``: entries left out past ``MAX_EVENTS``."""
 
     sign_ins: tuple[FailedSignIn, ...] | None
-    blocked: tuple[Blocked, ...] | None
     contacts: tuple[Contact, ...] | None
     lookups: tuple[Lookup, ...] | None
     cursors: dict[str, str] = field(default_factory=dict)
@@ -153,7 +141,6 @@ class NetworkLogs:
 
     def read(self, cursors: Mapping[str, str], stop: threading.Event) -> LogReading:
         return LogReading(
-            None,
             None,
             None,
             None,

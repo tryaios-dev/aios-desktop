@@ -29,8 +29,6 @@ FindingKind = Literal[
     "share_unchecked",  # a shared folder whose permissions could not be read
     # Version 2, from the logs Windows writes (administrator mode):
     "failed_sign_ins",  # a burst of failed sign-ins to this computer from one place (F7)
-    "port_scan",  # one place tried many closed ports in a short time (F8)
-    "blocked_knocks",  # one place was blocked again and again (F8)
 ]
 # How the finding is marked. "new": not there at the last check. "changed": was different.
 Label = Literal["new", "changed", "listening", "firewall_off", "unchecked"]
@@ -123,10 +121,7 @@ class BurstOut(BaseModel):
     started_at: datetime
     ended_at: datetime
     minutes: int  # how long the stretch lasted, rounded up
-    ports: list[int] = []  # the closed ports it tried (port_scan, blocked_knocks), at most 20
-    more_ports: int = 0
-    protocols: list[str] = []
-    # How the sign-ins were tried (failed_sign_ins): 3 file sharing, 8 clear-text, 10 Remote
+    # How the sign-ins were tried: 3 file sharing, 8 clear-text, 10 Remote
     # Desktop.
     logon_types: list[int] = []
     unknown_accounts: int = 0  # of ``count``, names that are not an account here
@@ -146,7 +141,7 @@ class FindingOut(BaseModel):
     # Whether another maker's firewall could be read (firewall_off): if not, it is not certain.
     others_unknown: bool = False
     share: ShareOut | None = None
-    burst: BurstOut | None = None  # failed_sign_ins, port_scan, blocked_knocks
+    burst: BurstOut | None = None  # failed_sign_ins
 
 
 class ExplanationOut(BaseModel):
@@ -258,9 +253,8 @@ class Kept(BaseModel):
     # when that was (rules.baseline). None in a file from before: the last check is used.
     baseline: SnapshotOut | None = None
     read_at: dict[Part, datetime] = {}
-    # Version 2. Where each log was read up to (a record number, or a byte in the firewall's
-    # file), the last minutes of each log (a burst across two checks is still one burst), and
-    # each program's history.
+    # Version 2. Where each log was read up to (a record number), the last minutes of failed
+    # sign-ins (a burst across two checks is still one burst), and each program's history.
     cursors: dict[str, str] = {}
     recent: "Recent" = Field(default_factory=lambda: Recent())
     history: list[ProgramHistoryOut] = []
@@ -276,17 +270,8 @@ class SignInEvent(BaseModel):
     unknown_account: bool
 
 
-class BlockedEvent(BaseModel):
-    at: datetime
-    protocol: str
-    source: str
-    port: int | None
-    place: Place
-
-
 class Recent(BaseModel):
     sign_ins: list[SignInEvent] = []
-    blocked: list[BlockedEvent] = []
 
 
 Kept.model_rebuild()

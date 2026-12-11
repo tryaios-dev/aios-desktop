@@ -9,7 +9,7 @@ import type { NetworkFinding as LiveFinding, NetworkSnapshot as LiveSnapshot } f
 import { pluralise, relativeTime } from '@/lib/format'
 import { platform } from '@/lib/platform'
 import type { ConnectedProgram, FindingSubject, ListeningProgram, NetworkAddress, NetworkFinding, NetworkSnapshot, SharedFolder, UncheckedItem } from '@/lib/types'
-import { addressWords, CHECK_PARTS, COULD_NOT_CHECK, LISTENING_MEANS, PLACE, placesWords, PORT_MEANS } from './words'
+import { addressWords, CHECK_PARTS, COULD_NOT_CHECK, LISTENING_MEANS, PLACE, placesWords } from './words'
 
 type LiveProgram = NonNullable<LiveFinding['program']>
 type LiveShare = NonNullable<LiveFinding['share']>
@@ -307,39 +307,6 @@ function failedSignIns(b: LiveBurst): Words {
   }
 }
 
-function blockedBurst(f: LiveFinding, b: LiveBurst): Words {
-  const ports = b.ports ?? []
-  const many = ports.length + (b.more_ports ?? 0)
-  const local = b.place === 'local_network'
-  const portsText = ports.map(String).join(', ') + (b.more_ports ? ` and ${b.more_ports} more` : '')
-  const knocks = f.kind === 'blocked_knocks'
-  const where = fromWhere(b)
-  return {
-    subject: 'blocked',
-    sentence: knocks
-      ? `${N.firewall} turned away ${b.count} attempts from ${where} in ${pluralise(b.minutes, 'minute')}.`
-      : `${where.charAt(0).toUpperCase()}${where.slice(1)} tried ${many} different closed ports on this computer in ${pluralise(b.minutes, 'minute')}.`,
-    first_step: local ? 'Find that device.' : 'Check what your router lets in.',
-    facts: [
-      { k: knocks ? 'Attempts turned away' : 'Closed ports tried', v: String(knocks ? b.count : many) },
-      ...burstFacts(b),
-      { k: ports.length === 1 ? 'Port' : 'Ports', v: portsText || 'None given', mono: true },
-      { k: 'Kind', v: (b.protocols ?? []).join(', ') || 'Not given', mono: true },
-    ],
-    why: knocks
-      ? `A device kept trying the same ${ports.length === 1 ? 'door' : 'doors'}, and ${N.firewall} turned it away each time. Often that is a device whose app expects this computer to answer, such as an old printer or a game. Sometimes it is something trying its luck.`
-      : `${PORT_MEANS} Trying many closed ones in a row is how a device looks for one that is open. Ordinary programs do not do that.`,
-    certain: `${N.firewall} blocked connections from this address to these ports.`,
-    not_verified: 'who was behind it, or why. These were blocked; AIOS does not see what other devices do with each other.',
-    steps: [
-      ...(local ? [FIND_DEVICE] : ['If this computer is reached from the internet on purpose (a game, a home server), check which ports your router passes on to it and close the ones you do not use.']),
-      `Keep ${N.firewall} on for every kind of network, in ${N.securityApp} › ${N.firewallPage}.`,
-      ASK,
-    ],
-    rows: [],
-  }
-}
-
 const UNKNOWN: Words = {
   subject: 'program' as FindingSubject,
   sentence: 'Something the last check flagged.',
@@ -359,7 +326,6 @@ export function findingView(f: LiveFinding): NetworkFinding {
   else if (f.kind === 'firewall_off') words = firewallOff(f)
   else if ((f.kind === 'share_new' || f.kind === 'share_unchecked') && f.share) words = shareFinding(f, f.share)
   else if (f.kind === 'failed_sign_ins' && f.burst) words = failedSignIns(f.burst)
-  else if ((f.kind === 'port_scan' || f.kind === 'blocked_knocks') && f.burst) words = blockedBurst(f, f.burst)
   return { id: f.id, label: f.label, first_seen: f.first_seen, last_seen: f.last_seen, ...words }
 }
 

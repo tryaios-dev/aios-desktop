@@ -63,7 +63,6 @@ export const SUBJECT_ART: Record<FindingSubject, string> = {
   firewall: ART.settings,
   share: ART.folder,
   sign_in: ART.lock,
-  blocked: ART.privacy,
 }
 
 export const PLACE: Record<NetworkPlace, string> = { internet: 'Internet', local_network: 'Your network' }
@@ -127,7 +126,7 @@ export function networkSummary({ on, snapshot, findings, checking, deleted }: { 
 
 /* ---------------- Version 2: administrator mode and history ---------------- */
 
-export const ADMIN_TEXT = `Reads three logs that ${platform.os} itself writes, so Network security can also flag failed sign-ins and repeated blocked connections, and keep each program's history. It needs one approval from an administrator for the changes below. AIOS still sends nothing out, and nothing of AIOS's runs as administrator.`
+export const ADMIN_TEXT = `Reads two logs that ${platform.os} itself writes, so Network security can also flag failed sign-ins and keep each program's history. It needs one approval from an administrator for the changes below. AIOS still sends nothing out, and nothing of AIOS's runs as administrator.`
 
 /** What the approval does not do, said next to the button. */
 export const ADMIN_PROMISE = `Switching off puts back only what AIOS changed. It clears no log of ${platform.os} or your organisation.`
@@ -146,7 +145,6 @@ export const ADMIN_PROBLEM = {
 /** What administrator mode found for each log. */
 export const SOURCE_STATE = {
   ready: { text: 'Being read', tone: 'green' },
-  managed: { text: 'Managed by your organisation', tone: 'slate' },
   not_available: { text: `Not in this version of ${platform.os}`, tone: 'slate' },
   failed: { text: COULD_NOT_CHECK, tone: 'slate' },
 } as const
