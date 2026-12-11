@@ -269,7 +269,7 @@ export type SkillFileCheck = z.infer<typeof SkillFileCheck>;
  * Network security (services/backend/aios_backend/apps/network_security/schemas.py). The backend
  * sends what was read and which rule made each finding; the UI writes every sentence.
  */
-const NetworkPart = z.enum(["connected", "listening", "firewall", "sharing"]);
+const NetworkPart = z.enum(["connected", "listening", "firewall", "sharing", "logs"]);
 const NetworkPublisher = z.object({
   status: z.enum(["named", "none", "invalid", "unknown"]),
   name: z.string().nullish(),
@@ -314,12 +314,60 @@ export const NetworkSnapshot = z.object({
   unchecked: z.array(
     z.object({
       part: NetworkPart,
-      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed"]),
+      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed", "not_on"]),
       item: z.string().nullish(),
     }),
   ),
 });
 export type NetworkSnapshot = z.infer<typeof NetworkSnapshot>;
+const NetworkPlace = z.enum(["internet", "local_network"]);
+const NetworkBurst = z.object({
+  source: z.string().nullable(),
+  place: NetworkPlace.nullable(),
+  workstation: z.string().nullish(),
+  count: z.number().int(),
+  started_at: z.string(),
+  ended_at: z.string(),
+  minutes: z.number().int(),
+  logon_types: z.array(z.number().int()).optional(),
+  unknown_accounts: z.number().int().optional(),
+});
+const NetworkSource = z.enum(["sign_ins", "activity_log"]);
+/** Administrator mode (version 2): one approval for a few listed Windows changes. */
+export const NetworkAdmin = z.object({
+  on: z.boolean(),
+  since: z.string().nullish(),
+  sources: z.partialRecord(NetworkSource, z.enum(["ready", "not_available", "failed"])).optional(),
+  busy: z.enum(["on", "off"]).nullish(),
+  problem: z.enum(["declined", "not_this_os", "failed", "timeout"]).nullish(),
+});
+export type NetworkAdmin = z.infer<typeof NetworkAdmin>;
+/** Where each program connected over the last 14 days (version 2, F6). */
+export const NetworkHistory = z.object({
+  programs: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      path: z.string().nullable(),
+      destinations: z.array(
+        z.object({
+          address: z.string(),
+          port: z.number().int(),
+          place: NetworkPlace,
+          names: z.array(z.string()).optional(),
+          first_seen: z.string(),
+          last_seen: z.string(),
+          days: z.record(z.string(), z.number().int()).optional(),
+          night: z.number().int().optional(),
+        }),
+      ),
+      more_destinations: z.number().int().optional(),
+    }),
+  ),
+  activity_log: z.boolean(),
+  keep_days: z.number().int(),
+});
+export type NetworkHistory = z.infer<typeof NetworkHistory>;
 export const NetworkFinding = z.object({
   id: z.string(),
   kind: z.enum([
@@ -328,6 +376,8 @@ export const NetworkFinding = z.object({
     "firewall_off",
     "share_new",
     "share_unchecked",
+    // Version 2, from the logs Windows writes (administrator mode).
+    "failed_sign_ins",
   ]),
   label: z.enum(["new", "changed", "listening", "firewall_off", "unchecked"]),
   first_seen: z.string(),
@@ -338,6 +388,8 @@ export const NetworkFinding = z.object({
   firewall: FirewallKind.nullish(),
   others_unknown: z.boolean().optional(),
   share: NetworkShare.nullish(),
+  /** failed_sign_ins: the busiest stretch seen from one place. */
+  burst: NetworkBurst.nullish(),
 });
 export type NetworkFinding = z.infer<typeof NetworkFinding>;
 export const NetworkState = z.object({
@@ -359,11 +411,11 @@ export const NetworkState = z.object({
   explaining: z.object({ finding_id: z.string(), text: z.string() }).nullable(),
   unseen: z.boolean(),
   failed_at: z.string().nullable(),
-  recheck: z
-    .object({ finding_id: z.string(), result: z.enum(["still", "gone", "failed"]), at: z.string() })
-    .nullable(),
+  recheck: z.object({ finding_id: z.string(), result: z.enum(["still", "gone", "failed"]), at: z.string() }).nullable(),
   interval_s: z.number().int(),
   keep_days: z.number().int(),
+  /** Missing (an older backend): off. */
+  admin: NetworkAdmin.optional(),
 });
 export type NetworkState = z.infer<typeof NetworkState>;
 
@@ -672,7 +724,12 @@ export const Conversation = z.object({
 export type Conversation = z.infer<typeof Conversation>;
 
 export const ConversationPatch = z
-  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100), web_search: z.boolean() })
+  .object({
+    title: z.string().min(1).max(500),
+    archived: z.boolean(),
+    model_id: z.string().min(1).max(100),
+    web_search: z.boolean(),
+  })
   .partial()
   .strict();
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
@@ -920,7 +977,6 @@ export const MaskingTerm = z.object({
   created_at: z.string(),
 });
 export type MaskingTerm = z.infer<typeof MaskingTerm>;
-
 
 export const Exchange = z.object({ user: Message.nullable(), assistant: Message });
 export type Exchange = z.infer<typeof Exchange>;
@@ -1410,7 +1466,10 @@ export interface AiosBridge {
       searchId?: string,
     ): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
-    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] }): Promise<SearchSuggestion>;
+    searchSuggest(
+      id: string,
+      input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] },
+    ): Promise<SearchSuggestion>;
     /** Search the web for exactly the words the person checked. */
     searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
     /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer).
@@ -1495,6 +1554,10 @@ export interface AiosBridge {
     explain(findingId: string): Promise<NetworkState>;
     /** Deletes every finding and explanation kept. */
     deleteFindings(): Promise<void>;
+    /** Administrator mode on or off: Windows asks for the approval; returns at once. */
+    setAdmin(on: boolean): Promise<NetworkState>;
+    /** Where each program connected over the last 14 days. */
+    history(): Promise<NetworkHistory>;
   };
   /** My secure knowledge: documents copied into the encrypted store and read so the AI can use them. */
   knowledge: {

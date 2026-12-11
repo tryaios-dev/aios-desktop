@@ -986,6 +986,8 @@ export const simBridge: AiosBridge = {
       simNetwork.deleteFindings();
       record("skill_findings_deleted", { actor: "user", payload: { skill_id: "network-security", version: "1.0", own: false } });
     },
+    setAdmin: async (on) => simNetwork.setAdmin(on),
+    history: async () => simNetwork.history(),
   },
   knowledge: {
     list: async () => [...state.knowledge].reverse(),

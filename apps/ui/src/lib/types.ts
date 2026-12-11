@@ -751,7 +751,7 @@ export interface NetworkSnapshot {
 export type FindingLabel = 'new' | 'changed' | 'listening' | 'firewall_off' | 'unchecked'
 
 /** What a finding is about, for its icon. */
-export type FindingSubject = 'program' | 'listening' | 'firewall' | 'share'
+export type FindingSubject = 'program' | 'listening' | 'firewall' | 'share' | 'sign_in'
 
 export interface NetworkFinding {
   id: string

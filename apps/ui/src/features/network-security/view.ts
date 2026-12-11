@@ -6,6 +6,7 @@
  * `@/lib/platform`. The steps are what a person does in the OS: AIOS changes nothing.
  */
 import type { NetworkFinding as LiveFinding, NetworkSnapshot as LiveSnapshot } from '@aios/bridge-contract'
+import { pluralise, relativeTime } from '@/lib/format'
 import { platform } from '@/lib/platform'
 import type { ConnectedProgram, FindingSubject, ListeningProgram, NetworkAddress, NetworkFinding, NetworkSnapshot, SharedFolder, UncheckedItem } from '@/lib/types'
 import { addressWords, CHECK_PARTS, COULD_NOT_CHECK, LISTENING_MEANS, PLACE, placesWords } from './words'
@@ -13,6 +14,7 @@ import { addressWords, CHECK_PARTS, COULD_NOT_CHECK, LISTENING_MEANS, PLACE, pla
 type LiveProgram = NonNullable<LiveFinding['program']>
 type LiveShare = NonNullable<LiveFinding['share']>
 type LiveAccess = NonNullable<LiveShare['file_access']>[number]
+type LiveBurst = NonNullable<LiveFinding['burst']>
 
 const N = platform.network
 
@@ -94,10 +96,14 @@ function share(s: LiveShare): SharedFolder {
 
 /* ---------------- Could not check ---------------- */
 
-const PART_LABEL = Object.fromEntries(CHECK_PARTS.map((p) => [p.id, p.label])) as Record<(typeof CHECK_PARTS)[number]['id'], string>
+const PART_LABEL: Record<LiveSnapshot['unchecked'][number]['part'], string> = {
+  ...(Object.fromEntries(CHECK_PARTS.map((p) => [p.id, p.label])) as Record<(typeof CHECK_PARTS)[number]['id'], string>),
+  logs: `${platform.os}'s own logs`,
+}
 
 function uncheckedWhat(u: LiveSnapshot['unchecked'][number]): string {
   if (!u.item) return PART_LABEL[u.part]
+  if (u.part === 'logs') return N.admin.logs[u.item as keyof typeof N.admin.logs] ?? PART_LABEL.logs
   if (u.part === 'firewall') {
     if (u.item === 'other_firewalls') return 'Whether another firewall is on'
     const network = N.networks[u.item as keyof typeof N.networks]
@@ -254,6 +260,53 @@ function shareFinding(f: LiveFinding, s: LiveShare): Words {
   }
 }
 
+/* ---------------- Version 2: from the OS's own logs ---------------- */
+
+/** How a sign-in was tried, by the OS's logon type. */
+const SIGN_IN_HOW: Record<number, string> = {
+  3: 'File sharing or another sign-in over the network',
+  8: 'A sign-in over the network with the password sent in clear',
+  10: N.remoteDesktop,
+}
+
+const fromWhere = (b: LiveBurst) => (b.place === 'local_network' ? 'one device on your network' : b.place === 'internet' ? 'one address on the internet' : 'another computer')
+
+const burstFacts = (b: LiveBurst) => [
+  ...(b.source ? [{ k: 'From', v: `${b.source} (${b.place ? PLACE[b.place] : 'Not given'})`, mono: true }] : []),
+  { k: 'When', v: `${relativeTime(b.ended_at)}, over ${pluralise(b.minutes, 'minute')}` },
+]
+
+const FIND_DEVICE = 'Find the device with this address: your router lists the devices connected to it, by address and name.'
+const ASK = 'Not sure what it is? Ask whoever looks after this computer or your network.'
+
+function failedSignIns(b: LiveBurst): Words {
+  const types = b.logon_types ?? []
+  const how = types.map((t) => SIGN_IN_HOW[t]).filter(Boolean)
+  const local = b.place === 'local_network'
+  const steps: string[] = []
+  if (local) steps.push(FIND_DEVICE)
+  if (types.includes(10)) steps.push(`${N.remoteDesktop} not needed? Switch it off in ${N.remoteDesktopPage}.`)
+  if (types.includes(3)) steps.push(`File sharing not needed? Switch ${N.fileSharing} off in ${N.sharingPage}.`)
+  steps.push(`Make sure your account has a long password, not only a PIN, in ${N.admin.signInPage}.`, ASK)
+  return {
+    subject: 'sign_in',
+    sentence: `${b.count} failed sign-in attempts to this computer in ${pluralise(b.minutes, 'minute')}, from ${fromWhere(b)}.`,
+    first_step: local ? 'Find that device.' : 'Switch off what lets other computers sign in, if you do not use it.',
+    facts: [
+      { k: 'Failed attempts', v: String(b.count) },
+      ...burstFacts(b),
+      ...(b.workstation ? [{ k: 'The name it gave itself', v: b.workstation, mono: true }] : []),
+      { k: 'How', v: how.length ? how.join('; ') : 'Over the network' },
+      { k: 'Names tried that are not accounts here', v: `${b.unknown_accounts ?? 0} of ${b.count}` },
+    ],
+    why: 'Someone or something tried to sign in to this computer from another device, many times in a short time. A wrong password now and then is normal. This many from one place in minutes is not how a person signs in.',
+    certain: `${platform.os} noted these failed sign-ins, from this address, at this time.`,
+    not_verified: 'who or what was behind them, and whether a later attempt worked. AIOS reads failed sign-ins only, and never the names typed.',
+    steps,
+    rows: [],
+  }
+}
+
 const UNKNOWN: Words = {
   subject: 'program' as FindingSubject,
   sentence: 'Something the last check flagged.',
@@ -272,6 +325,7 @@ export function findingView(f: LiveFinding): NetworkFinding {
   else if (f.kind === 'listening_on_network' && f.program) words = listeningOnNetwork(f, f.program)
   else if (f.kind === 'firewall_off') words = firewallOff(f)
   else if ((f.kind === 'share_new' || f.kind === 'share_unchecked') && f.share) words = shareFinding(f, f.share)
+  else if (f.kind === 'failed_sign_ins' && f.burst) words = failedSignIns(f.burst)
   return { id: f.id, label: f.label, first_seen: f.first_seen, last_seen: f.last_seen, ...words }
 }
 

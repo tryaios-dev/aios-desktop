@@ -115,7 +115,9 @@ def _environment() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
 
 
-def run_powershell(stdin: str, stop: threading.Event) -> tuple[dict[str, Any] | None, Reason]:
+def run_powershell(
+    stdin: str, stop: threading.Event, script: Path = SCRIPT_PATH
+) -> tuple[dict[str, Any] | None, Reason]:
     """The script's answer, or None and why not. Ended at once when ``stop`` is set."""
     try:
         proc = subprocess.Popen(  # noqa: S603 - a fixed program and a fixed script
@@ -127,7 +129,7 @@ def run_powershell(stdin: str, stop: threading.Event) -> tuple[dict[str, Any] | 
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
-                str(SCRIPT_PATH),
+                str(script),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

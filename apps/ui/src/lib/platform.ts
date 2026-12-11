@@ -53,7 +53,16 @@ export interface NetworkText {
   /** Who can open a folder, named by the account's SID (the same in every language). */
   accounts: Record<string, string>;
   /** Why something could not be read, by the backend's reason code. */
-  reasons: { needs_administrator: string; access_denied: string; not_this_os: string; timeout: string; failed: string };
+  reasons: { needs_administrator: string; access_denied: string; not_this_os: string; timeout: string; failed: string; not_on: string };
+  /** Version 2, administrator mode: the logs the OS writes, and the changes the one approval makes. */
+  admin: {
+    /** Each log, as the OS names it. */
+    logs: { sign_ins: string; activity_log: string };
+    /** The listed changes, in the order they are made. */
+    changes: string[];
+    /** Where a person sees and controls how they sign in. */
+    signInPage: string;
+  };
 }
 
 const WINDOWS: PlatformText = {
@@ -102,11 +111,24 @@ const WINDOWS: PlatformText = {
     },
     reasons: {
       needs_administrator:
-        "Windows shows this only to an administrator. AIOS never asks for administrator rights, so it could not read it.",
+        "Windows shows this only to an administrator, so AIOS could not read it. Administrator mode does not change that: it reads only the logs it lists.",
       access_denied: "Windows did not let AIOS read it.",
       not_this_os: "Only Windows has this, and this computer is not running Windows.",
       timeout: "Windows did not answer in time. The next check tries again.",
       failed: "Windows answered with an error. The next check tries again.",
+      not_on: "Administrator mode is off, or Windows does not write this log here.",
+    },
+    admin: {
+      logs: {
+        sign_ins: "Failed sign-ins (Windows' Security log)",
+        activity_log: "Activity log (Sysmon, built into Windows 11)",
+      },
+      changes: [
+        "Windows notes failed sign-ins, if that is off. It is on by default.",
+        "Your Windows account may read the Security log and the activity log.",
+        "Windows 11's built-in Sysmon is switched on, with settings that note connections and site names only. If your organisation already runs Sysmon, AIOS only reads it.",
+      ],
+      signInPage: "Settings › Accounts › Sign-in options",
     },
   },
 };

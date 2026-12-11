@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NetworkState } from "@aios/bridge-contract";
+import { NetworkHistory, NetworkState } from "@aios/bridge-contract";
 import type { Handler } from "./index.js";
 
 const FindingId = z.string().regex(/^[0-9a-f]{16}$/);
@@ -22,4 +22,8 @@ export const networkSecurityHandlers: Record<string, Handler> = {
   "networkSecurity.deleteFindings": async (b) => {
     await b.client.request("DELETE", "/network-security/findings");
   },
+  "networkSecurity.setAdmin": async (b, on) =>
+    NetworkState.parse(await b.client.request("POST", "/network-security/admin", { on: z.boolean().parse(on) })),
+  "networkSecurity.history": async (b) =>
+    NetworkHistory.parse(await b.client.request("GET", "/network-security/history")),
 };

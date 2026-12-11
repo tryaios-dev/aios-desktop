@@ -45,7 +45,7 @@ KEEP_DAYS = 14
 # Remote Desktop, VNC, remote PowerShell.
 REMOTE_ACCESS_PORTS = frozenset({21, 22, 23, 139, 445, 3389, 5900, 5985, 5986})
 NO_PUBLISHER = frozenset({"none", "invalid"})
-_ORDER: dict[Label, int] = {
+ORDER: dict[Label, int] = {
     "new": 0,
     "changed": 1,
     "firewall_off": 2,
@@ -244,4 +244,4 @@ def findings(
             elif share.share_access is None or share.file_access is None:
                 add(f"share_unchecked:{name}", "share_unchecked", "unchecked", share=share)
 
-    return sorted(out, key=lambda f: (_ORDER[f.label], f.first_seen))
+    return sorted(out, key=lambda f: (ORDER[f.label], f.first_seen))

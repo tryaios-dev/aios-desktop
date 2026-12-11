@@ -91,6 +91,96 @@
         "title": "AddFolderIn",
         "type": "object"
       },
+      "AdminIn": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "AdminIn",
+        "type": "object"
+      },
+      "AdminOut": {
+        "description": "Administrator mode (version 2): one approval for a few listed Windows changes.",
+        "properties": {
+          "busy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "on",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busy"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declined",
+                  "not_this_os",
+                  "failed",
+                  "timeout"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "sources": {
+            "additionalProperties": {
+              "enum": [
+                "ready",
+                "not_available",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "propertyNames": {
+              "enum": [
+                "sign_ins",
+                "activity_log"
+              ]
+            },
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "AdminOut",
+        "type": "object"
+      },
       "AllowlistEntry": {
         "properties": {
           "enabled": {
@@ -242,6 +332,89 @@
           "run_at"
         ],
         "title": "BenchmarkOut",
+        "type": "object"
+      },
+      "BurstOut": {
+        "description": "What a finding from the logs is about: the busiest stretch seen from one place.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "logon_types": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Logon Types",
+            "type": "array"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "enum": [
+                  "internet",
+                  "local_network"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "unknown_accounts": {
+            "default": 0,
+            "title": "Unknown Accounts",
+            "type": "integer"
+          },
+          "workstation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workstation"
+          }
+        },
+        "required": [
+          "source",
+          "place",
+          "count",
+          "started_at",
+          "ended_at",
+          "minutes"
+        ],
+        "title": "BurstOut",
         "type": "object"
       },
       "CatalogueCheckIn": {
@@ -1071,6 +1244,67 @@
           "backups"
         ],
         "title": "DataPaths",
+        "type": "object"
+      },
+      "DestinationOut": {
+        "description": "Where one program connected, over the last 14 days (F6).",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "days": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Days",
+            "type": "object"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "night": {
+            "default": 0,
+            "title": "Night",
+            "type": "integer"
+          },
+          "place": {
+            "enum": [
+              "internet",
+              "local_network"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "port",
+          "place",
+          "first_seen",
+          "last_seen"
+        ],
+        "title": "DestinationOut",
         "type": "object"
       },
       "DeviationApproval": {
@@ -2390,6 +2624,32 @@
           "version"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HistoryOut": {
+        "properties": {
+          "activity_log": {
+            "title": "Activity Log",
+            "type": "boolean"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramHistoryOut"
+            },
+            "title": "Programs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "programs",
+          "activity_log",
+          "keep_days"
+        ],
+        "title": "HistoryOut",
         "type": "object"
       },
       "ImportOut": {
@@ -4414,6 +4674,9 @@
             "title": "Added",
             "type": "boolean"
           },
+          "admin": {
+            "$ref": "#/components/schemas/AdminOut"
+          },
           "explaining": {
             "anyOf": [
               {
@@ -4509,7 +4772,8 @@
           "failed_at",
           "recheck",
           "interval_s",
-          "keep_days"
+          "keep_days",
+          "admin"
         ],
         "title": "NetworkStateOut",
         "type": "object"
@@ -4670,6 +4934,49 @@
           "providers"
         ],
         "title": "PriceListOut",
+        "type": "object"
+      },
+      "ProgramHistoryOut": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationOut"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "more_destinations": {
+            "default": 0,
+            "title": "More Destinations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path",
+          "destinations"
+        ],
+        "title": "ProgramHistoryOut",
         "type": "object"
       },
       "ProgramOut": {
@@ -5567,7 +5874,8 @@
               "connected",
               "listening",
               "firewall",
-              "sharing"
+              "sharing",
+              "logs"
             ],
             "title": "Part",
             "type": "string"
@@ -5578,7 +5886,8 @@
                 "connected",
                 "listening",
                 "firewall",
-                "sharing"
+                "sharing",
+                "logs"
               ],
               "type": "string"
             },
@@ -7028,7 +7337,8 @@
               "connected",
               "listening",
               "firewall",
-              "sharing"
+              "sharing",
+              "logs"
             ],
             "title": "Part",
             "type": "string"
@@ -7039,7 +7349,8 @@
               "access_denied",
               "not_this_os",
               "timeout",
-              "failed"
+              "failed",
+              "not_on"
             ],
             "title": "Reason",
             "type": "string"
@@ -7485,6 +7796,16 @@
       },
       "aios_backend__apps__network_security__schemas__FindingOut": {
         "properties": {
+          "burst": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BurstOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "firewall": {
             "anyOf": [
               {
@@ -7516,7 +7837,8 @@
               "listening_on_network",
               "firewall_off",
               "share_new",
-              "share_unchecked"
+              "share_unchecked",
+              "failed_sign_ins"
             ],
             "title": "Kind",
             "type": "string"
@@ -10397,6 +10719,47 @@
         ]
       }
     },
+    "/network-security/admin": {
+      "post": {
+        "operationId": "switch_admin_network_security_admin_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch administrator mode on or off: Windows asks for the approval (version 2)",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
     "/network-security/check": {
       "post": {
         "operationId": "check_network_security_check_post",
@@ -10489,6 +10852,27 @@
           }
         },
         "summary": "Explain a finding with the AI model on this computer; not a conversation",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/history": {
+      "get": {
+        "operationId": "history_network_security_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Where each program connected over the last 14 days (version 2)",
         "tags": [
           "network-security"
         ]

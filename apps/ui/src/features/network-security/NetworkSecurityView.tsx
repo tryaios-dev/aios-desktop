@@ -16,12 +16,14 @@ import { ConfirmDialog } from '@/components/ui/overlays'
 import { NumberedList, SettingPanel } from '@/features/settings/SettingRow'
 import { SectionHeading } from '@/features/skills/shared'
 import { useSubject } from '@/features/skills/useSubject'
+import { AdminCard } from './AdminCard'
 import { FindingPanel } from './FindingPanel'
 import { FindingsList } from './FindingsList'
+import { HistorySection } from './HistorySection'
 import { StatusCard } from './StatusCard'
 import type { PanelSubject } from './subject'
 import { WhatAiosSaw, type SawTab } from './WhatAiosSaw'
-import { COULD_NOT_CHECK, DOES_NOT_DO, KEPT_FULL, LISTENING_MEANS, NETWORK_SKILL_ID, PAGE_TEXT, UNCHECKED_INTRO } from './words'
+import { ADMIN_STAYS_ON, COULD_NOT_CHECK, DOES_NOT_DO, HISTORY_TEXT, KEPT_FULL, LISTENING_MEANS, NETWORK_SKILL_ID, PAGE_TEXT, UNCHECKED_INTRO } from './words'
 
 /**
  * Network security, route /network-security. A skill with a screen of its own: what on this computer
@@ -40,6 +42,7 @@ export function NetworkSecurityView() {
   const failedAt = useNetwork((s) => s.failed_at)
   const deleted = useNetwork((s) => s.deleted)
   const unseen = useNetwork((s) => s.unseen)
+  const adminOn = useNetwork((s) => s.admin.on)
 
   const [tab, setTab] = useState<SawTab>('connected')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -71,6 +74,12 @@ export function NetworkSecurityView() {
               Go to Add skills to my AI
             </Button>
           </div>
+          {/* Removed while administrator mode was on: its changes are still in the OS until switched off. */}
+          {adminOn && (
+            <div className="mt-6">
+              <AdminCard skillOn={false} />
+            </div>
+          )}
         </PageBody>
       </div>
     )
@@ -122,6 +131,7 @@ export function NetworkSecurityView() {
                 }
               >
                 Nothing is being checked. Findings from earlier checks are kept until they are 14 days old or you delete them.
+                {adminOn && ` ${ADMIN_STAYS_ON}`}
               </Callout>
             )}
             {on && failedAt && !checking && (
@@ -167,6 +177,14 @@ export function NetworkSecurityView() {
             <div className="mt-4">{snapshot ? <WhatAiosSaw snapshot={snapshot} tab={tab} onTab={setTab} flagged={flagged} onOpen={openRow} /> : <Quiet flush>{firstCheck ? 'The first check is still reading this computer.' : 'Nothing is kept from an earlier check, so there is nothing to list.'}</Quiet>}</div>
           </section>
 
+          {/* ---------------- History (version 2) ---------------- */}
+          <section aria-labelledby="network-history">
+            <SectionHeading id="network-history" title="History">
+              {HISTORY_TEXT}
+            </SectionHeading>
+            <HistorySection checkedAt={snapshot?.checked_at ?? null} />
+          </section>
+
           {/* ---------------- Could not check ---------------- */}
           <section aria-labelledby="network-unchecked">
             <SectionHeading id="network-unchecked" title="Could not check" right={snapshot && snapshot.unchecked.length > 0 ? pluralise(snapshot.unchecked.length, 'gap') : undefined}>
@@ -189,6 +207,16 @@ export function NetworkSecurityView() {
             ) : (
               <Quiet>{snapshot ? 'The last check read everything it tried to read.' : 'Nothing has been checked yet, so there is nothing to list.'}</Quiet>
             )}
+          </section>
+
+          {/* ---------------- Administrator mode (version 2) ---------------- */}
+          <section aria-labelledby="network-admin">
+            <SectionHeading id="network-admin" title="Administrator mode">
+              Optional. Off until you switch it on.
+            </SectionHeading>
+            <div className="mt-4">
+              <AdminCard skillOn={on} />
+            </div>
           </section>
 
           {/* ---------------- What this skill does not do ---------------- */}
