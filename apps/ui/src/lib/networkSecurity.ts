@@ -8,7 +8,7 @@
  * Nothing here reads the computer or changes it.
  */
 import { create } from 'zustand'
-import type { NetworkState as Live } from '@aios/bridge-contract'
+import type { NetworkAdmin, NetworkHistory, NetworkState as Live } from '@aios/bridge-contract'
 import { bridge } from '@/bridge'
 import { findingView, snapshotView } from '@/features/network-security/view'
 import { NETWORK_SKILL_ID } from '@/features/network-security/words'
@@ -49,9 +49,15 @@ interface NetworkState {
   unseen: boolean
   explanations: Record<string, Explanation>
   rechecks: Record<string, Recheck>
+  /** Version 2. Shown also after the skill is removed while it is on: its changes are still in the OS. */
+  admin: NetworkAdmin
+  /** Each program's history, once asked for (the History section is shown). */
+  history: NetworkHistory | null
 }
 
-const EMPTY: NetworkState = { snapshot: null, findings: [], check: null, failed_at: null, deleted: false, unseen: false, explanations: {}, rechecks: {} }
+export const ADMIN_OFF: NetworkAdmin = { on: false, since: null, sources: {}, busy: null, problem: null }
+
+const EMPTY: NetworkState = { snapshot: null, findings: [], check: null, failed_at: null, deleted: false, unseen: false, explanations: {}, rechecks: {}, admin: ADMIN_OFF, history: null }
 
 export const useNetwork = create<NetworkState>()(() => ({ ...EMPTY }))
 
@@ -70,15 +76,17 @@ function apply(live: Live): void {
     snapshot: live.last_check ? snapshotView(live.last_check) : null,
     findings: live.findings.map(findingView),
     check: live.running
-      ? { done: Math.max(0, PARTS.indexOf(live.running.part)), first: !live.last_check, finding_id: live.running.finding_id ?? undefined }
+      ? { done: live.running.part === 'logs' ? PARTS.length : Math.max(0, PARTS.indexOf(live.running.part)), first: !live.last_check, finding_id: live.running.finding_id ?? undefined }
       : null,
     failed_at: live.failed_at,
     deleted: before.deleted && !live.last_check,
     unseen: live.unseen,
     explanations,
     rechecks: live.added ? rechecks : {},
+    admin: live.admin ?? ADMIN_OFF,
+    history: live.added ? before.history : null,
   })
-  schedule(live.running || live.explaining ? FAST_MS : SLOW_MS)
+  schedule(live.running || live.explaining || live.admin?.busy ? FAST_MS : SLOW_MS)
 }
 
 const FAST_MS = 1_000
@@ -97,8 +105,16 @@ const added = () => useExtras.getState().installedSkills.some((s) => s.id === NE
 /** GET /network-security, while the skill is added. */
 export async function refreshNetwork(): Promise<void> {
   if (!added()) {
-    useNetwork.setState({ ...EMPTY })
-    schedule(SLOW_MS)
+    // Removed while administrator mode was on: the OS's changes are still there, so the screen
+    // keeps offering to put them back.
+    let admin = ADMIN_OFF
+    try {
+      admin = (await bridge().networkSecurity.state()).admin ?? ADMIN_OFF
+    } catch {
+      /* the backend is restarting */
+    }
+    useNetwork.setState({ ...EMPTY, admin })
+    schedule(admin.busy ? FAST_MS : SLOW_MS)
     return
   }
   try {
@@ -149,6 +165,15 @@ export const networkActions = {
   deleteFindings: async () => {
     if (await call('Findings not deleted', () => bridge().networkSecurity.deleteFindings())) {
       useNetwork.setState({ deleted: true, explanations: {}, rechecks: {} })
+    }
+  },
+  /** Administrator mode: the OS asks for the approval; the screen follows until it is answered. */
+  setAdmin: (on: boolean) => call(on ? 'Administrator mode not switched on' : 'Administrator mode not switched off', () => bridge().networkSecurity.setAdmin(on)),
+  loadHistory: async () => {
+    try {
+      useNetwork.setState({ history: await bridge().networkSecurity.history() })
+    } catch {
+      useNetwork.setState({ history: null })
     }
   },
   markSeen: () => {

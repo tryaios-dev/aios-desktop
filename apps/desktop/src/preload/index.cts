@@ -107,6 +107,8 @@ const bridge: AiosBridge = {
     seen: () => invoke("networkSecurity.seen"),
     explain: (findingId) => invoke("networkSecurity.explain", findingId),
     deleteFindings: () => invoke("networkSecurity.deleteFindings"),
+    setAdmin: (on) => invoke("networkSecurity.setAdmin", on),
+    history: () => invoke("networkSecurity.history"),
   },
   skills: {
     list: () => invoke("skills.list"),

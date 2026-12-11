@@ -16,6 +16,7 @@ import psutil
 
 if TYPE_CHECKING:
     from aios_common.platforms.network import NetworkReader
+    from aios_common.platforms.network_logs import NetworkLogs
 
 
 class UnsupportedPlatform(RuntimeError):
@@ -104,3 +105,11 @@ class Platform(ABC):
         from aios_common.platforms.network import NetworkReader
 
         return NetworkReader(own_pids)
+
+    def network_logs(self) -> "NetworkLogs":
+        """Network security version 2: administrator mode and the logs the OS itself writes
+        (failed sign-ins, blocked connections, the activity log), read without administrator
+        rights once the person approved. Base: none."""
+        from aios_common.platforms.network_logs import NetworkLogs
+
+        return NetworkLogs()

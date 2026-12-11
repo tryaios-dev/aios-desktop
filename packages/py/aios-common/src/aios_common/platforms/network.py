@@ -22,7 +22,8 @@ if TYPE_CHECKING:
     from psutil._ntuples import sconn
 
 
-Part = Literal["connected", "listening", "firewall", "sharing"]
+# "logs": the logs the OS writes, read in version 2 once administrator mode is on (network_logs).
+Part = Literal["connected", "listening", "firewall", "sharing", "logs"]
 PARTS: tuple[Part, ...] = ("connected", "listening", "firewall", "sharing")
 Place = Literal["internet", "local_network"]
 Scope = Literal["this_computer", "network"]
@@ -36,6 +37,7 @@ Reason = Literal[
     "not_this_os",  # a development computer: only Windows has it
     "timeout",  # Windows did not answer in time
     "failed",  # Windows answered with an error
+    "not_on",  # a log administrator mode did not switch on (or it is off)
 ]
 
 # Enough for any real computer; a computer with more still gets a check, cut at these.

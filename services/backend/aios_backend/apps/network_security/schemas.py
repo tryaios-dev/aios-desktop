@@ -19,6 +19,7 @@ from aios_common.platforms.network import (
     Rights,
     Scope,
 )
+from aios_common.platforms.network_logs import AdminProblem, Source, SourceState
 
 FindingKind = Literal[
     "unsigned_program_connected",  # a program that names no publisher, connected since the last check
@@ -26,6 +27,10 @@ FindingKind = Literal[
     "firewall_off",  # Windows Firewall off for a kind of network, and no other firewall on
     "share_new",  # a folder shared since the last check
     "share_unchecked",  # a shared folder whose permissions could not be read
+    # Version 2, from the logs Windows writes (administrator mode):
+    "failed_sign_ins",  # a burst of failed sign-ins to this computer from one place (F7)
+    "port_scan",  # one place tried many closed ports in a short time (F8)
+    "blocked_knocks",  # one place was blocked again and again (F8)
 ]
 # How the finding is marked. "new": not there at the last check. "changed": was different.
 Label = Literal["new", "changed", "listening", "firewall_off", "unchecked"]
@@ -107,6 +112,26 @@ class SnapshotOut(BaseModel):
     unchecked: list[UncheckedOut]
 
 
+class BurstOut(BaseModel):
+    """What a finding from the logs is about: the busiest stretch seen from one place."""
+
+    source: str | None  # the address it came from; null: not given
+    place: Place | None  # null: this computer
+    # The name the other computer gave itself (failed sign-ins only): may be anything.
+    workstation: str | None = None
+    count: int
+    started_at: datetime
+    ended_at: datetime
+    minutes: int  # how long the stretch lasted, rounded up
+    ports: list[int] = []  # the closed ports it tried (port_scan, blocked_knocks), at most 20
+    more_ports: int = 0
+    protocols: list[str] = []
+    # How the sign-ins were tried (failed_sign_ins): 3 file sharing, 8 clear-text, 10 Remote
+    # Desktop.
+    logon_types: list[int] = []
+    unknown_accounts: int = 0  # of ``count``, names that are not an account here
+
+
 class FindingOut(BaseModel):
     id: str
     kind: FindingKind
@@ -121,6 +146,7 @@ class FindingOut(BaseModel):
     # Whether another maker's firewall could be read (firewall_off): if not, it is not certain.
     others_unknown: bool = False
     share: ShareOut | None = None
+    burst: BurstOut | None = None  # failed_sign_ins, port_scan, blocked_knocks
 
 
 class ExplanationOut(BaseModel):
@@ -150,6 +176,51 @@ class ExplainingOut(BaseModel):
     text: str  # so far
 
 
+class AdminOut(BaseModel):
+    """Administrator mode (version 2): one approval for a few listed Windows changes."""
+
+    on: bool
+    since: datetime | None = None
+    # What each log was found to be when it was switched on.
+    sources: dict[Source, SourceState] = {}
+    # Being switched on or off now: Windows' prompt is open, or the changes are being made.
+    busy: Literal["on", "off"] | None = None
+    problem: AdminProblem | None = None  # why the last switch did not happen
+
+
+class AdminIn(BaseModel):
+    on: bool
+
+
+class DestinationOut(BaseModel):
+    """Where one program connected, over the last 14 days (F6)."""
+
+    address: str
+    port: int
+    place: Place
+    names: list[str] = []  # the site names the program looked up that gave this address
+    first_seen: datetime
+    last_seen: datetime
+    days: dict[str, int] = {}  # times seen on each day ("2026-12-11"), at most the last 14
+    night: int = 0  # of those, between midnight and 6 in the morning, this computer's time
+
+
+class ProgramHistoryOut(BaseModel):
+    key: str
+    name: str
+    path: str | None
+    destinations: list[DestinationOut]
+    more_destinations: int = 0
+
+
+class HistoryOut(BaseModel):
+    programs: list[ProgramHistoryOut]
+    # Where it came from: the checks every 15 minutes always; the activity log once
+    # administrator mode is on (then also connections between checks, and site names).
+    activity_log: bool
+    keep_days: int
+
+
 class NetworkStateOut(BaseModel):
     added: bool
     on: bool
@@ -165,6 +236,7 @@ class NetworkStateOut(BaseModel):
     recheck: RecheckOut | None
     interval_s: int
     keep_days: int
+    admin: AdminOut
 
 
 class CheckIn(BaseModel):
@@ -186,3 +258,35 @@ class Kept(BaseModel):
     # when that was (rules.baseline). None in a file from before: the last check is used.
     baseline: SnapshotOut | None = None
     read_at: dict[Part, datetime] = {}
+    # Version 2. Where each log was read up to (a record number, or a byte in the firewall's
+    # file), the last minutes of each log (a burst across two checks is still one burst), and
+    # each program's history.
+    cursors: dict[str, str] = {}
+    recent: "Recent" = Field(default_factory=lambda: Recent())
+    history: list[ProgramHistoryOut] = []
+    admin_problem: AdminProblem | None = None
+
+
+class SignInEvent(BaseModel):
+    at: datetime
+    logon_type: int
+    source: str | None
+    workstation: str | None
+    place: Place | None
+    unknown_account: bool
+
+
+class BlockedEvent(BaseModel):
+    at: datetime
+    protocol: str
+    source: str
+    port: int | None
+    place: Place
+
+
+class Recent(BaseModel):
+    sign_ins: list[SignInEvent] = []
+    blocked: list[BlockedEvent] = []
+
+
+Kept.model_rebuild()

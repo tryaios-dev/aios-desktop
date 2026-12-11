@@ -3,7 +3,12 @@
 from fastapi import APIRouter, Request, Response, status
 
 from aios_backend.apps.network_security import service
-from aios_backend.apps.network_security.schemas import CheckIn, NetworkStateOut
+from aios_backend.apps.network_security.schemas import (
+    AdminIn,
+    CheckIn,
+    HistoryOut,
+    NetworkStateOut,
+)
 from db.session import DbSession
 
 router = APIRouter(tags=["network-security"])
@@ -51,3 +56,19 @@ def delete_findings(request: Request, session: DbSession) -> Response:
     _checks(request).delete()
     service.record_deleted(session)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/network-security/admin",
+    summary="Switch administrator mode on or off: Windows asks for the approval (version 2)",
+)
+def switch_admin(body: AdminIn, request: Request) -> NetworkStateOut:
+    return _checks(request).switch_admin(body.on)
+
+
+@router.get(
+    "/network-security/history",
+    summary="Where each program connected over the last 14 days (version 2)",
+)
+def history(request: Request) -> HistoryOut:
+    return _checks(request).history()

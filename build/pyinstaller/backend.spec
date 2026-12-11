@@ -14,7 +14,7 @@ hidden = (collect_submodules("aios_backend") + collect_submodules("db") + collec
           + ["sqlcipher3", "sqlcipher3.dbapi2"])
 datas = (collect_data_files("db", include_py_files=True, includes=["migrations/**/*"])
          + collect_data_files("aios_backend", includes=["apps/models/*.json", "provider_prices.json"])
-         + collect_data_files("aios_common", includes=["platforms/*.ps1"]))
+         + collect_data_files("aios_common", includes=["platforms/*.ps1", "platforms/*.xml"]))
 binaries = []
 for package in ("spacy", "thinc", "xx_ent_wiki_sm", "spacy_legacy", "spacy_loggers", "srsly",
                 "blis", "cymem", "preshed", "murmurhash", "catalogue", "confection", "wasabi",
