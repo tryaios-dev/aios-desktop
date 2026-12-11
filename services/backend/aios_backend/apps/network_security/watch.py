@@ -22,6 +22,7 @@ days: from the checks every 15 minutes, and, once administrator mode is on, from
 read or kept (R11).
 """
 
+import ipaddress
 import math
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
@@ -255,6 +256,8 @@ def add_history(
     site names each program (key) looked up that gave an address."""
     programs = {p.key: p.model_copy(deep=True) for p in history}
     for s in seen:
+        if to_everyone(s.address):
+            continue  # an announcement to every device on the network, not a place it talks to
         program = programs.get(s.key)
         if program is None:
             program = ProgramHistoryOut(key=s.key, name=s.name, path=s.path, destinations=[])
@@ -292,6 +295,16 @@ def add_history(
             out.append(program)
     out.sort(key=lambda p: max(d.last_seen for d in p.destinations), reverse=True)
     return out[:MAX_PROGRAMS]
+
+
+def to_everyone(address: str) -> bool:
+    """Multicast and broadcast: sent to every device on the network (224.0.0.251 and ff02::fb
+    are how devices announce themselves, found on the VM), not a place a program talks to."""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    return ip.is_multicast or address == "255.255.255.255"
 
 
 def has_old(history: list[ProgramHistoryOut], now: datetime) -> bool:

@@ -132,6 +132,9 @@ export const ADMIN_TEXT = `Reads three logs that ${platform.os} itself writes, s
 /** What the approval does not do, said next to the button. */
 export const ADMIN_PROMISE = `Switching off puts back only what AIOS changed. It clears no log of ${platform.os} or your organisation.`
 
+/** With the skill off: the OS's changes are still in place until administrator mode is switched off (found on the VM). */
+export const ADMIN_STAYS_ON = `Administrator mode stays on, so ${platform.os} keeps writing its logs. Switch it off under Administrator mode below to put ${platform.os} back as it was.`
+
 /** Why the last switch did not happen, by the backend's code. */
 export const ADMIN_PROBLEM = {
   declined: 'The approval was not given, so nothing was changed.',

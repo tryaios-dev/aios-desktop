@@ -23,7 +23,7 @@ import { HistorySection } from './HistorySection'
 import { StatusCard } from './StatusCard'
 import type { PanelSubject } from './subject'
 import { WhatAiosSaw, type SawTab } from './WhatAiosSaw'
-import { COULD_NOT_CHECK, DOES_NOT_DO, HISTORY_TEXT, KEPT_FULL, LISTENING_MEANS, NETWORK_SKILL_ID, PAGE_TEXT, UNCHECKED_INTRO } from './words'
+import { ADMIN_STAYS_ON, COULD_NOT_CHECK, DOES_NOT_DO, HISTORY_TEXT, KEPT_FULL, LISTENING_MEANS, NETWORK_SKILL_ID, PAGE_TEXT, UNCHECKED_INTRO } from './words'
 
 /**
  * Network security, route /network-security. A skill with a screen of its own: what on this computer
@@ -131,6 +131,7 @@ export function NetworkSecurityView() {
                 }
               >
                 Nothing is being checked. Findings from earlier checks are kept until they are 14 days old or you delete them.
+                {adminOn && ` ${ADMIN_STAYS_ON}`}
               </Callout>
             )}
             {on && failedAt && !checking && (

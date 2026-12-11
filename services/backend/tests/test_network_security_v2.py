@@ -197,6 +197,16 @@ def test_f6_history_names_the_sites_a_program_looked_up() -> None:
     assert key == UPDATER.key  # the same program as the checks see it
 
 
+def test_f6_history_leaves_out_announcements_to_every_device() -> None:
+    # Found on the VM: msedge.exe listed 224.0.0.251 and ff02::fb (port 5353) as places.
+    seen = [
+        watch.Seen(NOW, "c:\\e.exe", "e.exe", "C:\\e.exe", address, port, "local_network")
+        for address, port in (("224.0.0.251", 5353), ("ff02::fb", 5353), ("255.255.255.255", 67))
+    ] + [watch.Seen(NOW, "c:\\e.exe", "e.exe", "C:\\e.exe", "192.168.1.1", 53, "local_network")]
+    history = watch.add_history([], seen, {}, NOW)
+    assert [d.address for d in history[0].destinations] == ["192.168.1.1"]
+
+
 def test_f6_history_keeps_fourteen_days_and_a_limit() -> None:
     key = "c:\\a.exe"
     seen = [
