@@ -156,6 +156,11 @@ function TurnOff {
   if ($failed) { throw "off" }
   # AIOS's own folder, with the record. No log of Windows' own is touched.
   Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+  # %ProgramData%\AIOS too, if nothing else is in it (On made it with the folder).
+  $parent = Split-Path -Parent $folder
+  if ((Test-Path -LiteralPath $parent) -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
+    Remove-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
+  }
 }
 
 try {
