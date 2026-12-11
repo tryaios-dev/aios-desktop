@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { useExtras } from '@/lib/extras'
 import type { ResourceEntry } from '@/lib/types'
-import { RESOURCES, VIDEO_RESOURCES } from '@/data/resources'
+import { RESOURCES, SEARCH_RESOURCES, VIDEO_RESOURCES, resourceById } from '@/data/resources'
 import { PageBody, PageHeader } from '@/components/ui/layout'
 import { Button } from '@/components/ui/button'
 import { Callout } from '@/components/ui/feedback'
@@ -16,13 +16,14 @@ import { Guide } from './Guide'
 import { LimitDialog, LinkDialog, UnlinkDialog } from './LinkDialog'
 import { LinkedPanel } from './LinkedPanel'
 import { ResourceGroup } from './ResourceList'
+import { SearchLanguageDialog, SearchLimitDialog, SearchLinkDialog } from './SearchLinkDialog'
 import { checkedOn } from './words'
 
 const EASE: [number, number, number, number] = [0.2, 0.7, 0.2, 1]
 
 
 /** Resources the backend can link today (aios_backend/linked_config.py SPECS). */
-export const LINKABLE: ReadonlySet<string> = new Set(['claude', 'chatgpt', 'gemini-3-pro', 'mistral', 'deepseek-v4', 'kimi-k2', 'perplexity', 'hunyuan-video'])
+export const LINKABLE: ReadonlySet<string> = new Set(['claude', 'chatgpt', 'gemini-3-pro', 'mistral', 'deepseek-v4', 'kimi-k2', 'perplexity', 'hunyuan-video', 'staan', 'brave'])
 
 /**
  * Add resources to my AI (Option 1). The person links an AI model in the cloud with their own
@@ -39,26 +40,40 @@ export function ResourcesView() {
   const linking = useSubject<ResourceEntry>()
   const unlinking = useSubject<ResourceEntry>()
   const limiting = useSubject<ResourceEntry>()
+  const languaging = useSubject<ResourceEntry>()
   const priceList = useExtras((s) => s.priceList)
   const [checking, setChecking] = useState(false)
 
   // The price list ships with the app; read it again on arrival (it may have been checked since).
   useEffect(() => api.resources.loadPrices(), [])
+  useEffect(() => api.resources.loadSearchServices(), [])
+  const searchLinked = linked.find((l) => l.kind === 'search')
 
   // A linkable resource is linked with the API key the person copied (read by Electron main, never
   // by this window); the others still say linking is not in this build.
-  const link = async (resource: ResourceEntry, monthlyLimit: number | null) => {
+  const link = async (resource: ResourceEntry, monthlyLimit: number | null, language?: string) => {
     if (!LINKABLE.has(resource.id)) {
       notInThisBuild('Linking a resource')
       linking.setOpen(false)
       return null
     }
-    const done = await api.resources.link(resource.id, monthlyLimit)
+    const done = language === undefined ? await api.resources.link(resource.id, monthlyLimit) : await api.resources.link(resource.id, monthlyLimit, language)
     if (!done.ok) return done.reason // shown in the dialog, which stays open to try again
     linking.setOpen(false)
     setLinkedHere((s) => new Set(s).add(resource.id))
-    useStore.getState().toast({ kind: 'success', title: `${resource.name} is linked`, description: 'Pick it in a conversation. AIOS asks before anything is sent.' })
+    useStore.getState().toast(
+      resource.kind === 'search'
+        ? { kind: 'success', title: `${resource.name} is linked`, description: 'Switch on Search the web under the message box. AIOS shows you the words before every search.' }
+        : { kind: 'success', title: `${resource.name} is linked`, description: 'Pick it in a conversation. AIOS asks before anything is sent.' },
+    )
     return null
+  }
+
+  const changeLanguage = async (language: string) => {
+    const resource = languaging.subject
+    if (!resource) return
+    const done = await api.resources.setLanguage(resource.id, language)
+    if (done) languaging.setOpen(false)
   }
 
   const changeLimit = async (monthlyLimit: number | null) => {
@@ -115,11 +130,28 @@ export function ResourcesView() {
                 className="-mx-3 -mb-6 overflow-hidden px-3 pb-6"
               >
                 <div className="pt-10">
-                  <LinkedPanel linked={linked} onUnlink={unlinking.show} onChangeLimit={limiting.show} />
+                  <LinkedPanel linked={linked} onUnlink={unlinking.show} onChangeLimit={limiting.show} onChangeLanguage={languaging.show} />
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
+
+          <section aria-labelledby="resources-search" className="mt-10">
+            <SectionHeading id="resources-search" title="Web search you can link" right={`${SEARCH_RESOURCES.length} search services`}>
+              Lets your AI look things up, with your say-so each time. AIOS uses one search service at a time, and shows you the words before every search.
+            </SectionHeading>
+            <div className="mt-4">
+              <ResourceGroup
+                id="resources-search-services"
+                title="Search services"
+                description="Each service’s own list price: Staan in euros, Brave Search in US dollars. You set a monthly limit when you link one."
+                resources={SEARCH_RESOURCES}
+                linkedIds={linkedIds}
+                linkedHere={linkedHere}
+                onLink={linking.show}
+              />
+            </div>
+          </section>
 
           <section aria-labelledby="resources-all" className="mt-10">
             <SectionHeading id="resources-all" title="AI models you can link" right={`${RESOURCES.length} AI models`}>
@@ -163,8 +195,33 @@ export function ResourcesView() {
         </div>
       </PageBody>
 
-      <LinkDialog key={linking.run} open={linking.open} onOpenChange={linking.setOpen} resource={linking.subject} onLink={link} />
-      <LimitDialog key={`limit-${limiting.run}`} open={limiting.open} onOpenChange={limiting.setOpen} resource={limiting.subject} current={linked.find((l) => l.id === limiting.subject?.id)?.monthly_limit ?? null} onSave={changeLimit} />
+      {linking.subject?.kind === 'search' ? (
+        <SearchLinkDialog
+          key={linking.run}
+          open={linking.open}
+          onOpenChange={linking.setOpen}
+          resource={linking.subject}
+          linkedNow={searchLinked && searchLinked.id !== linking.subject.id ? (resourceById(searchLinked.id) ?? null) : null}
+          onLink={link}
+        />
+      ) : (
+        <LinkDialog key={linking.run} open={linking.open} onOpenChange={linking.setOpen} resource={linking.subject} onLink={link} />
+      )}
+      {limiting.subject?.kind === 'search' ? (
+        <SearchLimitDialog
+          key={`limit-${limiting.run}`}
+          open={limiting.open}
+          onOpenChange={limiting.setOpen}
+          resource={limiting.subject}
+          current={searchLinked?.monthly_limit ?? null}
+          spent={searchLinked?.spent ?? 0}
+          searches={searchLinked?.searches ?? 0}
+          onSave={changeLimit}
+        />
+      ) : (
+        <LimitDialog key={`limit-${limiting.run}`} open={limiting.open} onOpenChange={limiting.setOpen} resource={limiting.subject} current={linked.find((l) => l.id === limiting.subject?.id)?.monthly_limit ?? null} onSave={changeLimit} />
+      )}
+      <SearchLanguageDialog key={`language-${languaging.run}`} open={languaging.open} onOpenChange={languaging.setOpen} resource={languaging.subject} current={searchLinked?.language ?? null} onSave={changeLanguage} />
       <UnlinkDialog open={unlinking.open} onOpenChange={unlinking.setOpen} resource={unlinking.subject} onConfirm={unlink} />
     </div>
   )

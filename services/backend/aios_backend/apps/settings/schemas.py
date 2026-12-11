@@ -15,6 +15,8 @@ class SettingsOut(BaseModel):
     update_check: bool
     catalogue_check: bool
     safe_mode_cpu: bool
+    # Web search for the whole app (R1): off, Search the web cannot be switched on anywhere.
+    allow_web_search: bool = True
     default_model_id: str | None
     # Voice: languages spoken, main first (Whisper codes); null until chosen.
     voice_languages: list[str] | None
@@ -35,6 +37,7 @@ class SettingsPatch(BaseModel):
     update_check: bool | None = None
     catalogue_check: bool | None = None
     safe_mode_cpu: bool | None = None
+    allow_web_search: bool | None = None
     default_model_id: str | None = Field(default=None, min_length=1, max_length=100)
     # Empty list or null: no choice (Whisper's own guess, or the computer's languages).
     voice_languages: list[str] | None = Field(default=None, max_length=5)
@@ -56,7 +59,8 @@ class AllowlistEntry(BaseModel):
     host: str
     port: int
     purpose: str
-    kind: Literal["fixed", "configured", "linked"]
+    # "search": a web search service, open only while it is linked and web search is allowed.
+    kind: Literal["fixed", "configured", "linked", "search"]
     enabled: bool
 
 

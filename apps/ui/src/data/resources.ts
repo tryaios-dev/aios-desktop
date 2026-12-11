@@ -112,7 +112,45 @@ export const VIDEO_RESOURCES: ResourceEntry[] = [
   },
 ]
 
-export const resourceById = (id: string) => RESOURCES.find((r) => r.id === id) ?? VIDEO_RESOURCES.find((r) => r.id === id)
+/**
+ * Web search services (designs "AIOS Web Search"): the AI looks things up with the person's own key,
+ * one service at a time, after the person checks the words. Prices, languages and limits come from
+ * the backend (GET /resources/search-services, aios_backend/websearch/services.py).
+ */
+export const SEARCH_RESOURCES: ResourceEntry[] = [
+  {
+    id: 'staan',
+    kind: 'search',
+    name: 'Staan',
+    provider: 'Staan',
+    short: 'Staan',
+    line: 'A European search service, run by Qwant and Ecosia. Searches in English, French and German.',
+    good_for: ['News', 'Prices', 'Opening hours'],
+    based: 'France',
+    key: 'Staan key',
+    console: 'the Staan console',
+  },
+  {
+    id: 'brave',
+    kind: 'search',
+    name: 'Brave Search',
+    provider: 'Brave',
+    short: 'Brave',
+    line: 'An independent search index from Brave Software. Searches in many languages, Romanian included.',
+    good_for: ['News', 'Prices', 'Other languages'],
+    based: 'the United States',
+    key: 'Brave Search API key',
+    console: 'Brave’s API dashboard',
+  },
+]
+
+/** Where the person makes a key for each search service, and that page's site as the button names it. */
+export const SEARCH_KEY_PAGES: Record<string, { url: string; site: string; signUp: string }> = {
+  staan: { url: 'https://staan.ai', site: 'staan.ai', signUp: 'Staan asks for your name, email and phone number.' },
+  brave: { url: 'https://api-dashboard.search.brave.com', site: 'Brave’s API dashboard', signUp: 'Brave asks for your name, email, address and a payment card.' },
+}
+
+export const resourceById = (id: string) => RESOURCES.find((r) => r.id === id) ?? VIDEO_RESOURCES.find((r) => r.id === id) ?? SEARCH_RESOURCES.find((r) => r.id === id)
 
 /**
  * "What do you want to do?" The guide starts from the job, not the product.
@@ -148,6 +186,17 @@ export function formatUsd(value: number): string {
 /** Money spent or a limit: always with cents ("$0.83", "$25.00"). */
 export function formatDollars(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+}
+
+/** Money in a resource's own currency, always with cents: "€4.96", "$5.00". */
+export function formatMoney(value: number, currency: 'EUR' | 'USD' = 'USD'): string {
+  return new Intl.NumberFormat(currency === 'EUR' ? 'en-IE' : 'en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+}
+
+/** A limit choice in its currency, whole when it is whole: "€4", "$10". */
+export function formatLimit(value: number, currency: 'EUR' | 'USD' = 'USD'): string {
+  const whole = Number.isInteger(value)
+  return new Intl.NumberFormat(currency === 'EUR' ? 'en-IE' : 'en-US', { style: 'currency', currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 3 }).format(value)
 }
 
 /** An estimated cost: "less than $0.01" below a cent. */

@@ -185,6 +185,22 @@
       "scheme": "https",
       "client": "backend-net",
       "when": "the finished file of a Hunyuan Video request the user allowed (fal.ai file storage)"
+    },
+    {
+      "id": "linked-staan",
+      "host": "api.staan.ai",
+      "port": 443,
+      "scheme": "https",
+      "client": "backend-net",
+      "when": "only after the user links Staan on the Resources page, with web search allowed, and only the search words the user checked"
+    },
+    {
+      "id": "linked-brave",
+      "host": "api.search.brave.com",
+      "port": 443,
+      "scheme": "https",
+      "client": "backend-net",
+      "when": "only after the user links Brave Search on the Resources page, with web search allowed, and only the search words the user checked"
     }
   ],
   "x-status": "draft - B-06 records the real model-mirror and update-feed hostnames here (they must also pass the corporate proxy)"

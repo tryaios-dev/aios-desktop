@@ -3,7 +3,7 @@
  * (GET /knowledge, GET /skills, `@/bridge/live`). Nothing here is sample data.
  */
 import { create } from 'zustand'
-import type { InstalledSkill, KnowledgeDoc, LinkedResource, PriceList, SkillEntry } from './types'
+import type { InstalledSkill, KnowledgeDoc, LinkedResource, PriceList, SearchService, SkillEntry } from './types'
 
 export interface IncomingFile {
   name: string
@@ -28,6 +28,8 @@ interface ExtrasState {
   linkedResources: LinkedResource[]
   /** The providers' list prices on this computer (GET /resources/prices); null until loaded. */
   priceList: PriceList | null
+  /** The web search services a person can link (GET /resources/search-services). */
+  searchServices: SearchService[]
   /** The person has opened AI models since the newest model was listed. */
   modelsSeen: boolean
   markModelsSeen: () => void
@@ -40,6 +42,7 @@ export const useExtras = create<ExtrasState>()((set) => ({
   skillInstalls: {},
   linkedResources: [],
   priceList: null,
+  searchServices: [],
   modelsSeen: false,
   markModelsSeen: () => set({ modelsSeen: true }),
 }))

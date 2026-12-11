@@ -239,6 +239,7 @@ export function MenuRadioItem({ className, children, ...props }: React.Component
 
 export const Popover = RPopover.Root
 export const PopoverTrigger = RPopover.Trigger
+export const PopoverAnchor = RPopover.Anchor
 export function PopoverContent({ className, children, align = 'end', sideOffset = 6, ...props }: React.ComponentProps<typeof RPopover.Content>) {
   return (
     <RPopover.Portal>

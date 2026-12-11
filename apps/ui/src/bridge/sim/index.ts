@@ -24,6 +24,7 @@ import type { Conversation, EvidenceEvent, Message, Project } from "@/lib/types"
 import { kindOf, unreadableReason } from "@/data/knowledge";
 import { pickAnswer } from "./answers";
 import { SimNetwork } from "./networkSecurity";
+import { SIM_SEARCH_SERVICES } from "./searchServices";
 import { SIM_CATALOGUE, SIM_HARDWARE } from "./catalogue";
 import {
   SEED_CHECKPOINTS,
@@ -196,6 +197,7 @@ const state = {
     update_check: true,
     catalogue_check: true,
     safe_mode_cpu: false,
+    allow_web_search: true,
     default_model_id: SEED_INSTALLED_MODELS[0]?.id ?? null,
     voice_languages: null,
     knowledge_auto: true,
@@ -673,6 +675,9 @@ export const simBridge: AiosBridge = {
         kind: "configured",
         enabled: false,
       },
+      // The preview cannot link a search service: both rows stay closed.
+      { id: "linked-staan", host: "api.staan.ai", port: 443, purpose: "Staan web search", kind: "search", enabled: false },
+      { id: "linked-brave", host: "api.search.brave.com", port: 443, purpose: "Brave Search web search", kind: "search", enabled: false },
     ],
     checkForUpdates: async () => {
       await wait(1400);
@@ -859,7 +864,10 @@ export const simBridge: AiosBridge = {
       record("conversation_created", { project_id: p.id, conversation_id: c.id });
       return { ...c };
     },
-    update: async (id, patch) => ({ ...touch(Object.assign(conversation(id), patch)) }),
+    // The preview cannot link a search service, so Search the web cannot be switched on.
+    update: async (id, patch) => (patch.web_search ? fail("search_not_linked") : { ...touch(Object.assign(conversation(id), patch)) }),
+    searchSuggest: async () => fail("search_not_linked"),
+    searchRun: async () => fail("search_not_linked"),
     remove: async (id) => {
       const c = conversation(id);
       state.conversations = state.conversations.filter((x) => x.id !== id);
@@ -927,6 +935,8 @@ export const simBridge: AiosBridge = {
     link: async () => fail("resource_key_missing"),
     unlink: async () => undefined,
     setLimit: async () => fail("resource_not_found"),
+    setLanguage: async () => fail("resource_not_found"),
+    searchServices: async () => SIM_SEARCH_SERVICES,
     prices: async () => SIM_PRICES,
     checkPrices: async () => SIM_PRICES,
     openPage: async () => false,

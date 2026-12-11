@@ -109,7 +109,8 @@
             "enum": [
               "fixed",
               "configured",
-              "linked"
+              "linked",
+              "search"
             ],
             "title": "Kind",
             "type": "string"
@@ -950,6 +951,11 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "web_search": {
+            "default": false,
+            "title": "Web Search",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1006,6 +1012,17 @@
               }
             ],
             "title": "Title"
+          },
+          "web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search"
           }
         },
         "title": "ConversationPatch",
@@ -2737,6 +2754,22 @@
         "title": "KnowledgeDocOut",
         "type": "object"
       },
+      "LanguageIn": {
+        "description": "A web search service's new search language, used from the next search.",
+        "properties": {
+          "language": {
+            "maxLength": 16,
+            "minLength": 2,
+            "title": "Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "title": "LanguageIn",
+        "type": "object"
+      },
       "LibraryProgressOut": {
         "description": "One bar for the whole library (F10): how many files are at each stage.",
         "properties": {
@@ -2805,7 +2838,7 @@
         "type": "object"
       },
       "LimitIn": {
-        "description": "A new monthly spending limit in US dollars; null: no limit.",
+        "description": "A new monthly spending limit in the resource's currency (US dollars, or euros for Staan);\nnull: no limit (not offered for a web search service).",
         "properties": {
           "monthly_limit": {
             "anyOf": [
@@ -2839,6 +2872,19 @@
             ],
             "title": "Api Key"
           },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "monthly_limit": {
             "anyOf": [
               {
@@ -2858,6 +2904,15 @@
       },
       "LinkedResourceOut": {
         "properties": {
+          "currency": {
+            "default": "USD",
+            "enum": [
+              "EUR",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2866,10 +2921,33 @@
             "default": "chat",
             "enum": [
               "chat",
-              "video"
+              "video",
+              "search"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "language_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Name"
           },
           "linked_at": {
             "format": "date-time",
@@ -2925,8 +3003,18 @@
             ],
             "title": "Price Out"
           },
+          "searches": {
+            "default": 0,
+            "title": "Searches",
+            "type": "integer"
+          },
           "spent": {
             "title": "Spent",
+            "type": "number"
+          },
+          "to_pay": {
+            "default": 0.0,
+            "title": "To Pay",
             "type": "number"
           },
           "tokens_in": {
@@ -4070,6 +4158,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "web": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WebOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5224,6 +5322,18 @@
             ],
             "title": "Knowledge Mode"
           },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          },
           "send_once": {
             "items": {
               "type": "string"
@@ -5376,6 +5486,69 @@
         "title": "Restored",
         "type": "object"
       },
+      "RunIn": {
+        "description": "The searches the person checked: exactly these words are sent (R2, T3).",
+        "properties": {
+          "search_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Search Id",
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "search_id",
+          "words"
+        ],
+        "title": "RunIn",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "failed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "search_id": {
+            "title": "Search Id",
+            "type": "string"
+          },
+          "searches_so_far": {
+            "title": "Searches So Far",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search_id",
+          "results",
+          "searches_so_far"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
       "RunningOut": {
         "properties": {
           "finding_id": {
@@ -5469,6 +5642,24 @@
         "title": "SearchHit",
         "type": "object"
       },
+      "SearchLanguageOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "SearchLanguageOut",
+        "type": "object"
+      },
       "SearchModelOut": {
         "description": "The search model of the meaning index (whole-library spec B5, R10): installed or not,\nits download, and how many passages have their vector.",
         "properties": {
@@ -5525,6 +5716,104 @@
         "title": "SearchModelOut",
         "type": "object"
       },
+      "SearchResultOut": {
+        "properties": {
+          "pages": {
+            "default": 0,
+            "title": "Pages",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "status"
+        ],
+        "title": "SearchResultOut",
+        "type": "object"
+      },
+      "SearchServiceOut": {
+        "description": "A web search service a person can link, with its list price (AIOS adds nothing).",
+        "properties": {
+          "checked": {
+            "format": "date",
+            "title": "Checked",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "EUR",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "default_language": {
+            "title": "Default Language",
+            "type": "string"
+          },
+          "free": {
+            "title": "Free",
+            "type": "number"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/SearchLanguageOut"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "limits": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "company",
+          "host",
+          "currency",
+          "price",
+          "free",
+          "limits",
+          "languages",
+          "default_language",
+          "checked"
+        ],
+        "title": "SearchServiceOut",
+        "type": "object"
+      },
       "SendIn": {
         "properties": {
           "allowed": {
@@ -5569,6 +5858,18 @@
             ],
             "title": "Knowledge Mode"
           },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          },
           "send_once": {
             "items": {
               "type": "string"
@@ -5592,6 +5893,11 @@
       },
       "SettingsOut": {
         "properties": {
+          "allow_web_search": {
+            "default": true,
+            "title": "Allow Web Search",
+            "type": "boolean"
+          },
           "app_version": {
             "title": "App Version",
             "type": "string"
@@ -5707,6 +6013,17 @@
       "SettingsPatch": {
         "description": "Only the fields sent change. ``default_model_id: null`` clears the default.",
         "properties": {
+          "allow_web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Web Search"
+          },
           "catalogue_check": {
             "anyOf": [
               {
@@ -6344,6 +6661,116 @@
         "title": "StoreCreated",
         "type": "object"
       },
+      "SuggestIn": {
+        "description": "Ask the conversation's model what to search for. ``search_id``: a later round of the same\nquestion. ``allowed``: Allow once, for a linked model (asked once for the question).\n``knowledge_ids``: the documents chosen in the composer; a suggested search holding a private\ndetail from them is marked.",
+        "properties": {
+          "allowed": {
+            "default": false,
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "knowledge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Knowledge Ids",
+            "type": "array"
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          },
+          "send_once": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Send Once",
+            "type": "array"
+          },
+          "text": {
+            "maxLength": 200000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SuggestIn",
+        "type": "object"
+      },
+      "SuggestOut": {
+        "properties": {
+          "as_typed": {
+            "default": false,
+            "title": "As Typed",
+            "type": "boolean"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "flagged": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "search_id": {
+            "title": "Search Id",
+            "type": "string"
+          },
+          "searches_so_far": {
+            "default": 0,
+            "title": "Searches So Far",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "search_id",
+          "service",
+          "language",
+          "words"
+        ],
+        "title": "SuggestOut",
+        "type": "object"
+      },
       "SummaryOut": {
         "description": "The summary of the earlier part of a long conversation (M-07), shown above the messages.",
         "properties": {
@@ -6782,6 +7209,65 @@
           "pending"
         ],
         "title": "VoiceText",
+        "type": "object"
+      },
+      "WebOut": {
+        "description": "What an answer used from the web: the search service, the exact words sent (after the\nperson's check) and the pages AIOS gave the AI. Kept with the message, encrypted.",
+        "properties": {
+          "pages_kept": {
+            "default": false,
+            "title": "Pages Kept",
+            "type": "boolean"
+          },
+          "searches": {
+            "title": "Searches",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/WebSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "service",
+          "searches",
+          "words",
+          "sources"
+        ],
+        "title": "WebOut",
+        "type": "object"
+      },
+      "WebSourceOut": {
+        "description": "A web page an answer was given (F7).",
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "WebSourceOut",
         "type": "object"
       },
       "WorkspaceCreate": {
@@ -7319,7 +7805,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rename, archive or change model",
+        "summary": "Rename, archive, change model or switch Search the web",
         "tags": [
           "chat"
         ]
@@ -8080,6 +8566,110 @@
           }
         },
         "summary": "Answer the last question again, streamed as Server-Sent Events",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/search/run": {
+      "post": {
+        "operationId": "run_searches_conversations__conversation_id__search_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search the web for exactly the words the person checked",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/search/suggest": {
+      "post": {
+        "operationId": "suggest_searches_conversations__conversation_id__search_suggest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask the conversation's model what to search the web for (nothing is searched yet)",
         "tags": [
           "chat"
         ]
@@ -10694,7 +11284,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "The cloud AI models linked to this AIOS",
+        "summary": "The cloud AI models and web search services linked",
         "tags": [
           "resources"
         ]
@@ -10737,6 +11327,31 @@
           }
         },
         "summary": "Try to fetch a newer price list (Check again)",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/resources/search-services": {
+      "get": {
+        "operationId": "search_services_resources_search_services_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchServiceOut"
+                  },
+                  "title": "Response Search Services Resources Search Services Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The web search services a person can link, with list prices and languages",
         "tags": [
           "resources"
         ]
@@ -10822,6 +11437,58 @@
           }
         },
         "summary": "Change the monthly spending limit",
+        "tags": [
+          "resources"
+        ]
+      }
+    },
+    "/resources/{resource_id}/language": {
+      "patch": {
+        "operationId": "set_language_resources__resource_id__language_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedResourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change a web search service's search language (from the next search)",
         "tags": [
           "resources"
         ]

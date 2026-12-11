@@ -97,6 +97,7 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
   switch (e.event_type) {
     case 'request': {
       if (p.purpose === 'summary') return { ...base, kind: 'questions', who: 'AIOS', what: 'Summarised the earlier messages in a long conversation, so the AI can keep track of it', about: conversation }
+      if (p.purpose === 'search_words') return { ...base, kind: 'questions', who: 'AIOS', what: 'Asked the AI what to search the web for. Nothing was searched until you checked the words', about: conversation }
       const ai = e.provider === 'company' ? 'The AI on the company server' : e.provider === 'resource' ? 'The linked cloud AI model' : 'The AI'
       // A conversation that arrived in a file or as a copy was not started by this question.
       const started = !p.regenerate && !!l.firstQuestions?.has(e.seq) && (!conv || conv.classification_source === 'project')
@@ -126,6 +127,19 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
     case 'disclosure_confirmed':
       if (p.purpose === 'media') return { ...base, kind: 'sharing', what: 'Agreed to send a description to the company server to make a picture or video', about: project }
       return { ...base, kind: 'sharing', what: 'Agreed to send a conversation to the company server', about: conversation }
+    case 'web_search': {
+      // R8: something left this computer, where it went and when, in which conversation. Never the words.
+      const service = p.provider === 'brave' ? 'Brave Search' : p.provider === 'staan' ? 'Staan' : 'the search service'
+      const ran = p.status === 'ok' || p.status === undefined
+      return {
+        ...base,
+        kind: 'sharing',
+        what: ran ? `Searched the web with ${service}, after you checked the words` : `A web search with ${service} did not run`,
+        about: conversation ? `${conversation} · The words are not kept here` : 'The words are not kept here',
+        where: service === 'the search service' ? 'A search service' : service,
+        left: ran || p.status === 'search_timeout' || p.status === 'search_refused' || p.status === 'search_key_rejected',
+      }
+    }
     case 'media_requested': {
       const thing = p.kind === 'video' ? 'a video' : 'a picture'
       return { ...base, kind: 'sharing', what: `Asked the company server to make ${thing}. The description was sent there`, about: project, where: 'The company server', left: true }

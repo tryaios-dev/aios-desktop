@@ -38,6 +38,8 @@ from aios_backend.linked_config import (
 )
 from aios_backend.media import fal
 from aios_backend.prompting import with_system_prompt
+from aios_backend.websearch import client as websearch
+from aios_backend.websearch.services import SERVICES as SEARCH
 
 SYSTEM_PROMPT = (
     "You are the AIOS assistant, answering through a cloud AI model the user linked. Answer the "
@@ -278,6 +280,8 @@ def check(resource_id: str, key: str, **client: Any) -> str | None:
     own API (``aios_backend.media.fal``)."""
     if resource_id in MEDIA:
         return fal.check(resource_id, key, **client)
+    if resource_id in SEARCH:
+        return websearch.check(resource_id, key, **client)
     found = chat_models(resource_id, key, **client)
     if isinstance(found, str):
         return found

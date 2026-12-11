@@ -401,6 +401,9 @@ export const Settings = z.object({
   update_check: z.boolean(),
   catalogue_check: z.boolean(),
   safe_mode_cpu: z.boolean(),
+  /** Web search for the whole app (R1): off, Search the web cannot be switched on anywhere.
+   * Missing (an older backend): on. */
+  allow_web_search: z.boolean().optional(),
   default_model_id: z.string().nullable(),
   /** Voice: the languages the person speaks, main first (Whisper codes); null until chosen. */
   voice_languages: z.array(z.string()).nullable(),
@@ -420,6 +423,7 @@ export const SettingsPatch = z
     update_check: z.boolean(),
     catalogue_check: z.boolean(),
     safe_mode_cpu: z.boolean(),
+    allow_web_search: z.boolean(),
     default_model_id: z.string().min(1).max(100).nullable(),
     /** Empty or null: no choice, the computer's languages are used. */
     voice_languages: z
@@ -464,8 +468,18 @@ export const LinkedResource = z.object({
   price_in: z.number().nullable().optional(),
   price_out: z.number().nullable().optional(),
   /** "chat": a cloud AI model to talk to; "video": makes videos in Images & video (uses = videos
-   * made, price_in = price per second of video). Missing: chat. */
-  kind: z.enum(["chat", "video"]).optional(),
+   * made, price_in = price per second of video); "search": a web search service (uses =
+   * searches, spent = this month's searches at list price in `currency`, free part included).
+   * Missing: chat. */
+  kind: z.enum(["chat", "video", "search"]).optional(),
+  /** The currency of `spent` and `monthly_limit`. Missing: US dollars. */
+  currency: z.enum(["EUR", "USD"]).optional(),
+  /** A web search service, this month: searches, and what is left to pay above the free part. */
+  searches: z.number().int().optional(),
+  to_pay: z.number().optional(),
+  /** A web search service's search language: its code and name. */
+  language: z.string().nullable().optional(),
+  language_name: z.string().nullable().optional(),
   /** This calendar month, a video resource: videos made and their seconds. */
   videos: z.number().int().optional(),
   video_seconds: z.number().optional(),
@@ -473,6 +487,26 @@ export const LinkedResource = z.object({
   models: z.array(ResourceModel).optional(),
 });
 export type LinkedResource = z.infer<typeof LinkedResource>;
+
+/** A web search service a person can link (Staan, Brave Search), at its list price. */
+export const SearchService = z.object({
+  id: z.string(),
+  name: z.string(),
+  company: z.string(),
+  host: z.string(),
+  currency: z.enum(["EUR", "USD"]),
+  /** One search with page text. */
+  price: z.number(),
+  /** Given free each month, in `currency`. */
+  free: z.number(),
+  /** The monthly limits to choose from; the first is the free part. */
+  limits: z.array(z.number()),
+  languages: z.array(z.object({ code: z.string(), name: z.string() })),
+  default_language: z.string(),
+  /** When the prices and languages were read from the service's own pages (YYYY-MM-DD). */
+  checked: z.string(),
+});
+export type SearchService = z.infer<typeof SearchService>;
 
 /** The providers' own list prices in US dollars per million tokens (Option 1): AIOS adds nothing. */
 export const ModelPrice = z.object({
@@ -513,7 +547,8 @@ export const AllowlistEntry = z.object({
   host: z.string(),
   port: z.number().int(),
   purpose: z.string(),
-  kind: z.enum(["fixed", "configured", "linked"]),
+  /** "search": a web search service, open only while it is linked and web search is allowed. */
+  kind: z.enum(["fixed", "configured", "linked", "search"]),
   enabled: z.boolean(),
 });
 export type AllowlistEntry = z.infer<typeof AllowlistEntry>;
@@ -631,11 +666,13 @@ export const Conversation = z.object({
       model_name: z.string().nullable().optional(),
     }),
   ),
+  /** Search the web, on for this conversation only (F1): off in every new one. */
+  web_search: z.boolean().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
 export const ConversationPatch = z
-  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100) })
+  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100), web_search: z.boolean() })
   .partial()
   .strict();
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
@@ -744,6 +781,19 @@ export const Message = z.object({
    * chose to send as they are. Null when it was not sent there. */
   hidden: z.number().int().nullable().optional(),
   sent_as_is: z.number().int().nullable().optional(),
+  /** An answer that used the web (F7): the service, the words searched after the person's check,
+   * and the pages AIOS gave the AI. */
+  web: z
+    .object({
+      service: z.string(),
+      searches: z.number().int(),
+      words: z.array(z.string()),
+      sources: z.array(z.object({ title: z.string(), url: z.string() })),
+      /** The page text is still in memory; once gone, Ask again searches again. */
+      pages_kept: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
   /** An answer from My secure knowledge (whole-library spec F8, R3): its kind, how much of the
    * library was searched, and why documents were not used, when they were not. */
   knowledge: AnswerKnowledge.nullable().optional(),
@@ -751,6 +801,32 @@ export const Message = z.object({
   sources: z.array(Source).optional(),
 });
 export type Message = z.infer<typeof Message>;
+
+/** The searches the conversation's model suggests for a question, to check before any is sent. */
+export const SearchSuggestion = z.object({
+  search_id: z.string(),
+  service: z.string(),
+  language: z.string().nullable(),
+  /** Empty with `done`: nothing more to search for. */
+  words: z.array(z.string()),
+  /** The model suggested nothing: these are the person's own words, the message as typed. */
+  as_typed: z.boolean(),
+  /** Searches holding a detail hidden from a linked model. */
+  flagged: z.array(z.string()),
+  searches_so_far: z.number().int(),
+  done: z.boolean(),
+});
+export type SearchSuggestion = z.infer<typeof SearchSuggestion>;
+
+/** The searches that ran: exactly the words the person checked. */
+export const SearchRun = z.object({
+  search_id: z.string(),
+  results: z.array(z.object({ words: z.string(), status: z.string(), pages: z.number().int() })),
+  searches_so_far: z.number().int(),
+  /** Every search failed: why (search_key_rejected, search_refused, search_timeout, search_unreachable). */
+  failed: z.string().nullable(),
+});
+export type SearchRun = z.infer<typeof SearchRun>;
 
 /* ---------------------------------------------------------------- prompt masking */
 /** Hiding private details before they reach a cloud AI model. */
@@ -1322,7 +1398,8 @@ export interface AiosBridge {
     /** `knowledgeIds`: documents from My secure knowledge whose text goes with the question. */
     /** ``allowed``: the person pressed "Allow once" (a linked resource asks every time). */
     /** ``sendOnce``: details the person chose to send as they are, this time only (Review). */
-    /** ``mode``: Use my knowledge (F1); "auto" lets AIOS find the documents in the whole library. */
+    /** ``mode``: Use my knowledge (F1); "auto" lets AIOS find the documents in the whole library.
+     * ``searchId``: the question was searched for first; its results go in front of it. */
     send(
       id: string,
       text: string,
@@ -1330,14 +1407,21 @@ export interface AiosBridge {
       allowed?: boolean,
       sendOnce?: string[],
       mode?: KnowledgeMode,
+      searchId?: string,
     ): Promise<Exchange>;
-    /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer). */
+    /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
+    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] }): Promise<SearchSuggestion>;
+    /** Search the web for exactly the words the person checked. */
+    searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
+    /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer).
+     * ``searchId``: a new web search for the question, when the earlier pages are gone. */
     regenerate(
       id: string,
       allowed?: boolean,
       knowledgeIds?: string[],
       sendOnce?: string[],
       mode?: KnowledgeMode,
+      searchId?: string,
     ): Promise<Exchange>;
     /** Check every matching file for a question across many files (F11), in the background. */
     startCheck(id: string, messageId: string): Promise<KnowledgeCheck>;
@@ -1372,11 +1456,16 @@ export interface AiosBridge {
   /** Add resources to my AI: cloud AI models linked with their own API key. */
   resources: {
     list(): Promise<LinkedResource[]>;
-    /** Links with the API key on the clipboard (read by Electron main, never by the window). */
-    link(id: string, monthlyLimit: number | null): Promise<LinkedResource>;
+    /** Links with the API key on the clipboard (read by Electron main, never by the window). A web
+     * search service also takes its search language. */
+    link(id: string, monthlyLimit: number | null, language?: string): Promise<LinkedResource>;
     unlink(id: string): Promise<void>;
-    /** A new monthly spending limit in US dollars; null: no limit. */
+    /** A new monthly spending limit in the resource's currency; null: no limit. */
     setLimit(id: string, monthlyLimit: number | null): Promise<LinkedResource>;
+    /** A web search service's new search language, used from the next search. */
+    setLanguage(id: string, language: string): Promise<LinkedResource>;
+    /** The web search services a person can link, with list prices and languages. */
+    searchServices(): Promise<SearchService[]>;
     /** The providers' list prices on this computer, dated. */
     prices(): Promise<PriceList>;
     /** Try to fetch a newer price list (Check again). */

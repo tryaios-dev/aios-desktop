@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger, Tooltip } from '@/components/u
 import { Markdown } from './Markdown'
 import { KnowledgeFooter, KnowledgeProgress } from './KnowledgeAnswer'
 import { MaskShield } from './masking/MaskShield'
+import { UsedTheWeb, WebUsed, searchesWith } from './search/WebUsed'
 
 /* A question opens a turn, so it has more room above it than the answer that follows. */
 
@@ -67,6 +68,12 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
           </span>
         ) : (
           <ProviderBadge provider={message.provider} model={modelName} />
+        )}
+        {message.web && (
+          <>
+            <span aria-hidden>·</span>
+            <UsedTheWeb />
+          </>
         )}
         <span aria-hidden>·</span>
         <time dateTime={message.created_at} className="tabular">
@@ -130,6 +137,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
       )}
 
       {finished && message.knowledge && <KnowledgeFooter message={message} isLast={isLast} generating={generating} onAskAgainWith={onAskAgainWith ?? (() => undefined)} />}
+      {message.web && finished && <WebUsed web={message.web} />}
 
       {/* A company answer cut off by a dropped connection, not yet carried on here (design: Connection lost mid-answer). */}
       {message.status === 'partial' && message.provider === 'company' && isLast && !generating && (
@@ -165,12 +173,15 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
               </Tooltip>
             </div>
           ))}
-        {finished && message.provider === 'resource' && message.prompt_tokens + message.completion_tokens > 0 && (
+        {finished && message.provider === 'resource' && message.prompt_tokens + message.completion_tokens > 0 ? (
           // An answer from a linked cloud model: the provider's own token counts, and AIOS's estimate of the cost.
           <span className="ml-auto font-mono text-2xs tabular text-ink-50">
+            {message.web && `${searchesWith(message.web)} · `}
             {message.prompt_tokens.toLocaleString('en-GB')} tokens read · {message.completion_tokens.toLocaleString('en-GB')} written
             {message.cost != null && ` · ${formatCost(message.cost)}`}
           </span>
+        ) : (
+          finished && message.web && <span className="ml-auto font-mono text-2xs tabular text-ink-50">{searchesWith(message.web)}</span>
         )}
       </div>
     </div>

@@ -11,6 +11,36 @@ class LinkIn(BaseModel):
     # None: nothing usable was on the clipboard (``resource_key_missing``).
     api_key: str | None = Field(default=None, min_length=16, max_length=512, repr=False)
     monthly_limit: float | None = Field(default=None, ge=0, le=100_000)
+    # A web search service: the language and country it searches in (one of its ``languages``);
+    # None: the service's default.
+    language: str | None = Field(default=None, min_length=2, max_length=16)
+
+
+class LanguageIn(BaseModel):
+    """A web search service's new search language, used from the next search."""
+
+    language: str = Field(min_length=2, max_length=16)
+
+
+class SearchLanguageOut(BaseModel):
+    code: str
+    name: str
+
+
+class SearchServiceOut(BaseModel):
+    """A web search service a person can link, with its list price (AIOS adds nothing)."""
+
+    id: str
+    name: str
+    company: str
+    host: str
+    currency: Literal["EUR", "USD"]
+    price: float  # one search with page text
+    free: float  # given free each month, in ``currency``
+    limits: list[float]  # the monthly limits to choose from; the first is the free part
+    languages: list[SearchLanguageOut]
+    default_language: str
+    checked: date
 
 
 class ResourceModelOut(BaseModel):
@@ -42,9 +72,16 @@ class LinkedResourceOut(BaseModel):
     # The company's price per million tokens; None: not set.
     price_in: float | None = None
     price_out: float | None = None
-    # "chat" (a cloud AI model to talk to) or "video" (makes videos in Images & video). For a
-    # video resource ``uses`` counts videos made, ``price_in`` is the price per second of video.
-    kind: Literal["chat", "video"] = "chat"
+    # "chat" (a cloud AI model to talk to), "video" (makes videos in Images & video) or "search"
+    # (a web search service). For a video resource ``uses`` counts videos made, ``price_in`` is
+    # the price per second of video. For a search service ``uses`` counts searches, ``spent`` is
+    # this month's searches at list price, the free part included, in ``currency``.
+    kind: Literal["chat", "video", "search"] = "chat"
+    currency: Literal["EUR", "USD"] = "USD"
+    searches: int = 0  # this month
+    to_pay: float = 0.0  # this month, above the free part
+    language: str | None = None  # the search language (its code)
+    language_name: str | None = None
     videos: int = 0  # this month
     video_seconds: float = 0.0  # this month
     # A chat resource's models (the first is its default), each with its own usage and price.
@@ -52,7 +89,8 @@ class LinkedResourceOut(BaseModel):
 
 
 class LimitIn(BaseModel):
-    """A new monthly spending limit in US dollars; null: no limit."""
+    """A new monthly spending limit in the resource's currency (US dollars, or euros for Staan);
+    null: no limit (not offered for a web search service)."""
 
     monthly_limit: float | None = Field(default=None, ge=0, le=100_000)
 

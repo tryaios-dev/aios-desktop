@@ -94,6 +94,12 @@ the bytes it received (`E_NONCANONICAL`).
 The backend also records `project_reclassified`, `project_deleted`, `conversation_deleted`,
 `provider_changed` and `refusal` (ADR 0010). Their bodies follow the same content-free rule.
 
+Web search (ADR 0019) adds `web_search`, one per search sent to the linked search service:
+`conversation_id`, `provider` (`staan`\|`brave`), `status` (`ok`, or why it did not run, such as
+`search_key_rejected`) and `results` (the number of pages it returned). Never the search words.
+Asking the conversation's model for search words is an `inference_completed` with `purpose`
+`search_words`.
+
 Prompt masking (optional fields): an `inference_completed` or `media_requested` for a linked
 resource whose request was masked carries one integer field per kind of detail hidden,
 `masked_<category>` (for example `masked_email`, `masked_iban`, `masked_term`): counts only,

@@ -3,6 +3,7 @@ import json
 from fastapi.testclient import TestClient
 from tests.conftest import FakeAnswers
 
+from aios_backend.apps.chat import searching
 from aios_common.canonical import b64url_decode, jcs, tagged_hash
 from db.models import Message
 from db.session import Database
@@ -51,7 +52,8 @@ def test_history_is_sent_as_context(chat: TestClient, answers: FakeAnswers) -> N
     _, conv = setup_conversation(chat)
     chat.post(f"/conversations/{conv['id']}/messages", json={"text": "one"})
     chat.post(f"/conversations/{conv['id']}/messages", json={"text": "two"})
-    assert [m["content"] for m in answers.calls[-1]["messages"]] == [
+    sent = [m["content"] for m in answers.calls[-1]["messages"] if m["role"] != "system"]
+    assert sent == [
         "one",
         "A local answer.",
         "two",
@@ -95,7 +97,13 @@ def test_commitments_bind_content_without_revealing_it(chat: TestClient, db: Dat
         assert event["payload"]["output_commitment"] == tagged_hash(
             "aios/evidence/v1/commit/output", nonce + b"A local answer."
         )
-        ctx = {"model": "qwen3-8b-q4km", "messages": [{"role": "user", "content": "secret text"}]}
+        ctx = {
+            "model": "qwen3-8b-q4km",
+            "messages": [
+                {"role": "system", "content": searching.OFF_NOTE},  # Search the web is off (F9)
+                {"role": "user", "content": "secret text"},
+            ],
+        }
         assert event["payload"]["input_commitment"] == tagged_hash(
             "aios/evidence/v1/commit/input", b64url_decode(msg.input_nonce) + jcs(ctx)
         )

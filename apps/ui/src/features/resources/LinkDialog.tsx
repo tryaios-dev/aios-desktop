@@ -71,7 +71,7 @@ export function LinkDialog({ open, onOpenChange, resource, onLink }: { open: boo
       }
     >
       <div className="flex flex-col gap-5 pt-1">
-        <StepMarks step={step} />
+        <StepMarks step={step} labels={STEP_LABELS} />
         {step === 1 ? <BeforeYouLink resource={resource} /> : <YourKey resource={resource} refusal={refusal} limit={limit} onLimit={setLimit} />}
       </div>
     </Dialog>
@@ -80,10 +80,10 @@ export function LinkDialog({ open, onOpenChange, resource, onLink }: { open: boo
 
 const STEP_LABELS = ['Before you link', 'Your API key']
 
-function StepMarks({ step }: { step: 1 | 2 }) {
+export function StepMarks({ step, labels }: { step: 1 | 2; labels: string[] }) {
   return (
     <ol className="flex items-center gap-2.5" aria-label="Steps">
-      {STEP_LABELS.flatMap((label, i) => {
+      {labels.flatMap((label, i) => {
         const reached = step >= i + 1
         const mark = (
           <li key={label} className={cn('flex items-center gap-2 text-xs font-medium leading-5', reached ? 'text-ink' : 'text-ink-50')} aria-current={step === i + 1 ? 'step' : undefined}>
@@ -328,7 +328,11 @@ export function UnlinkDialog({ open, onOpenChange, resource, onConfirm }: { open
       open={open}
       onOpenChange={onOpenChange}
       title={`Unlink ${resource.name}?`}
-      description={`Unlinking sends nothing. AIOS stops offering ${resource.name}, and you can link it again at any time.`}
+      description={
+        resource.kind === 'search'
+          ? `Unlinking sends nothing. Search the web stops working until you link a search service again, and you can do that at any time. Your ${resource.provider} account is not changed.`
+          : `Unlinking sends nothing. AIOS stops offering ${resource.name}, and you can link it again at any time.`
+      }
       confirmLabel="Unlink"
       cancelLabel="Keep it linked"
       confirmVariant="destructive"

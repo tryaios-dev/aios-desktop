@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from aios_backend.company_config import DEEPSEEK_URL, CompanyConfig
+from aios_backend.websearch.services import SERVICES as SEARCH
 from aios_common.keystore import delete_secret, get_secret, set_secret
 from aios_common.logging import get_logger, log_event
 
@@ -150,6 +151,7 @@ NAMES = {
     "mistral": "Mistral",
     "perplexity": "Perplexity",
     "hunyuan-video": "Hunyuan Video",
+    **{sid: service.name for sid, service in SEARCH.items()},
 }
 
 log = get_logger("linked")
@@ -185,8 +187,9 @@ def stored_key(resource_id: str) -> str | None:
 
 
 def linkable(resource_id: str) -> bool:
-    """A chat resource (``RESOURCES``) or a video resource (``MEDIA``)."""
-    return resource_id in RESOURCES or resource_id in MEDIA
+    """A chat resource (``RESOURCES``), a video resource (``MEDIA``) or a web search service
+    (``SEARCH``)."""
+    return resource_id in RESOURCES or resource_id in MEDIA or resource_id in SEARCH
 
 
 def is_linked(resource_id: str) -> bool:
@@ -197,7 +200,9 @@ def resource_of_flow(flow_id: str) -> str:
     """The resource a ``linked-...`` network allowlist row belongs to: ``linked-<id>``, or
     ``linked-<id>-<host part>`` for a resource that needs more than one host."""
     rest = flow_id.removeprefix("linked-")
-    return next((r for r in (*RESOURCES, *MEDIA) if rest == r or rest.startswith(f"{r}-")), rest)
+    return next(
+        (r for r in (*RESOURCES, *MEDIA, *SEARCH) if rest == r or rest.startswith(f"{r}-")), rest
+    )
 
 
 def linked_ids() -> list[str]:
@@ -205,8 +210,14 @@ def linked_ids() -> list[str]:
     return [rid for rid in RESOURCES if stored_key(rid)]
 
 
+def search_id() -> str | None:
+    """The web search service in use: the one whose key is in the key store (one at a time)."""
+    return next((sid for sid in SEARCH if stored_key(sid)), None)
+
+
 def any_linked() -> bool:
-    """A chat or video resource is linked: what goes to it is masked (prompt masking)."""
+    """A chat or video resource is linked: what goes to it is masked (prompt masking). A web
+    search service does not count: only words the person checked go to it."""
     return any(stored_key(rid) for rid in (*RESOURCES, *MEDIA))
 
 

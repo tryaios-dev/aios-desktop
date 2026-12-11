@@ -42,7 +42,13 @@ def voice_languages(session: Session) -> tuple[str, ...]:
 
 def setting_flag(session: Session, name: str) -> bool:
     """One boolean of the settings row (apps/settings); the column default when there is no row."""
-    if name not in ("update_check", "catalogue_check", "safe_mode_cpu", "knowledge_auto"):
+    if name not in (
+        "update_check",
+        "catalogue_check",
+        "safe_mode_cpu",
+        "allow_web_search",
+        "knowledge_auto",
+    ):
         raise ValueError(name)
     value = session.execute(text(f"SELECT {name} FROM settings WHERE id = 1")).scalar()  # noqa: S608
     return name != "safe_mode_cpu" if value is None else bool(value)

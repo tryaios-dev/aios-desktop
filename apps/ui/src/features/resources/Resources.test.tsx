@@ -8,6 +8,7 @@ import { useStore } from '@/lib/store'
 import type { Conversation, LinkedResource, PriceList } from '@/lib/types'
 import { formatCost, formatUsd } from '@/data/resources'
 import { ResourceRefusal } from '@/features/chat/ResourceRefusal'
+import { SIM_SEARCH_SERVICES } from '@/bridge/sim/searchServices'
 import { ResourcesView } from './ResourcesView'
 
 /** The backend's bundled price list, as GET /resources/prices gives it (shortened). */
@@ -46,7 +47,8 @@ globalThis.ResizeObserver ??= class {
 
 beforeEach(() => {
   vi.spyOn(api.resources, 'loadPrices').mockImplementation(() => undefined)
-  useExtras.setState({ priceList: PRICES, linkedResources: [] })
+  vi.spyOn(api.resources, 'loadSearchServices').mockImplementation(() => undefined)
+  useExtras.setState({ priceList: PRICES, linkedResources: [], searchServices: SIM_SEARCH_SERVICES })
 })
 
 afterEach(() => {
@@ -141,6 +143,51 @@ describe('Option 1: linking with an API key', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: '$50' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith('claude', 50))
+  })
+})
+
+describe('Web search: linking a search service (F2, R7, B4)', () => {
+  it('links Staan with a search language and a limit in euros, the free part first', async () => {
+    const link = vi.spyOn(api.resources, 'link').mockResolvedValue({ ok: true })
+    page()
+    fireEvent.click(screen.getByRole('button', { name: 'Link Staan' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Run by European Search Perspective, based in France.')).toBeTruthy()
+    expect(within(dialog).getByText('The first 1,000 searches each month')).toBeTruthy()
+    expect(within(dialog).getByText(/Only those words go to Staan/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: /Next: your Staan key/ }))
+    expect(within(dialog).getByRole('radio', { name: '€4' }).getAttribute('aria-checked')).toBe('true')
+    expect(within(dialog).queryByRole('radio', { name: 'No limit' })).toBeNull()
+    expect(within(dialog).getByText(/At €4 you pay nothing/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('radio', { name: '€10' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Link with the key I copied' }))
+    await waitFor(() => expect(link).toHaveBeenCalledWith('staan', 10, 'en-gb'))
+  })
+
+  it('says linking Brave unlinks Staan once the new key is checked', async () => {
+    const staan: LinkedResource = { id: 'staan', name: 'Staan', kind: 'search', currency: 'EUR', linked_at: '2026-12-08T10:00:00Z', monthly_limit: 4, spent: 0, uses: 1, searches: 1, language: 'en-gb' }
+    useExtras.setState({ linkedResources: [staan] })
+    page()
+    fireEvent.click(screen.getByRole('button', { name: 'Link Brave Search' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Staan is linked now')).toBeTruthy()
+    expect(within(dialog).getByText(/Brave Search takes over and Staan is unlinked/)).toBeTruthy()
+  })
+
+  it('shows Staan’s month in euros with what is left to pay, and changes its language', async () => {
+    const staan: LinkedResource = { id: 'staan', name: 'Staan', kind: 'search', currency: 'EUR', linked_at: '2026-12-08T10:00:00Z', monthly_limit: 10, spent: 4.96, uses: 1240, searches: 1240, to_pay: 0.96, language: 'en-gb', language_name: 'English (United Kingdom)' }
+    useExtras.setState({ linkedResources: [staan] })
+    const setLanguage = vi.spyOn(api.resources, 'setLanguage').mockResolvedValue(undefined)
+    page()
+    expect(screen.getByText('European Search Perspective · your Staan key')).toBeTruthy()
+    expect(screen.getByText('€4.96')).toBeTruthy()
+    expect(screen.getByText('€10.00')).toBeTruthy()
+    expect(screen.getByText('1,240 searches · you pay about €0.96')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Change language' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/Used from your next search/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(setLanguage).toHaveBeenCalledWith('staan', 'en-gb'))
   })
 })
 

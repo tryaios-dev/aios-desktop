@@ -25,6 +25,9 @@ class UserSettings(Timestamps, Base):
     update_check: Mapped[bool] = mapped_column(Boolean, default=True)
     catalogue_check: Mapped[bool] = mapped_column(Boolean, default=True)
     safe_mode_cpu: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Web search for the whole app (R1). On: each conversation still starts with Search the web
+    # off. Off: it cannot be switched on anywhere and no search service is contacted.
+    allow_web_search: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     default_model_id: Mapped[str | None] = mapped_column(String(100))
     # Voice: the languages the person speaks, main first, as Whisper codes joined by commas
     # ("it,en"). Null until chosen: the window then suggests the computer's languages.

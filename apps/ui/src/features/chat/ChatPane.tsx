@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRightLeft, Cpu, FileText, Pencil } from 'lucide-react'
 import { api } from '@/lib/api'
 import { STARTERS } from '@/data/stack'
 import { selectCompanyModelName, useStore, useStoreShallow } from '@/lib/store'
-import { isChatResource, type Conversation, type Message, type Project, type ProviderType } from '@/lib/types'
+import { isChatResource, resourceForModel, type Conversation, type Message, type Project, type ProviderType } from '@/lib/types'
 import { useExtras } from '@/lib/extras'
 import { cn } from '@/lib/cn'
 import { dayLabel, formatTime, pluralise, relativeTime } from '@/lib/format'
@@ -18,6 +18,7 @@ import { FallbackNotice } from '@/components/app/FallbackNotice'
 import { AssistantMessage, UserMessage } from './MessageItem'
 import { Composer } from './Composer'
 import { StarterList } from './Starters'
+import { SearchCard } from './search/SearchCard'
 import { useKnowledgeUse } from './knowledgeUse'
 
 export function ChatPane({ conversation, project, onBack }: { conversation: Conversation; project: Project; onBack?: () => void }) {
@@ -46,6 +47,13 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
   const isCompany = conversation.current_provider === 'company'
   /** "Standard · Qwen3 8B" for an answer from this computer; the server's own name otherwise. */
   const companyModel = useStore(selectCompanyModelName)
+  const searching = useStore((st) => st.webSearch?.conversation_id === conversation.id)
+  // The linked cloud model that suggests the searches, by the name the person picked it by.
+  const linkedModelName = useExtras((st) => {
+    if (conversation.current_provider !== 'resource') return null
+    const r = resourceForModel(st.linkedResources, conversation.model_id)
+    return r?.models?.find((m) => m.id === conversation.model_id)?.name ?? r?.name ?? 'The AI model'
+  })
   // An answer AIOS wrote itself from the library (a count, a list, a summary): no AI model wrote it.
   const modelName = (m: Message) => (m.model_id === 'aios-library' ? 'AIOS · from your library' : m.provider === 'company' ? companyModel : m.provider === 'resource' ? (m.model_id ?? '') : modelLabelById(m.model_id, installed))
 
@@ -178,7 +186,7 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
       {/* Thread */}
       <div ref={scrollRef} className="scroll-stable min-h-0 flex-1 overflow-y-auto px-5">
         <div className={cn('mx-auto flex max-w-[760px] flex-col py-5', messages.length === 0 && 'min-h-full justify-center')}>
-          {messages.length === 0 ? (
+          {messages.length === 0 && !searching ? (
             noModel ? null : (
               <div className="flex flex-col items-center py-6 text-center">
                 <h3 className="font-display text-2xl text-ink">{project.archived ? 'Nothing here yet' : 'Ask anything'}</h3>
@@ -224,6 +232,7 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
               )
             })
           )}
+          <SearchCard conversationId={conversation.id} restricted={conversation.classification_effective === 'restricted'} linkedModel={linkedModelName} />
         </div>
       </div>
 

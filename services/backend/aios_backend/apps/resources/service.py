@@ -1,13 +1,18 @@
-"""Link and unlink cloud AI models (Resources page).
+"""Link and unlink cloud AI models and web search services (Resources page).
 
-Linking checks the API key with the resource (``GET /models``) and stores it only in the OS key
-store; nothing from a conversation is sent. Unlinking removes the key; conversations that were on
-the resource answer ``resource_not_linked`` until the person moves them (moving back to Local
-never asks).
+Linking checks the API key with the resource (``GET /models``; a web search service: one search
+for one result) and stores it only in the OS key store; nothing from a conversation is sent.
+Unlinking removes the key; conversations that were on the resource answer ``resource_not_linked``
+until the person moves them (moving back to Local never asks).
+
+AIOS uses one web search service at a time: linking the second unlinks the first, once the new
+key is checked (F2, B4).
 """
 
 import json
+import uuid
 from collections.abc import Callable
+from datetime import date
 
 from sqlalchemy.orm import Session
 
@@ -20,11 +25,14 @@ from aios_backend.apps.resources.schemas import (
     PriceListOut,
     ProviderPricesOut,
     ResourceModelOut,
+    SearchLanguageOut,
+    SearchServiceOut,
 )
 from aios_backend.errors import AppError, not_found
+from aios_backend.websearch import services as search_services
 from aios_common.logging import get_logger, log_event
 from db.base import utcnow
-from db.models import LinkedResource
+from db.models import LinkedResource, WebSearch
 
 log = get_logger("resources")
 
@@ -50,7 +58,30 @@ def remember_models(session: Session) -> None:
         _remember(row)
 
 
+def _search_out(session: Session, row: LinkedResource) -> LinkedResourceOut:
+    service = search_services.SERVICES[row.id]
+    searches = repo.searches(session, row.id, config.month_start(utcnow()))
+    language = row.language or service.default_language
+    return LinkedResourceOut(
+        id=row.id,
+        name=service.name,
+        model_id=row.id,
+        kind="search",
+        linked_at=row.created_at,
+        monthly_limit=row.monthly_limit,
+        spent=search_services.cost(row.id, searches),
+        uses=repo.searches(session, row.id),
+        currency=service.currency,
+        searches=searches,
+        to_pay=search_services.to_pay(row.id, searches),
+        language=language,
+        language_name=search_services.language_name(row.id, language),
+    )
+
+
 def _out(session: Session, row: LinkedResource) -> LinkedResourceOut:
+    if row.id in search_services.SERVICES:
+        return _search_out(session, row)
     if row.id in config.MEDIA:
         made = repo.videos_made(session, row.id, config.month_start(utcnow()))
         seconds = made * config.VIDEO_SECONDS.get(row.id, 0.0)
@@ -152,10 +183,20 @@ def link(
     monthly_limit: float | None,
     check: Check,
     models: ModelList | None = None,
+    language: str | None = None,
 ) -> LinkedResourceOut:
-    """Link with the key the person copied (Option 1: their own account; AIOS provides no key)."""
+    """Link with the key the person copied (Option 1: their own account; AIOS provides no key).
+
+    A web search service also takes its search language, and always has a monthly limit (the
+    free part when none is given). Its key check is one search, counted towards the month."""
     if not config.linkable(resource_id):
         raise not_found("resource")
+    search = search_services.SERVICES.get(resource_id)
+    if search is not None:
+        if language is not None and not search_services.valid_language(resource_id, language):
+            raise AppError("search_language_invalid", 400)
+        if monthly_limit is None:
+            monthly_limit = search.free
     key = (api_key or "").strip()
     if not key:
         raise AppError("resource_key_missing", 400)
@@ -167,12 +208,20 @@ def link(
         raise AppError(problem, 400 if problem == "resource_key_rejected" else 502)
     # Every chat model this key can use is offered (checked again at each link).
     found = models(resource_id, key) if models is not None and resource_id in config.SPECS else None
+    if search is not None:  # one service at a time: the other goes once this key is checked
+        for other in search_services.SERVICES:
+            if other != resource_id and config.stored_key(other):
+                unlink(session, other)
     config.store_key(resource_id, key)
     row = repo.get(session, resource_id)
     if row is None:
         row = LinkedResource(id=resource_id)
         repo.add(session, row)
     row.monthly_limit = monthly_limit
+    if search is not None:
+        row.language = language or search.default_language
+        # The check was a search: it counts towards the month like any other (no words kept).
+        repo.add_search(session, WebSearch(id=str(uuid.uuid4()), service=resource_id, words=""))
     if isinstance(found, list) and found:
         row.models = json.dumps(found)
     _remember(row)
@@ -192,14 +241,53 @@ def unlink(session: Session, resource_id: str) -> None:
 
 
 def set_limit(session: Session, resource_id: str, monthly_limit: float | None) -> LinkedResourceOut:
-    """Change a linked resource's monthly spending limit (US dollars; None: no limit)."""
+    """Change a linked resource's monthly spending limit (its currency; None: no limit, which a
+    web search service does not offer: Staan has no cap of its own, so this is the only one)."""
     row = repo.get(session, resource_id)
     if row is None or not config.stored_key(resource_id):
         raise not_found("resource")
+    if monthly_limit is None and resource_id in search_services.SERVICES:
+        raise AppError("search_limit_required", 400)
     row.monthly_limit = monthly_limit
     session.flush()
     log_event(log, "resource_limit_changed")
     return _out(session, row)
+
+
+def set_language(session: Session, resource_id: str, language: str) -> LinkedResourceOut:
+    """Change a linked web search service's search language, from its next search. Sends
+    nothing."""
+    row = repo.get(session, resource_id)
+    if row is None or resource_id not in search_services.SERVICES:
+        raise not_found("resource")
+    if not config.stored_key(resource_id):
+        raise not_found("resource")
+    if not search_services.valid_language(resource_id, language):
+        raise AppError("search_language_invalid", 400)
+    row.language = language
+    session.flush()
+    log_event(log, "search_language_changed")
+    return _out(session, row)
+
+
+def search_services_out() -> list[SearchServiceOut]:
+    """The web search services a person can link, with their list prices and languages."""
+    return [
+        SearchServiceOut(
+            id=s.id,
+            name=s.name,
+            company=s.company,
+            host=s.host,
+            currency=s.currency,
+            price=s.price,
+            free=s.free,
+            limits=list(s.limits),
+            languages=[SearchLanguageOut(code=lang.code, name=lang.name) for lang in s.languages],
+            default_language=s.default_language,
+            checked=date.fromisoformat(s.checked),
+        )
+        for s in search_services.SERVICES.values()
+    ]
 
 
 def price_list(session: Session, check: bool = False) -> PriceListOut:

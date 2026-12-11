@@ -14,14 +14,16 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend import linked_config as linked
 from aios_backend import prices, privacy, retrieval
-from aios_backend.apps.chat import documents, titles
+from aios_backend.apps.chat import documents, searching, titles
 from aios_backend.apps.chat import masking as masking_service
 from aios_backend.apps.chat import repository as repo
 from aios_backend.apps.chat.answers import AnswerSource, ModelInfo
@@ -39,15 +41,23 @@ from aios_backend.apps.chat.schemas import (
     MessageOut,
     ProviderMoveOut,
     ProvidersStatus,
+    RunOut,
+    SearchResultOut,
     SourceOut,
+    SuggestOut,
     SummaryOut,
+    WebOut,
+    WebSourceOut,
 )
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
 from aios_backend.library import catalogue
 from aios_backend.library import search as library_search
+from aios_backend.privacy import detect as privacy_detect
 from aios_backend.privacy import rules as _masking_rules
 from aios_backend.runtime import STOP_WAIT_SECONDS, Busy, Generation, Generations
+from aios_backend.websearch import client as websearch
+from aios_backend.websearch import services as search_services
 from aios_common.canonical import b64url, jcs, tagged_hash
 from aios_common.logging import get_logger, log_event
 from db.models import (
@@ -57,6 +67,7 @@ from db.models import (
     MessageSource,
     ProviderMove,
     Summary,
+    WebSearch,
 )
 from db.session import Database
 
@@ -372,11 +383,39 @@ def _answer_cost(m: Message) -> float | None:
     return None
 
 
+def _web_used(session: Session, message_ids: list[str]) -> dict[str, WebOut]:
+    """For each answer that used the web: its service, the words searched and the pages AIOS
+    gave the AI, each address once."""
+    by_message: dict[str, list[WebSearch]] = {}
+    for row in repo.message_searches(session, message_ids):
+        if row.message_id is not None:
+            by_message.setdefault(row.message_id, []).append(row)
+    out = {}
+    for mid, rows in by_message.items():
+        sources: dict[str, WebSourceOut] = {}
+        for row in rows:
+            for page in json.loads(row.pages or "[]"):
+                if isinstance(page, dict) and isinstance(page.get("url"), str):
+                    sources.setdefault(
+                        page["url"],
+                        WebSourceOut(title=str(page.get("title") or ""), url=page["url"]),
+                    )
+        out[mid] = WebOut(
+            service=rows[0].service,
+            searches=len(rows),
+            words=[r.words for r in rows],
+            sources=list(sources.values()),
+            pages_kept=searching.GIVEN.get(mid) is not None,
+        )
+    return out
+
+
 def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
     seqs = repo.evidence_seqs(
         session, [m.evidence_outbox_id for m in messages if m.evidence_outbox_id]
     )
     hidden = masking_service.counts(session, messages)
+    web = _web_used(session, [m.id for m in messages if m.role == "assistant"])
     saved = repo.sources(session, [m.id for m in messages if m.knowledge])
     out = []
     for m in messages:
@@ -392,6 +431,7 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
                     "cost": _answer_cost(m),
                     "hidden": shown[0] if shown else None,
                     "sent_as_is": shown[1] if shown else None,
+                    "web": web.get(m.id),
                     "knowledge": _knowledge_of(m),
                     "sources": _sources_out(saved.get(m.id, [])),
                 }
@@ -505,8 +545,15 @@ def update_conversation(
     title: str | None,
     archived: bool | None,
     model_id: str | None,
+    web_search: bool | None = None,
 ) -> ConversationOut:
     conv = _conversation(session, conversation_id)
+    if web_search:  # switching on needs web search allowed and a linked service (R1, F1)
+        if _searches_itself(conv):
+            raise AppError("searches_the_web_itself", 409)
+        _search_service(session)
+    if web_search is not None:
+        conv.web_search = web_search
     if title is not None:
         conv.title = title.strip() or "Untitled conversation"
         conv.title_auto = False  # renamed by the person: AIOS never changes it again
@@ -1292,6 +1339,13 @@ def _knowledge_note(
     return KNOWLEDGE_NOTE + "\n\n".join(parts)
 
 
+def _search_off_note(session: Session, conv: Conversation) -> str | None:
+    """Search the web is off (F9): the model says so in one line instead of guessing."""
+    if conv.web_search or _searches_itself(conv):
+        return None
+    return searching.OFF_NOTE if repo.web_search_allowed(session) else searching.APP_OFF_NOTE
+
+
 def _document_step(
     session: Session,
     conv: Conversation,
@@ -1335,18 +1389,21 @@ def _new_exchange(
     count: Count | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    results: str | None = None,
 ) -> tuple[Message, Message, list[dict[str, str]], documents.Plan | None]:
     """Add the user's message and an empty answer; returns them with the context to send and
-    the document step's plan."""
+    the document step's plan. ``results``: the web search results for this question, in front of
+    it with any documents."""
     count = count or token_counter(answers, conv.current_provider, info.model_id)
-    extra = _skills_note(session) or ""
+    extra = "\n\n".join(n for n in (_skills_note(session), _search_off_note(session, conv)) if n)
     history = list(repo.messages(session, conv.id))
     note, plan = _document_step(session, conv, info, text, knowledge_ids, mode, collection, history)
     if note:
         extra = _with_documents_note(extra, plan)
     elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
         extra = "\n\n".join(part for part in (plan.rules, extra) if part)
-    asked = _ask_with_documents(note, text)
+    notes = "\n\n".join(n for n in (results, note) if n) or None
+    asked = _ask_with_documents(notes, text)
     reserve = count(asked) + (count(extra) if extra else 0)
     earlier = _fit_history(session, answers, info, conv, history, reserve=reserve, count=count)
     if extra:
@@ -1427,6 +1484,7 @@ def send(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    search_id: str | None = None,
 ) -> Exchange:
     conv = _conversation(session, conversation_id)
     clean = _clean(text)
@@ -1437,9 +1495,35 @@ def send(
     _check_size(session, conv, info, clean, count)
     if generations.busy():
         raise AppError("busy", 409)
-    user, assistant, context, plan = _new_exchange(
-        session, answers, conv, info, clean, knowledge_ids, count, mode, collection
+    found = searching.ROUNDS.get(search_id, conv.id) if search_id else None
+    results, given = (
+        searching.note(found.found, _search_room(conv, info, found.rounds))
+        if found is not None
+        else (None, {})
     )
+    user, assistant, context, plan = _new_exchange(
+        session,
+        answers,
+        conv,
+        info,
+        clean,
+        knowledge_ids,
+        count,
+        mode=mode,
+        collection=collection,
+        results=results,
+    )
+    if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
+        kept = []
+        for row in repo.web_searches(session, [f.row_id for f in found.found]):
+            row.message_id = assistant.id
+            # Only titles and addresses for good: Brave allows only temporary storage of results.
+            row.pages = json.dumps([{"title": p.title, "url": p.url} for p in given[row.id]])
+            kept.append(searching.Found(row.words, given[row.id], row.id))
+        # The page text stays in memory for a while, so Ask again reads the same pages.
+        searching.GIVEN.keep(assistant.id, kept)
+        searching.ROUNDS.end(found.id)
+        session.flush()
     producer, made_by = _producer(answers, info, plan)
     assistant_out = _generate(
         session,
@@ -1455,6 +1539,278 @@ def send(
         producer,
     )
     return Exchange(user=message_out(session, [user])[0], assistant=assistant_out)
+
+
+# ------------------------------------------------------------------ web search
+def _search_service(session: Session) -> str:
+    """The linked search service, if web search can run at all: allowed in Settings (R1) and a
+    service linked (its key in the key store)."""
+    if not repo.web_search_allowed(session):
+        raise AppError("web_search_off", 409)
+    service = linked.search_id()
+    if service is None:
+        raise AppError("search_not_linked", 409)
+    return service
+
+
+def _searches_itself(conv: Conversation) -> bool:
+    """Perplexity searches the web itself: AIOS search stays off there, so the person does not
+    search, and pay, twice (decision 6 of the flows document)."""
+    return conv.current_provider == "resource" and masking_service.resource_of(conv) == "perplexity"
+
+
+def _search_ready(session: Session, conv: Conversation) -> str:
+    """The service to search with in this conversation: Search the web must be on here too."""
+    if _searches_itself(conv):
+        raise AppError("searches_the_web_itself", 409)
+    service = _search_service(session)
+    if not conv.web_search:
+        raise AppError("web_search_switched_off", 409)
+    return service
+
+
+def _search_room(conv: Conversation, info: ModelInfo, rounds: int) -> int:
+    """How many characters of web text this question may take (B3)."""
+    tokens = searching.room_tokens(
+        conv.current_provider == "local", context_budget(info.context_length), rounds
+    )
+    return tokens * searching.CHARS_PER_TOKEN
+
+
+def _language(session: Session, service: str) -> str:
+    row = repo.linked_resource(session, service)
+    return (row.language if row else None) or search_services.SERVICES[service].default_language
+
+
+def suggest_searches(
+    session: Session,
+    settings: Settings,
+    answers: AnswerSource | None,
+    conversation_id: str,
+    text: str,
+    search_id: str | None = None,
+    allowed: bool = False,
+    send_once: list[str] | None = None,
+    knowledge_ids: list[str] | None = None,
+) -> SuggestOut:
+    """Ask the conversation's own model what to search for (F3, F5, B2). A plain side request,
+    20 seconds at most, through the router and the gateway like any answer; a linked model gets
+    it masked, after Allow once (asked once for the question). Nothing usable at the first round:
+    the message as typed. At a later round: none, or no room left, means done (R6)."""
+    conv = _conversation(session, conversation_id)
+    question = _clean(text)
+    service = _search_ready(session, conv)
+    info = _ready_model(settings, answers, conv)
+    assert answers is not None  # checked by _ready_model
+    found = searching.ROUNDS.get(search_id, conv.id) if search_id else None
+    if search_id and found is None:
+        raise AppError("search_not_found", 404)
+    if found is None:
+        _allow_once(session, conv, allowed)
+        found = searching.ROUNDS.start(conv.id, question)
+    language = _language(session, service)
+    out = SuggestOut(
+        search_id=found.id,
+        service=service,
+        language=language,
+        words=[],
+        searches_so_far=len(found.searched),
+    )
+    room = _search_room(conv, info, found.rounds + 1)
+    used = sum(len(p.text) for f in found.found for p in f.pages)
+    if found.rounds and used >= room:  # the model has no room for more (R6)
+        return out.model_copy(update={"done": True})
+    name = search_services.language_name(service, language) or language
+    if found.rounds:
+        user = (
+            f"Question: {question}\n\nSearches so far: {json.dumps(found.searched)}\n\n"
+            f"What they found:\n{searching.findings(found.found, room)}"
+        )
+        prompt = searching.MORE_PROMPT.format(language=name)
+    else:
+        user, prompt = question, searching.WORDS_PROMPT.format(language=name)
+    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": user}]
+    words: list[str] = []
+    flagged: list[str] = []
+    try:
+        sent, masked = _outgoing(
+            answers,
+            conv.current_provider,
+            messages,
+            _policy(session, conv, answers, send_once=send_once),
+        )
+        reply = _capped(
+            _within(
+                answers.answer(conv.current_provider, info.model_id, sent),
+                searching.WORDS_SECONDS,
+            )
+        )
+        words = searching.parse_words(masked.restore(reply) if masked else reply, found.searched)
+        if masked is not None:  # a detail hidden from the model, now in the words: say so (B7)
+            hidden = [v for v in masked.table.values() if v]
+            flagged = [w for w in words if any(v.casefold() in w.casefold() for v in hidden)]
+        taken = _taken_from_conversation(session, conv, question, words, knowledge_ids)
+        flagged = [w for w in words if w in flagged or w in taken]
+        _record_side(session, conv, info, sent, reply, masked, "search_words")
+    except AppError:
+        raise
+    except Exception:
+        log_event(log, "search_words_unavailable")
+    if not found.rounds and not words:
+        typed = [searching.as_typed(question)]
+        flagged = _taken_from_conversation(session, conv, question, typed, knowledge_ids)
+        return out.model_copy(update={"words": typed, "flagged": flagged, "as_typed": True})
+    return out.model_copy(update={"words": words, "flagged": flagged, "done": not words})
+
+
+def _details(text: str) -> list[tuple[str, str]]:
+    """The private details in one search, as (category, value): the masking finders, with the
+    names model when it can be loaded."""
+    try:
+        spans = privacy_detect.find(text, entities=_masking_rules.ENTITIES)
+    except Exception:  # no names model: the patterns still find emails, numbers and the like
+        log_event(log, "search_names_unavailable")
+        spans = privacy_detect.find(text)
+    return [(s.category, text[s.start : s.end]) for s in spans]
+
+
+def _taken_from_conversation(
+    session: Session,
+    conv: Conversation,
+    question: str,
+    words: list[str],
+    knowledge_ids: list[str] | None,
+) -> list[str]:
+    """The suggested searches holding an email, number, name or other private detail that is
+    also in the question, an earlier message or a chosen document (decision 4 of the flows
+    document). Shown marked, for every model, so a hostile page cannot get the AI to search for
+    private text unnoticed."""
+    details = [d for w in words for d in _details(w)]
+    if not details:
+        return []
+    texts = [question, *(m.content for m in repo.messages(session, conv.id))]
+    if knowledge_ids:
+        texts += [d.text for d in repo.knowledge_docs(session, list(dict.fromkeys(knowledge_ids)))]
+    return searching.taken(words, details, texts)
+
+
+def _record_side(
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    messages: list[dict[str, str]],
+    reply: str,
+    masked: privacy.Masked | None,
+    purpose: str,
+) -> None:
+    """A side request to the conversation's model, as a content-free inference event."""
+    _, input_commitment = _commitment(
+        INPUT_TAG, jcs({"model": info.model_id, "messages": messages})
+    )
+    _, output_commitment = _commitment(OUTPUT_TAG, reply.encode("utf-8"))
+    repo.record_event(
+        session,
+        "inference_completed",
+        project_id=conv.project_id,
+        conversation_id=conv.id,
+        body={
+            "conversation_id": conv.id,
+            "provider": conv.current_provider,
+            "model_id": evidence_model_id(info.model_id),
+            "input_commitment": input_commitment,
+            "output_commitment": output_commitment,
+            "tokens_in": sum(estimate_tokens(m["content"]) for m in messages),
+            "tokens_out": estimate_tokens(reply),
+            "status": "ok",
+            "regenerate": False,
+            "purpose": purpose,
+            **_masked_field(masked),
+        },
+    )
+
+
+def _within_limit(session: Session, service: str, more: int) -> None:
+    """Counted before anything is sent (R7, T7): if this round would pass the monthly limit,
+    none of it goes."""
+    row = repo.linked_resource(session, service)
+    if row is None or row.monthly_limit is None:
+        return
+    done = repo.searches_since(session, service, linked.month_start(_now()))
+    if search_services.cost(service, done + more) > row.monthly_limit + 1e-9:
+        raise AppError("search_limit_reached", 409)
+
+
+def run_searches(
+    session: Session,
+    conversation_id: str,
+    search_id: str,
+    words: list[str],
+    client: dict[str, Any] | None = None,
+) -> RunOut:
+    """Send exactly the checked words to the linked service (R2, R3, T3), each search on its
+    own, 10 seconds at most. Each search that ran counts once towards the month and is one
+    Activity entry, never the words (R8, B8). Searches that failed are said; the AI carries on
+    with those that worked."""
+    conv = _conversation(session, conversation_id)
+    service = _search_ready(session, conv)
+    found = searching.ROUNDS.get(search_id, conv.id)
+    if found is None:
+        raise AppError("search_not_found", 404)
+    clean = [" ".join(w.split())[: searching.WORDS_CHARS] for w in words]
+    clean = [w for w in clean if w]
+    if not clean:
+        raise AppError("empty_search", 422)
+    _within_limit(session, service, len(clean))
+    key = linked.stored_key(service)
+    if not key:
+        raise AppError("search_not_linked", 409)
+    language = _language(session, service)
+
+    def one(w: str) -> list[websearch.Page] | str:
+        try:
+            return websearch.search(service, key, w, language, **(client or {}))
+        except websearch.SearchError as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(max_workers=searching.MAX_WORDS) as pool:
+        answers = list(pool.map(one, clean))
+    found.rounds += 1
+    results = []
+    for w, got in zip(clean, answers, strict=True):
+        found.searched.append(w)
+        status = got if isinstance(got, str) else "ok"
+        if not isinstance(got, str):
+            row = WebSearch(
+                id=_new_id(), service=service, conversation_id=conv.id, words=w, pages="[]"
+            )
+            repo.add(session, row)
+            found.found.append(searching.Found(w, got, row.id))
+        repo.record_event(
+            session,
+            "web_search",
+            project_id=conv.project_id,
+            conversation_id=conv.id,
+            body={
+                "conversation_id": conv.id,
+                "provider": service,
+                "status": status,
+                "results": 0 if isinstance(got, str) else len(got),
+            },
+        )
+        results.append(
+            SearchResultOut(words=w, status=status, pages=0 if isinstance(got, str) else len(got))
+        )
+    log_event(
+        log, "web_searched", searches=len(clean), failed=sum(r.status != "ok" for r in results)
+    )
+    failed = next((r.status for r in results if r.status != "ok"), None)
+    session.flush()
+    return RunOut(
+        search_id=found.id,
+        results=results,
+        searches_so_far=len(found.searched),
+        failed=failed if all(r.status != "ok" for r in results) else None,
+    )
 
 
 def _regenerate_target(session: Session, conv: Conversation) -> tuple[Message, list[Message]]:
@@ -1474,13 +1830,16 @@ def _again_context(
     last: Message | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    results: str | None = None,
 ) -> tuple[list[dict[str, str]], documents.Plan | None]:
     """The context for asking the last question again, with the same notes a new question gets:
-    the skills that are on and the documents chosen in the composer (``knowledge_ids``), or the
-    library in Auto. The answer's sources are made again (``last``)."""
+    the skills that are on, the documents chosen in the composer (``knowledge_ids``) or the
+    library in Auto, and the web pages the answer was given (``results``). The answer's sources
+    are made again (``last``)."""
     count = token_counter(answers, conv.current_provider, info.model_id)
     question = next((m.content for m in reversed(earlier) if m.role == "user"), "")
-    extra = _skills_note(session) or ""
+    off = None if results else _search_off_note(session, conv)
+    extra = "\n\n".join(n for n in (_skills_note(session), off) if n)
     history = earlier[:-1] if earlier and earlier[-1].role == "user" else earlier
     note, plan = _document_step(
         session, conv, info, question, knowledge_ids, mode, collection, history
@@ -1494,14 +1853,13 @@ def _again_context(
         last.knowledge = None
         if plan is not None:
             documents.save(session, last, conv.project_id, conv.id, plan)
-    documents_note = note
-    reserve = (count(extra) if extra else 0) + (count(documents_note) if documents_note else 0)
+    notes = "\n\n".join(n for n in (results, note) if n) or None
+    reserve = (count(extra) if extra else 0) + (count(notes) if notes else 0)
     context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
-    if documents_note:
+    if notes:
         for i in range(len(context) - 1, -1, -1):  # the question being asked again
             if context[i]["role"] == "user":
-                asked = _ask_with_documents(documents_note, question)
-                context[i] = {"role": "user", "content": asked}
+                context[i] = {"role": "user", "content": _ask_with_documents(notes, question)}
                 break
     if extra:
         if context and context[0]["role"] == "system":
@@ -1509,6 +1867,47 @@ def _again_context(
         else:
             context.insert(0, {"role": "system", "content": extra})
     return context, plan
+
+
+def _results_again(
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    last: Message,
+    search_id: str | None = None,
+) -> str | None:
+    """The web pages for the answer being asked again. ``search_id``: a new search the window ran
+    for the question, because the earlier pages were gone; the new answer reads and keeps those.
+    Otherwise the pages the earlier answer was given, so the new one reads the same results and
+    keeps the same sources and words (nothing is searched again). The page text is kept in memory
+    only (``searching.GIVEN``): once it is gone (the app closed, or a day passed) and nothing was
+    searched again, the new answer is written without pages and is no longer marked."""
+    rows = repo.message_searches(session, [last.id])
+    if search_id is not None:
+        new = searching.ROUNDS.get(search_id, conv.id)
+        if new is None:
+            raise AppError("search_not_found", 404)
+        for row in rows:
+            row.message_id = None  # still counted in the month's searches
+        results, given = searching.note(new.found, _search_room(conv, info, new.rounds))
+        kept = []
+        for row in repo.web_searches(session, [f.row_id for f in new.found]):
+            row.message_id = last.id
+            row.pages = json.dumps([{"title": p.title, "url": p.url} for p in given[row.id]])
+            kept.append(searching.Found(row.words, given[row.id], row.id))
+        searching.GIVEN.keep(last.id, kept)
+        searching.ROUNDS.end(new.id)
+        session.flush()
+        return results
+    if not rows:
+        return None
+    found = searching.GIVEN.get(last.id)
+    if not found:
+        for row in rows:
+            row.message_id = None  # still counted in the month's searches
+        session.flush()
+        return None
+    return searching.note(found, _search_room(conv, info, len(found)))[0]
 
 
 def _keep_previous_version(last: Message) -> None:
@@ -1528,9 +1927,11 @@ def regenerate(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    search_id: str | None = None,
 ) -> Exchange:
     """Answer the last question again; the old answer is kept in ``previous_versions`` (A-03).
-    ``knowledge_ids``: the documents to ask it with again (those chosen in the composer)."""
+    ``knowledge_ids``: the documents to ask it with again (those chosen in the composer).
+    ``search_id``: a new web search for the question, when the earlier pages were gone."""
     conv = _conversation(session, conversation_id)
     last, earlier = _regenerate_target(session, conv)
     info = _ready_model(settings, answers, conv)
@@ -1538,8 +1939,9 @@ def regenerate(
     assert answers is not None
     if generations.busy():
         raise AppError("busy", 409)
+    results = _results_again(session, conv, info, last, search_id)
     context, plan = _again_context(
-        session, answers, info, conv, earlier, knowledge_ids, last, mode, collection
+        session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
     )
     producer, made_by = _producer(answers, info, plan)
     _keep_previous_version(last)
@@ -1737,6 +2139,7 @@ def stream_regenerate(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    search_id: str | None = None,
 ) -> Iterator[str]:
     with db.session() as session:
         conv = _conversation(session, conversation_id)
@@ -1746,8 +2149,9 @@ def stream_regenerate(
         assert answers is not None
         if generations.busy():
             raise AppError("busy", 409)
+        results = _results_again(session, conv, info, last, search_id)
         context, plan = _again_context(
-            session, answers, info, conv, earlier, knowledge_ids, last, mode, collection
+            session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
         )
         producer, info = _producer(answers, info, plan)
         question = next((m for m in reversed(earlier) if m.role == "user"), None)

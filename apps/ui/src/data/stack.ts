@@ -37,7 +37,7 @@ export const AIOS_PARTS: AiosPart[] = [
 /** The four built-in rules, exact wording. Enforced by the application in this version. */
 export const BUILT_IN_RULES: string[] = [
   'Nothing leaves this computer unless you say so.',
-  'AIOS goes online only for updates, for an AI model you install, and for a resource when you allow a send.',
+  'AIOS goes online only for updates, for an AI model you install, for a resource when you allow a send, and for a web search when you have checked the words.',
   'Links in answers open only when you say so.',
   'Only AI models that pass AIOS’s checks can run.',
 ]

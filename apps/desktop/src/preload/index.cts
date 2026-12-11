@@ -68,10 +68,12 @@ const bridge: AiosBridge = {
     setProvider: (id, to, confirmed, resourceId, modelId) =>
       invoke("conversations.setProvider", id, to, confirmed, resourceId, modelId),
     messages: (id) => invoke("conversations.messages", id),
-    send: (id, text, knowledgeIds, allowed, sendOnce, mode) =>
-      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode),
-    regenerate: (id, allowed, knowledgeIds, sendOnce, mode) =>
-      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode),
+    send: (id, text, knowledgeIds, allowed, sendOnce, mode, searchId) =>
+      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId),
+    searchSuggest: (id, input) => invoke("conversations.searchSuggest", id, input),
+    searchRun: (id, searchId, words) => invoke("conversations.searchRun", id, searchId, words),
+    regenerate: (id, allowed, knowledgeIds, sendOnce, mode, searchId) =>
+      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode, searchId),
     startCheck: (id, messageId) => invoke("conversations.startCheck", id, messageId),
     checks: (id) => invoke("conversations.checks", id),
     stopCheck: (id, checkId) => invoke("conversations.stopCheck", id, checkId),
@@ -90,9 +92,11 @@ const bridge: AiosBridge = {
   },
   resources: {
     list: () => invoke("resources.list"),
-    link: (id, monthlyLimit) => invoke("resources.link", id, monthlyLimit),
+    link: (id, monthlyLimit, language) => invoke("resources.link", id, monthlyLimit, language),
     unlink: (id) => invoke("resources.unlink", id),
     setLimit: (id, monthlyLimit) => invoke("resources.setLimit", id, monthlyLimit),
+    setLanguage: (id, language) => invoke("resources.setLanguage", id, language),
+    searchServices: () => invoke("resources.searchServices"),
     prices: () => invoke("resources.prices"),
     checkPrices: () => invoke("resources.checkPrices"),
     openPage: (url) => invoke("resources.openPage", url),
