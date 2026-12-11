@@ -45,8 +45,8 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
 - **B-01**: open a test PR that changes `services/backend/aios_backend/gateway/__init__.py`.
   GitHub requests a review from `security-reviewers`; the merge button stays blocked until the reviewer
   or the deputy approves.
-- **B-02 step one**: open a PR that breaks a test. `py-unit (ubuntu-latest)` and
-  `py-unit (windows-latest)` go red and the PR cannot merge.
+- **B-02 step one**: open a PR that breaks a test. `py-unit (ubuntu-24.04)`,
+  `py-unit (ubuntu-26.04)` and `py-unit (windows-latest)` go red and the PR cannot merge.
 - **B-02 step two**: the `package-windows` job uploads the artefact `aios-windows-unsigned` with
   `backend.exe` and `AIOS Setup x.y.z.exe` (kept 14 days).
 - **B-02 lock files**: add a dependency to a `pyproject.toml` or `package.json` without relocking;

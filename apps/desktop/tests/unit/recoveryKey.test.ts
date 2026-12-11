@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,21 @@ describe('"Save as a file" for the recovery key (test findings, issue 10)', () =
     expect(text).toContain("ABCD-EFGH-JKMN-PQRS\r\nTVWX-YZ01-2345-67AB"); // two rows of four, as on screen
     expect(text).toMatch(/not next to your backups/);
   });
+
+  // POSIX permission bits; Windows keeps the file private through the folder's ACL instead.
+  it.skipIf(process.platform === "win32")(
+    "only the person can read the saved file, also when it replaces an older readable one",
+    async () => {
+      const { handlers } = await import("../../src/main/ipc/index.js");
+      const folder = mkdtempSync(path.join(tmpdir(), "aios-key-"));
+      const target = path.join(folder, "AIOS recovery key.txt");
+      writeFileSync(target, "old", { mode: 0o644 });
+      showSaveDialog.mockResolvedValue({ canceled: false, filePath: target });
+      await expect(handlers["setup.saveRecoveryKey"]!(backend, KEY)).resolves.toBe(true);
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+      expect(readFileSync(target, "utf8")).toContain("ABCD-EFGH-JKMN-PQRS");
+    },
+  );
 
   it("cancelling the dialog saves nothing", async () => {
     const { handlers } = await import("../../src/main/ipc/index.js");

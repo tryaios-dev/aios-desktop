@@ -80,23 +80,26 @@ def probe_devices(engine_dir: Path, temp_dir: Path) -> list[Device]:
         return []
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
-        out = subprocess.run(  # noqa: S603 - fixed executable and arguments
+        proc = platforms.current().start_child(
             [str(exe), "--list-devices"],
             stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=minimal_env(engine_dir, temp_dir),
             cwd=temp_dir,
-            timeout=PROBE_TIMEOUT_S,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         return []
-    if out.returncode != 0:
+    try:
+        stdout, stderr = proc.communicate(timeout=PROBE_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
         return []
-    return parse_devices(
-        out.stdout.decode("utf-8", "replace"), out.stderr.decode("utf-8", "replace")
-    )
+    if proc.returncode != 0:
+        return []
+    return parse_devices(stdout.decode("utf-8", "replace"), stderr.decode("utf-8", "replace"))
 
 
 def list_gpus(engine_dir: Path, temp_dir: Path) -> list[str]:
@@ -185,7 +188,7 @@ def start(
     for attempt in range(3):
         port = _free_port()
         began = time.monotonic()
-        proc = subprocess.Popen(  # noqa: S603 - fixed executable and arguments
+        proc = platforms.current().start_child(
             [
                 str(exe),
                 "-m",

@@ -5,6 +5,8 @@ export interface BackendCommand {
   cmd: string;
   args: string[];
   env: NodeJS.ProcessEnv;
+  /** Start the backend in its own process group, so `stopProcessTree` can end the group. */
+  detached?: boolean;
 }
 
 export interface BackendLocation {
@@ -17,14 +19,19 @@ export interface BackendLocation {
 }
 
 /**
- * Everything in Electron main that depends on the operating system. AIOS ships for Windows only;
- * another OS is added by writing one more implementation next to `windows.ts` (docs/platforms.md).
+ * Everything in Electron main that depends on the operating system. Each OS is one implementation
+ * next to `windows.ts` (`linux.ts`), registered in `index.ts` (docs/platforms.md).
  */
 export interface DesktopPlatform {
-  /** Same ids as the Python platform layer: "windows", later e.g. "macos", "linux". */
+  /** Same ids as the Python platform layer: "windows", "linux", later e.g. "macos". */
   readonly id: string;
   /** True only for an OS AIOS ships for. The installed app refuses to start on any other. */
   readonly shipped: boolean;
+  /** True: the app checks its signed update feed. False: no update check runs and the feed is
+   * never contacted; a newer version is installed by hand (Linux, P6). */
+  readonly updates: boolean;
+  /** The "could not start" text when the backend found the OS key store locked or missing. */
+  readonly keyStoreUnavailable: string;
   backendCommand(where: BackendLocation): BackendCommand;
   /** The shared log folder of the installed app (backend, evidence writer, main); null in development. */
   logsDir(packaged: boolean): string | null;

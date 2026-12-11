@@ -250,3 +250,34 @@ def test_the_names_model_is_loaded_by_one_thread_at_a_time(monkeypatch: pytest.M
     monkeypatch.setattr(privacy_entities, "_model", object())
     privacy_entities.warm_soon()  # loaded already: nothing to do
     assert calls == [1]
+
+
+def test_r3_backend_stops_with_its_own_code_when_the_key_store_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R3 / T6: a missing or locked key store stops the backend with exit code 5 (Electron shows
+    the key store message) before settings load, so no folder, log or database is written."""
+    from aios_backend import __main__ as backend_main
+    from aios_common import keystore
+    from aios_common.platforms import WindowsPlatform
+
+    class Shipped(WindowsPlatform):
+        secured = False
+
+        def secure_process(self) -> None:
+            Shipped.secured = True
+
+    def unavailable() -> None:
+        raise keystore.KeystoreUnavailable("KeyringLocked")
+
+    def must_not_load(*_: object) -> None:
+        raise AssertionError("settings were loaded")
+
+    monkeypatch.setattr(backend_main, "read_handshake", lambda: None)
+    monkeypatch.setattr(backend_main.platforms, "require_shipped", lambda: Shipped())
+    monkeypatch.setattr(backend_main.keystore, "ensure_available", unavailable)
+    monkeypatch.setattr(backend_main, "load", must_not_load)
+    with pytest.raises(SystemExit) as exit_:
+        backend_main.main()
+    assert exit_.value.code == backend_main.EXIT_KEYSTORE == 5
+    assert Shipped.secured  # umask before anything else (R4)

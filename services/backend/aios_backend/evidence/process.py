@@ -70,8 +70,9 @@ def command(settings: Settings) -> tuple[list[str], dict[str, str] | None]:
             raise WriterStartError("writer_missing")
         temp = settings.chats_db.parent.parent / "writer-tmp"
         temp.mkdir(parents=True, exist_ok=True)
+        # The writer reads its signing seed from the key store itself (Linux: the session bus).
         return [str(exe), "--data-dir", data_dir, *logs], platforms.current().child_env(
-            exe.parent, temp
+            exe.parent, temp, key_store=True
         )
     profile = "desktop" if settings.profile is Profile.DESKTOP else "dev"
     return [
@@ -103,7 +104,7 @@ def start(settings: Settings, job: ChildJob) -> WriterProcess:
 def _start_once(settings: Settings, job: ChildJob) -> WriterProcess:
     argv, env = command(settings)
     token = derive(WRITER_PURPOSE)
-    proc = subprocess.Popen(  # noqa: S603 - fixed program and arguments, no shell
+    proc = platforms.current().start_child(
         argv,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

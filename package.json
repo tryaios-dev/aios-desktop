@@ -13,6 +13,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "package:win": "pnpm build:llama && pnpm build:backend && turbo run build && pnpm --filter @aios/desktop package",
+    "package:linux": "pnpm build:llama && pnpm build:whisper && pnpm build:backend && turbo run build && pnpm --filter @aios/desktop package:linux",
     "build:llama": "uv run python build/llama/build.py",
     "build:whisper": "uv run python build/whisper/build.py",
     "check:py": "uv lock --check && uv run ruff check . && uv run ruff format --check . && uv run lint-imports && uv run mypy packages/py/aios-common/src services/backend/aios_backend services/backend/db services/evidence-writer/aios_evidence_writer && uv run aios-backend openapi --check && uv run python tools/contracts/gen_process_ipc_vectors.py --check && uv run python tools/contracts/gen_evidence_vectors.py --check && uv run python tools/contracts/gen_project_packages.py --check && uv run python tools/contracts/gen_recovery_reference.py --check && uv run python tools/contracts/gen_model_catalogue_vectors.py --check && uv run python tools/run_tests.py",

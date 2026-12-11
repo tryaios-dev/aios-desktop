@@ -3,8 +3,9 @@
     uv run python build/whisper/build.py [cpu] [vulkan]    # -> build/out/whisper/<variant>/
 
 Same toolchain as build/llama/build.py. Windows (shipped): run from a Visual Studio x64 developer
-shell with clang, ninja and git on PATH; the vulkan variant also needs the Vulkan SDK. Linux: CI
-voice engine tests only, nothing is shipped.
+shell with clang, ninja and git on PATH; the vulkan variant also needs the Vulkan SDK. Linux (the
+.deb, built on the pinned ubuntu-24.04 runner): cmake, ninja-build, git and a C++ compiler; the
+vulkan variant also needs the same pinned Vulkan SDK (VULKAN_SDK set).
 
 Fails if the tag does not point at the pinned commit or a patch differs from its pinned
 SHA-256. Writes build/out/whisper/manifest-<variant>.json with the digest of every shipped file.
@@ -117,8 +118,21 @@ def build(src: Path, variant: str) -> Path:
             # that version check only; the same Clang built and passed before the image update.
             "-DCMAKE_CXX_FLAGS=-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH",
         ]
+    else:
+        # Linux (shipped in the .deb, B12): the same run-time CPU selection as Windows. Libraries
+        # carry no version suffix (no symlinks to package) and are found next to the program
+        # ($ORIGIN), as the backend also sets LD_LIBRARY_PATH to the engine's folder.
+        flags += [
+            "-DGGML_BACKEND_DL=ON",
+            "-DGGML_CPU_ALL_VARIANTS=ON",
+            "-DCMAKE_PLATFORM_NO_VERSIONED_SONAME=ON",
+            "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
+            "-DCMAKE_INSTALL_RPATH=$ORIGIN",
+        ]
     if variant == "vulkan":
         flags.append("-DGGML_VULKAN=ON")
+        if not WINDOWS:
+            flags += _linux_vulkan_loader()
     out = WORK / variant
     shutil.rmtree(out, ignore_errors=True)
     run("cmake", "-S", src, "-B", out, "-G", "Ninja", *flags)
@@ -140,7 +154,7 @@ def collect(bin_dir: Path, variant: str, manifest: dict[str, object]) -> None:
             raise SystemExit("Visual C++ runtime not found: run from a VS x64 developer shell")
         files += sorted(crt[0].glob("*.dll"))
     else:
-        files = [bin_dir / "whisper-server", *bin_dir.glob("*.so*")]
+        files = [bin_dir / "whisper-server", *bin_dir.glob("*.so")]
     for f in files:
         shutil.copy2(f, dest / f.name, follow_symlinks=False)
     shutil.copy2(LICENCE, dest / LICENCE.name)
@@ -160,6 +174,22 @@ def collect(bin_dir: Path, variant: str, manifest: dict[str, object]) -> None:
         entry["vulkan_sdk"] = manifest["vulkan_sdk"]
     (OUT / f"manifest-{variant}.json").write_text(json.dumps(entry, indent=2) + "\n", "utf-8")
     print(f"{variant}: {len(entry['files'])} files in {dest.relative_to(ROOT)}")
+
+
+def _linux_vulkan_loader() -> list[str]:
+    """The pinned Linux SDK keeps its loader in lib/VulkanLoader/lib/, where CMake's FindVulkan
+    does not look. The program links against the soname libvulkan.so.1, which Ubuntu's libvulkan1
+    package provides at run time (a dependency of the .deb)."""
+    sdk = os.environ.get("VULKAN_SDK")
+    if not sdk:
+        return []
+    for lib in (
+        Path(sdk) / "lib" / "libvulkan.so",
+        Path(sdk) / "lib/VulkanLoader/lib/libvulkan.so",
+    ):
+        if lib.exists():
+            return [f"-DVulkan_LIBRARY={lib}"]
+    return []
 
 
 def main() -> int:

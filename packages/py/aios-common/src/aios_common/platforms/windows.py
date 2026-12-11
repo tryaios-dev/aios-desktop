@@ -62,7 +62,10 @@ class WindowsPlatform(Platform):
             base = str(Path(os.environ.get("SystemDrive", "C:") + "\\") / "ProgramData")
         return Path(base) / "AIOS"
 
-    def child_env(self, bin_dir: Path, temp_dir: Path) -> dict[str, str]:
+    def child_env(
+        self, bin_dir: Path, temp_dir: Path, *, key_store: bool = False
+    ) -> dict[str, str]:
+        # Credential Manager needs nothing more in the environment: key_store changes nothing.
         root = os.environ["SystemRoot"]
         return {
             "SystemRoot": root,
@@ -80,6 +83,12 @@ class WindowsPlatform(Platform):
         from aios_common.platforms.windows_network import WindowsNetworkReader
 
         return WindowsNetworkReader(own_pids)
+
+    def installed_models_dir(self, program: Path) -> Path:
+        """``<install folder>/models``, next to the program on the drive the user chose in the
+        installer (the backend is ``<install folder>/resources/backend/backend.exe``). The
+        installer keeps this folder on update (build/installer/installer.nsh)."""
+        return program.resolve().parents[2] / "models"
 
     def hardware(self, disk: Path) -> Hardware:
         disk.mkdir(parents=True, exist_ok=True)

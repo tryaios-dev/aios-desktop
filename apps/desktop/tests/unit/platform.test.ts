@@ -6,8 +6,10 @@ vi.mock("electron", () => ({}));
 
 const SRC = path.join(import.meta.dirname, "../../src");
 const PLATFORM_DIR = path.join(SRC, "main", "platform");
-// Reading the OS or naming Windows-only programs and variables belongs in src/main/platform/.
-const OS_SPECIFIC = /process\.platform|\.exe\b|SystemRoot|LOCALAPPDATA|taskkill|Scripts["/\\]/;
+// Reading the OS or naming Windows- or Linux-only programs, variables and folders belongs in
+// src/main/platform/ (R12). The preload passes on the id main gives it and never reads the OS.
+const OS_SPECIFIC =
+  /process\.platform|\.exe\b|SystemRoot|LOCALAPPDATA|taskkill|Scripts["/\\]|XDG_|DBUS_|\.local["/]|setpriv|SIGKILL|process\.kill\(-|["/]bin["/]python|\/opt\/|\/etc\//;
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -17,10 +19,49 @@ function files(dir: string): string[] {
 }
 
 describe("platform layer", () => {
-  it("ships for Windows only; any other OS gets the development fallback", async () => {
+  it("ships for Windows; Linux waits for its security review (B14); others get the fallback", async () => {
     const { platformFor } = await import("../../src/main/platform/index.js");
-    expect(platformFor("win32")).toMatchObject({ id: "windows", shipped: true });
-    for (const os of ["darwin", "linux"] as const) expect(platformFor(os)).toMatchObject({ shipped: false });
+    expect(platformFor("win32")).toMatchObject({ id: "windows", shipped: true, updates: true });
+    expect(platformFor("linux")).toMatchObject({ id: "linux", shipped: false, updates: false });
+    expect(platformFor("darwin")).toMatchObject({ id: "generic", shipped: false });
+  });
+
+  it("b8: starts the installed Linux backend in its own process group with the short environment", async () => {
+    const { platformFor } = await import("../../src/main/platform/index.js");
+    const { linuxBackendEnv } = await import("../../src/main/platform/linux.js");
+    const cmd = platformFor("linux").backendCommand({ packaged: true, resourcesPath: "R", repoRoot: "X" });
+    expect(cmd.cmd).toBe(path.join("R", "backend", "backend"));
+    expect(cmd.detached).toBe(true);
+    const env = linuxBackendEnv({
+      HOME: "/home/ana",
+      XDG_DATA_HOME: "/home/ana/data",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      https_proxy: "http://proxy:3128",
+      NO_PROXY: "localhost",
+      PATH: "/usr/bin",
+      DISPLAY: ":0",
+      LLAMA_ARG_MODEL: "x",
+      LD_PRELOAD: "evil.so",
+    });
+    expect(env).toEqual({
+      HOME: "/home/ana",
+      XDG_DATA_HOME: "/home/ana/data",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      HTTPS_PROXY: "http://proxy:3128",
+      NO_PROXY: "localhost",
+    });
+    expect(linuxBackendEnv({ HOME: "/home/ana" })).toEqual({ HOME: "/home/ana" });
+  });
+
+  it("b8: stopping the Linux backend ends its whole process group", async () => {
+    const { killGroup, linuxDataDir } = await import("../../src/main/platform/linux.js");
+    const kill = vi.fn();
+    expect(killGroup(4242, kill)).toBe(true);
+    expect(kill).toHaveBeenCalledWith(-4242, "SIGKILL");
+    expect(killGroup(4242, () => { throw new Error("ESRCH"); })).toBe(false);
+    expect(linuxDataDir({ HOME: "/home/ana" })).toBe(path.join("/home/ana", ".local", "share", "aios"));
+    expect(linuxDataDir({ HOME: "/home/ana", XDG_DATA_HOME: "relative" })).toBe(path.join("/home/ana", ".local", "share", "aios"));
+    expect(linuxDataDir({ HOME: "/home/ana", XDG_DATA_HOME: "/data" })).toBe(path.join("/data", "aios"));
   });
 
   it("starts backend.exe with a minimal environment in the installed Windows app", async () => {

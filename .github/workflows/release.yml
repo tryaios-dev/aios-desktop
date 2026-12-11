@@ -5,6 +5,12 @@
 #   AIOS_SIGN_PROFILE, and optionally AIOS_FEED_UPLOAD_CMD (B-06).
 # GitHub masks secrets in logs; the scripts print only file names. Without the secrets sign.ps1 fails,
 # so an unsigned release cannot be produced by accident.
+#
+# Linux (.deb, AIOS for Linux Requirements v1.0, P5, P11): the package, a SHA-256 file and a detached
+# GPG signature. The key holder is named by management; its public key is on the website. Secrets:
+#   AIOS_GPG_PRIVATE_KEY (ASCII-armoured secret key), AIOS_GPG_PASSPHRASE.
+# Without them the job fails, so an unsigned package cannot be released by accident. No Linux
+# package leaves the team before the security review of the Linux rules (B14).
 name: release
 
 on:
@@ -98,4 +104,76 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = @(Get-ChildItem apps/desktop/release/*.exe) + @(Get-Item apps/desktop/release/latest.yml) + @(Get-Item build/out/sbom/aios-sbom.cdx.json)
+          # The Linux job may have created the draft first: then add to it.
           gh release create "$env:GITHUB_REF_NAME" --draft --title "AIOS $env:GITHUB_REF_NAME" --notes "Signed build. SBOM attached." @($files.FullName)
+          if ($LASTEXITCODE -ne 0) { gh release upload "$env:GITHUB_REF_NAME" @($files.FullName) --clobber }
+
+  release-linux:
+    runs-on: ubuntu-24.04                    # P4: never ubuntu-latest, so the package also runs on 24.04
+    env:
+      AIOS_GPG_PRIVATE_KEY: ${{ secrets.AIOS_GPG_PRIVATE_KEY }}
+      AIOS_GPG_PASSPHRASE: ${{ secrets.AIOS_GPG_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - name: Fail early without the signing key (P5)
+        run: test -n "$AIOS_GPG_PRIVATE_KEY" && test -n "$AIOS_GPG_PASSPHRASE"
+      - name: No placeholder in the package's Maintainer and Vendor (apt show aios)
+        run: |
+          if grep -nE '^\s+(maintainer|vendor):.*PLACEHOLDER' apps/desktop/electron-builder.yml; then
+            echo "::error::apps/desktop/electron-builder.yml: set the real maintainer and vendor (docs/linux-release-checklist.md, 3.1)"
+            exit 1
+          fi
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Vulkan SDK (version pinned in build/llama/manifest.json, as on Windows)
+        run: tools/ci/vulkan_sdk_linux.sh build/llama/manifest.json
+      - run: uv sync --frozen --all-packages --all-extras
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:llama                      # patched llama-server, CPU + Vulkan (B12)
+      - run: pnpm build:whisper                    # patched whisper-server, CPU + Vulkan (B12)
+      - run: pnpm build:backend
+      - run: uv run python tools/smoke_linux_build.py
+      - run: pnpm build
+      - run: pnpm --filter @aios/desktop package:linux
+      - name: Checksum and detached signature (P5)
+        working-directory: apps/desktop/release
+        run: |
+          deb=$(ls aios_*_amd64.deb)
+          sha256sum "$deb" > "$deb.sha256"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s' "$AIOS_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
+            --output "$deb.asc" "$deb" <<< "$AIOS_GPG_PASSPHRASE"
+          gpg --batch --verify "$deb.asc" "$deb"
+          sha256sum -c "$deb.sha256"
+          rm -rf "$GNUPGHOME"
+      - name: SBOM for this exact build (B-05, P10)
+        run: |
+          uv run python tools/release/sbom.py --target linux
+          mv build/out/sbom/aios-sbom.cdx.json build/out/sbom/aios-linux-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aios-linux-signed
+          path: |
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.deb.sha256
+            apps/desktop/release/*.deb.asc
+            build/out/sbom/
+            build/out/llama/manifest-*.json
+            build/out/whisper/manifest-*.json
+          retention-days: 90
+      - name: Draft GitHub release (keeps the package, checksum, signature and SBOM)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(apps/desktop/release/aios_*_amd64.deb apps/desktop/release/aios_*_amd64.deb.sha256 \
+                 apps/desktop/release/aios_*_amd64.deb.asc build/out/sbom/aios-linux-sbom.cdx.json)
+          # The Windows job may have created the draft first: then add to it.
+          gh release create "$GITHUB_REF_NAME" --draft --title "AIOS $GITHUB_REF_NAME" \
+            --notes "Signed build. SBOM attached." "${files[@]}" \
+            || gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

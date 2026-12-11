@@ -28,7 +28,9 @@ class GenericPlatform(Platform):
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         return Path(base) / "AIOS"
 
-    def child_env(self, bin_dir: Path, temp_dir: Path) -> dict[str, str]:
+    def child_env(
+        self, bin_dir: Path, temp_dir: Path, *, key_store: bool = False
+    ) -> dict[str, str]:
         return {
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "HOME": str(temp_dir),

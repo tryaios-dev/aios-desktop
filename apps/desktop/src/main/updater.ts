@@ -5,6 +5,7 @@ import { app } from "electron";
 import updater from "electron-updater";
 import type { BackendHandle } from "./backend/spawn.js";
 import { log } from "./logging.js";
+import { currentPlatform } from "./platform/index.js";
 
 /** Created on first use: constructing it reads the app version from Electron. */
 const autoUpdater = () => updater.autoUpdater;
@@ -107,15 +108,16 @@ export function takeUpdateOutcome(): UpdateOutcome {
 /** "Install when I close AIOS": the signed update downloads (if it has not yet) and installs when
  * AIOS closes. False when there is nothing to install (a development build has no feed). */
 export function installOnClose(version: string): boolean {
-  if (!app.isPackaged || !isNewer(version, app.getVersion())) return false;
+  if (!app.isPackaged || !currentPlatform().updates || !isNewer(version, app.getVersion())) return false;
   writeFileSync(pendingFile(), JSON.stringify({ version, from: app.getVersion() } satisfies Pending), "utf8");
   autoUpdater().autoInstallOnAppQuit = true;
   return true;
 }
 
-/** Ask the signed update feed. Only the installed app has a feed; dev builds find nothing. */
+/** Ask the signed update feed. Only the installed app has a feed; dev builds find nothing. A
+ * platform without in-app updates (Linux, P6) never contacts the feed (R10). */
 async function askFeed(): Promise<Found | null> {
-  if (!app.isPackaged) return null;
+  if (!app.isPackaged || !currentPlatform().updates) return null;
   const result = await autoUpdater().checkForUpdates();
   const info = result?.updateInfo;
   if (!info || !isNewer(info.version, app.getVersion())) return null; // no downgrade (M-18)

@@ -14,9 +14,9 @@ dependencies = [
     "psutil>=6.1",        # process manager: orphan clean-up, parent-exit watch (IPC-51, IPC-52)
     "cryptography>=44",  # Recovery Package v1: Argon2id, AES-256-GCM, Ed25519
     # SQLCipher build: pinned exactly (B-02). Bumping it is a reviewed change that also updates
-    # build/sqlcipher/pin.json. Windows wheel = what ships; the Linux build is for CI tests only.
-    "sqlcipher3==0.6.4; sys_platform == 'win32'",
-    "sqlcipher3-binary==0.6.0; sys_platform == 'linux'",
+    # build/sqlcipher/pin.json. The same wheel release (SQLCipher 4.19.0) ships on Windows and
+    # Linux (manylinux_2_28 x86_64, ADR 0015).
+    "sqlcipher3==0.6.4; sys_platform == 'win32' or sys_platform == 'linux'",
     "aios-common",
     "truststore>=0.10",
     # My secure knowledge: reading the text of the documents a person adds (pure Python, offline).

@@ -1,8 +1,8 @@
 """What every operating system must provide, as one interface.
 
-AIOS ships for Windows only. To add another OS later, write one module next to ``windows.py``
-that implements :class:`Platform`, register it in ``__init__.py`` and mark it ``shipped`` once
-it has passed the release checks (docs/platforms.md). No other backend code changes.
+Each OS is one module next to ``windows.py`` (``linux.py``) that implements :class:`Platform`,
+registered in ``__init__.py`` and marked ``shipped`` once it has passed the release checks
+(docs/platforms.md). No other backend code changes.
 """
 
 import subprocess
@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psutil
 
@@ -89,9 +89,12 @@ class Platform(ABC):
         """This machine's hardware. ``disk``: a folder on the drive models are stored on."""
 
     @abstractmethod
-    def child_env(self, bin_dir: Path, temp_dir: Path) -> dict[str, str]:
+    def child_env(
+        self, bin_dir: Path, temp_dir: Path, *, key_store: bool = False
+    ) -> dict[str, str]:
         """The whole environment for a child program, built from scratch (IPC-32): only what
-        the OS needs to run ``bin_dir``'s program, with temp and config in ``temp_dir``."""
+        the OS needs to run ``bin_dir``'s program, with temp and config in ``temp_dir``.
+        ``key_store``: the child reads the OS key store itself (the evidence writer)."""
 
     def kill_on_close_job(self) -> ChildJob:
         """A job whose processes die with this process (IPC-50). Base: none."""
@@ -104,3 +107,28 @@ class Platform(ABC):
         from aios_common.platforms.network import NetworkReader
 
         return NetworkReader(own_pids)
+
+    def start_child(self, argv: list[str], **popen: Any) -> "subprocess.Popen[bytes]":
+        """Start a child program (engine, voice engine, evidence writer). Where the OS ties a
+        child to its parent only at start (Linux, IPC-50), the platform does that here."""
+        return subprocess.Popen(argv, **popen)  # noqa: S603 - callers pass fixed programs
+
+    def is_orphan_parent(self, parent: "psutil.Process | None") -> bool:
+        """True if a child whose parent is ``parent`` was left behind (IPC-52): its parent is
+        gone, or it was re-parented to the process that adopts orphans on this OS."""
+        if parent is None:
+            return True
+        return self.orphan_parent_pid is not None and parent.pid == self.orphan_parent_pid
+
+    def installed_models_dir(self, program: Path) -> Path:
+        """Where the installed app keeps downloaded models; ``program`` is the installed
+        backend program. Base: the per-user data folder."""
+        return self.data_dir() / "models"
+
+    def secure_process(self) -> None:  # noqa: B027 - optional hook, empty by default
+        """Run once at the start of the shipped backend, before anything is written: files it
+        creates are private to the user where the OS needs telling. Base: nothing to do."""
+
+    def make_private_dir(self, path: Path) -> None:
+        """Create the per-user data folder (and parents) so only this user can open it."""
+        path.mkdir(parents=True, exist_ok=True)

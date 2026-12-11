@@ -38,7 +38,11 @@
             "integration_id": 15368
           },
           {
-            "context": "py-unit (ubuntu-latest)",
+            "context": "py-unit (ubuntu-24.04)",
+            "integration_id": 15368
+          },
+          {
+            "context": "py-unit (ubuntu-26.04)",
             "integration_id": 15368
           },
           {
@@ -50,7 +54,11 @@
             "integration_id": 15368
           },
           {
-            "context": "ts-unit (ubuntu-latest)",
+            "context": "ts-unit (ubuntu-24.04)",
+            "integration_id": 15368
+          },
+          {
+            "context": "ts-unit (ubuntu-26.04)",
             "integration_id": 15368
           },
           {
@@ -58,7 +66,11 @@
             "integration_id": 15368
           },
           {
-            "context": "e2e (ubuntu-latest)",
+            "context": "e2e (ubuntu-24.04)",
+            "integration_id": 15368
+          },
+          {
+            "context": "e2e (ubuntu-26.04)",
             "integration_id": 15368
           },
           {
@@ -66,7 +78,11 @@
             "integration_id": 15368
           },
           {
-            "context": "llama-linux",
+            "context": "llama-linux (cpu)",
+            "integration_id": 15368
+          },
+          {
+            "context": "llama-linux (vulkan)",
             "integration_id": 15368
           },
           {
@@ -78,7 +94,15 @@
             "integration_id": 15368
           },
           {
-            "context": "backend-linux-build",
+            "context": "package-linux",
+            "integration_id": 15368
+          },
+          {
+            "context": "deb-install (ubuntu:24.04)",
+            "integration_id": 15368
+          },
+          {
+            "context": "deb-install (ubuntu:26.04)",
             "integration_id": 15368
           },
           {

@@ -17,6 +17,7 @@
 /packages/py/aios-common/src/aios_common/keystore.py         @tryaios-dev/security-reviewers
 /packages/py/aios-common/src/aios_common/platforms/          @tryaios-dev/security-reviewers
 /apps/desktop/src/main/platform/                             @tryaios-dev/security-reviewers
+/apps/ui/src/lib/platform.ts                                 @tryaios-dev/security-reviewers
 /services/backend/aios_backend/apps/setup/               @tryaios-dev/security-reviewers
 /services/backend/aios_backend/apps/chat/answers.py      @tryaios-dev/security-reviewers
 /services/backend/aios_backend/apps/models/catalogue.py  @tryaios-dev/security-reviewers
@@ -47,6 +48,8 @@
 /apps/desktop/electron-builder.yml                           @tryaios-dev/security-reviewers
 /build/                                                      @tryaios-dev/security-reviewers
 /tools/release/                                              @tryaios-dev/security-reviewers
+/tools/ci/                                                   @tryaios-dev/security-reviewers
+/apps/desktop/src/main/updater.ts                            @tryaios-dev/security-reviewers
 
 # renderer bridge
 /apps/desktop/src/preload/                                   @tryaios-dev/security-reviewers

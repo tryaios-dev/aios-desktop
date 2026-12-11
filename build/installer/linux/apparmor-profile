@@ -1,0 +1,13 @@
+# AppArmor profile for AIOS, installed by the .deb into /etc/apparmor.d/aios and removed with it.
+# It confines nothing (unconfined) and only allows user namespaces for /opt/AIOS/aios, so
+# Chromium's sandbox can start on Ubuntu 24.04 and later (P3, R9). Same form as the profiles
+# Ubuntu ships for other Chromium-based programs.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile aios /opt/AIOS/aios flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides.
+  include if exists <local/aios>
+}

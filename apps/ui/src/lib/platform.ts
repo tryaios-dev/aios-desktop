@@ -1,8 +1,10 @@
 /**
- * Every operating-system word the screens show, in one place. AIOS ships for Windows only; another
- * OS gets its own entry here (same ids as the desktop and Python platform layers) and the screens
- * stay unchanged. A UI test fails if Windows wording appears anywhere else.
+ * Every operating-system word the screens show, in one place. Each OS has its own entry here (same
+ * ids as the desktop and Python platform layers) and the screens stay unchanged. The entry is
+ * chosen at start from the platform id the bridge passes. A UI test fails if OS wording appears
+ * anywhere else.
  */
+import { platformId } from "@/bridge";
 
 export interface PlatformText {
   /** Same id as `apps/desktop/src/main/platform` and `aios_common.platforms`. */
@@ -32,6 +34,9 @@ export interface PlatformText {
   soundSettings: string;
   /** Network security: the OS's own names for what it reads and where its steps send a person. */
   network: NetworkText;
+  /** Null: AIOS checks for updates itself. Otherwise how a newer version is installed by hand,
+   * shown in Settings > General instead of the update check. */
+  manualUpdate: string | null;
 }
 
 export interface NetworkText {
@@ -42,10 +47,10 @@ export interface NetworkText {
   securityApp: string;
   firewallPage: string;
   networks: { domain: string; private: string; public: string };
-  taskManager: string;
-  taskManagerKeys: string;
+  /** How to find a running program's file and who made it, and how to remove what installed it:
+   * the steps of a program finding, before the advice to ask first. */
+  findProgram: (file: string) => string[];
   fileExplorer: string;
-  installedApps: string;
   remoteDesktop: string;
   remoteDesktopPage: string;
   fileSharing: string;
@@ -82,10 +87,12 @@ const WINDOWS: PlatformText = {
     securityApp: "Windows Security",
     firewallPage: "Firewall & network protection",
     networks: { domain: "Domain network", private: "Private network", public: "Public network" },
-    taskManager: "Task Manager",
-    taskManagerKeys: "Ctrl+Shift+Esc",
+    findProgram: (file) => [
+      `Open Task Manager (Ctrl+Shift+Esc), find ${file} under Details, right-click it and choose Open file location.`,
+      "Right-click the file, choose Properties, and look on the Digital Signatures and Details tabs for a publisher you recognise.",
+      "Look in Settings › Apps › Installed apps for something installed recently. If you did not mean to install it, remove it there.",
+    ],
     fileExplorer: "File Explorer",
-    installedApps: "Settings › Apps › Installed apps",
     remoteDesktop: "Remote Desktop",
     remoteDesktopPage: "Settings › System › Remote Desktop",
     fileSharing: "File and printer sharing",
@@ -109,10 +116,70 @@ const WINDOWS: PlatformText = {
       failed: "Windows answered with an error. The next check tries again.",
     },
   },
+  manualUpdate: null,
 };
 
-/** Platforms AIOS ships for, by id. Add an entry when another OS is ported. */
-export const PLATFORM_TEXT: Record<string, PlatformText> = { windows: WINDOWS };
+/** Ubuntu 24.04 and 26.04 (AIOS for Linux Requirements v1.0, B9). Final wording with design. */
+const LINUX: PlatformText = {
+  id: "linux",
+  os: "Ubuntu",
+  osVersions: "Ubuntu 24.04 and 26.04",
+  keyStore: "your login keyring",
+  account: "Ubuntu user account",
+  signIn: "Ubuntu login password",
+  folders: {
+    root: "~/.local/share/aios/",
+    data: "~/.local/share/aios/data/",
+    logs: "~/.local/share/aios/logs/",
+    models: "~/.local/share/aios/models/",
+    recoveryPackage: "~/.local/share/aios/recovery.pkg",
+  },
+  exportsFolder: "~/Documents/AIOS exports",
+  diskEncryption: "full-disk encryption (LUKS)",
+  diskEncryptionSettings: "the Ubuntu installer, when Ubuntu is installed",
+  installer: "the .deb package",
+  sep: "/",
+  soundSettings: "Ubuntu Settings, under Sound",
+  // The Linux reader sees connections and listening ports only; the firewall and shared folders
+  // come back unchecked ("not_this_os"), so the firewall and sharing words are not shown yet.
+  network: {
+    firewall: "Ubuntu's firewall",
+    firewallSwitch: "the firewall",
+    securityApp: "Firewall Configuration",
+    firewallPage: "Status",
+    networks: { domain: "Work network", private: "Home network", public: "Public network" },
+    // Ubuntu programs are not signed; where a program runs from says more about it.
+    findProgram: (file) => [
+      `Open System Monitor (search for it in Activities), find ${file} on the Processes tab, right-click it and choose Properties to see its command line and where it runs from.`,
+      "Programs that come with Ubuntu or from App Center run from system folders such as /usr. One that runs from your home folder, Downloads or /tmp deserves a closer look.",
+      "Look in App Center › Manage for something installed recently. If you did not mean to install it, remove it there.",
+    ],
+    fileExplorer: "Files",
+    remoteDesktop: "Remote Desktop",
+    remoteDesktopPage: "Settings › System › Remote Desktop",
+    fileSharing: "File Sharing",
+    sharingPage: "Settings › System › Sharing",
+    accounts: {},
+    reasons: {
+      needs_administrator:
+        "Ubuntu shows this only to an administrator. AIOS never asks for administrator rights, so it could not read it.",
+      access_denied: "Ubuntu did not let AIOS read it.",
+      not_this_os: "AIOS for Ubuntu does not read this yet.",
+      timeout: "Ubuntu did not answer in time. The next check tries again.",
+      failed: "Ubuntu answered with an error. The next check tries again.",
+    },
+  },
+  manualUpdate:
+    "AIOS for Ubuntu does not update itself. To update, download the newer .deb package from the AIOS download page, check it, and install it over this one with apt. Your projects, conversations and settings are kept.",
+};
 
-/** The wording for this installation. Windows is the only shipped platform. */
-export const platform: PlatformText = WINDOWS;
+/** Platforms AIOS has wording for, by id. Add an entry when another OS is ported. */
+export const PLATFORM_TEXT: Record<string, PlatformText> = { windows: WINDOWS, linux: LINUX };
+
+/** The wording for `id`; Windows when the id is unknown or absent (the browser preview). */
+export function platformText(id: string | undefined): PlatformText {
+  return (id !== undefined && PLATFORM_TEXT[id]) || WINDOWS;
+}
+
+/** The wording for this installation, from the platform id the bridge passes (B9). */
+export const platform: PlatformText = platformText(platformId());

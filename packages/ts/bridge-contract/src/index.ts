@@ -1304,7 +1304,13 @@ export const MediaSaved = z.object({ path: z.string(), size_bytes: z.number().in
 export type MediaSaved = z.infer<typeof MediaSaved>;
 
 /* ------------------------------------------------------------------ bridge */
+/** The argument Electron main gives the preload with the platform id (`--aios-platform=linux`). */
+export const PLATFORM_ARG = "--aios-platform=";
+
 export interface AiosBridge {
+  /** The platform id of this installation, the same as the desktop and Python platform layers
+   * ("windows", "linux"). The UI picks its OS wording with it. Absent in the browser preview. */
+  readonly platform?: string;
   system: {
     health(): Promise<Health>;
     status(): Promise<SystemStatus>;

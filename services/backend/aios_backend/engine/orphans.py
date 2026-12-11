@@ -32,10 +32,9 @@ def is_orphan(proc: psutil.Process, engine_root: Path, exe: str = EXE) -> bool:
         if proc.name().lower() != exe.lower() or not _is_under(proc.exe(), engine_root):
             return False
         # parent() is None when the parent has exited (psutil also rejects a reused PID whose
-        # process is younger than this one). Outside Windows an orphan is re-parented to init.
-        parent = proc.parent()
-        reparented_to = platforms.current().orphan_parent_pid
-        return parent is None or (reparented_to is not None and parent.pid == reparented_to)
+        # process is younger than this one). On Linux an orphan is adopted by init or, in a
+        # desktop session, by the user's systemd; the platform knows which.
+        return platforms.current().is_orphan_parent(proc.parent())
     except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
         return False
 

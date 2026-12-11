@@ -31,6 +31,8 @@ def operator_file() -> Path:
 
 
 def ensure_dirs() -> None:
-    """Create the per-user data folders on first start."""
+    """Create the per-user data folders on first start. The data folder itself is made private
+    to the user where the OS needs telling (Linux: mode 0700, R4)."""
+    platforms.current().make_private_dir(data_dir())
     for d in (data_dir() / "data", models_dir(), logs_dir(), data_dir() / "backups"):
         d.mkdir(parents=True, exist_ok=True)

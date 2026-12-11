@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog } from "electron";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import path from "node:path";
 import {
   BackupFolder,
@@ -40,14 +40,22 @@ export const setupHandlers: Record<string, Handler> = {
   /**
    * "Save as a file" (test findings, issue 10). Written once, straight to the place the person
    * picked: no temporary file, no copy, and the key is never logged (a bad key is refused
-   * without echoing it).
+   * without echoing it). Only the person's account can read it (mode 0600 where the OS uses
+   * permission bits), also when it replaces an older file: the mode is set before the key is
+   * written.
    */
   "setup.saveRecoveryKey": async (_b, recoveryKey) => {
     const parsed = RecoveryKeyText.safeParse(recoveryKey);
     if (!parsed.success) throw new Error("invalid_recovery_key");
     const target = await pickSaveTarget("Save your recovery key", "AIOS recovery key.txt", "txt");
     if (!target) return false;
-    await writeFile(target, recoveryKeyFile(parsed.data, new Date()), { encoding: "utf8", flag: "w" });
+    const file = await open(target, "w", 0o600);
+    try {
+      await file.chmod(0o600);
+      await file.writeFile(recoveryKeyFile(parsed.data, new Date()), "utf8");
+    } finally {
+      await file.close();
+    }
     return true;
   },
   "setup.createProject": async (b) => Completed.parse(await b.client.request("POST", "/setup/project")),

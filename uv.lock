@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [manifest]
@@ -30,8 +30,7 @@ dependencies = [
     { name = "python-pptx" },
     { name = "spacy" },
     { name = "sqlalchemy" },
-    { name = "sqlcipher3", marker = "sys_platform == 'win32'" },
-    { name = "sqlcipher3-binary", marker = "sys_platform == 'linux'" },
+    { name = "sqlcipher3", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
     { name = "tokenizers" },
     { name = "truststore" },
     { name = "uvicorn" },
@@ -61,8 +60,7 @@ requires-dist = [
     { name = "python-pptx", specifier = ">=1.0" },
     { name = "spacy", specifier = ">=3.8,<3.9" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
-    { name = "sqlcipher3", marker = "sys_platform == 'win32'", specifier = "==0.6.4" },
-    { name = "sqlcipher3-binary", marker = "sys_platform == 'linux'", specifier = "==0.6.0" },
+    { name = "sqlcipher3", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = "==0.6.4" },
     { name = "tokenizers", specifier = ">=0.20" },
     { name = "truststore", specifier = ">=0.10" },
     { name = "uvicorn", specifier = ">=0.32" },
@@ -1725,17 +1723,14 @@ version = "0.6.4"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ce/8a/284f2daec79883151172f3f2f3e35505c90dc48feb081602b4f5c35331d1/sqlcipher3-0.6.4.tar.gz", hash = "sha256:b02a3edfc554c9197d63ab4c38a30f7682eec65b10e5be2c9285a0d6ffb7a29a", size = 2707971, upload-time = "2026-10-13T17:58:30.15Z" }
 wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/54/5571314e6920e74e4669aed904793f38f546a3b105696af6e64cf235db01/sqlcipher3-0.6.4-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:a3ab5307804cf1e0f66e019a9ea947627ac034dd4ba657d4b9b972c47932215e", size = 7320995, upload-time = "2026-10-13T17:57:03.639Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/03/a7fd8625ef94ee4d5e1b95f81c9a542524c3731a1534e2edda55aa4e07bc/sqlcipher3-0.6.4-cp312-cp312-manylinux_2_28_i686.whl", hash = "sha256:132f55af4fd110d4f2ad4be16dbeb8c300b06c1ad82c6e19776c5c0f89693fdb", size = 6937414, upload-time = "2026-10-13T17:57:05.176Z" },
+    { url = "https://files.pythonhosted.org/packages/17/d8/9151c2a7749165ab391cf2cce662c2d79046bd0a5f38cd83364637c47ad7/sqlcipher3-0.6.4-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:27b4d537011dc57f25dd6e5b8a9dd8e9ca7470d7286618be83113cc46aabcf6d", size = 7100399, upload-time = "2026-10-13T17:57:06.825Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/8f/1466ea43f53d472c3f3fe4b641704412142459a878a4ce8425874392798d/sqlcipher3-0.6.4-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:f4ff0c9f7e60314aeb66306ce74c4f778a162ed8b53ed6ff2a02432ee27b9fa0", size = 7314134, upload-time = "2026-10-13T17:57:08.572Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/a4/35963c48b89b3711f4ae1f6c234c0225a6350e71390fad15feccd1d7fa3b/sqlcipher3-0.6.4-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:80430c8d7e7f39750ff646e6e500c306e75c550396c2bfe316ace853aaffa39f", size = 7116530, upload-time = "2026-10-13T17:57:10.215Z" },
     { url = "https://files.pythonhosted.org/packages/c6/74/1b0181064efe33cbd971175f03a8000a33818ecb2e2443bf9284312e9e0f/sqlcipher3-0.6.4-cp312-cp312-win32.whl", hash = "sha256:64f4a32cfcd9f26b288335c0e80c6e9f3fa6378727eefefe2cb1fd5afa24700a", size = 1989427, upload-time = "2026-10-13T17:57:12.078Z" },
     { url = "https://files.pythonhosted.org/packages/7d/99/ab20279f6598cdd3aacadef04200819c1e70dfca195381987d875fc6423a/sqlcipher3-0.6.4-cp312-cp312-win_amd64.whl", hash = "sha256:ff612c1f731a1870457a3fa4c0095bf27ce13ad7e2035ec3f98a489e2d6ccf5c", size = 2551818, upload-time = "2026-10-13T17:57:13.592Z" },
     { url = "https://files.pythonhosted.org/packages/7e/e5/4e17876a290312be5d46cf42f5f4248f85c57f1b840209b0ae377ce070f8/sqlcipher3-0.6.4-cp312-cp312-win_arm64.whl", hash = "sha256:a46c8e9e001197915e129b3a7948b9908398871bdcace3e5aefd134044350a9b", size = 2779486, upload-time = "2026-10-13T17:57:15.093Z" },
-]
-
-[[package]]
-name = "sqlcipher3-binary"
-version = "0.6.0"
-source = { registry = "https://pypi.org/simple" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a7/ff/de25662f378f0a5cedef2a5c1d9479db5a9bf7b6bff4fdb8e413869548ac/sqlcipher3_binary-0.6.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c8a7076a18b4f6fc9b580b0f24aa526d6a47605b1e3e6491ee3e9f2977940d8e", size = 3247275, upload-time = "2025-12-31T16:40:31.593Z" },
 ]
 
 [[package]]

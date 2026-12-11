@@ -41,7 +41,8 @@ def test_ipc_32_environment_is_built_from_scratch(tmp_path: Path, monkeypatch) -
     expected = (
         {"SystemRoot", "PATH", "TEMP", "TMP"}
         if sys.platform == "win32"
-        else {"PATH", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"}
+        # Linux (requirements section 03): the engine's own folder and a private home.
+        else {"PATH", "LD_LIBRARY_PATH", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"}
     )
     assert set(env) == expected
     assert str(tmp_path / "engine") in env["PATH"]
@@ -56,7 +57,8 @@ def test_find_model_picks_the_first_gguf(tmp_path: Path) -> None:
     assert find_model(tmp_path) == tmp_path / "a.gguf"
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Job Objects are Windows only")
+# Windows: the Job Object. Linux: the platform's job (ADR 0019, B6).
+@pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="no kill-on-close job here")
 def test_ipc_50_closing_the_job_kills_its_processes() -> None:
     job = kill_on_close_job()
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
