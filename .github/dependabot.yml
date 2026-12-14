@@ -1,0 +1,16 @@
+# Dependabot: keeps the GitHub Actions pinned in .github/workflows current. Every action is pinned
+# to a commit (tests/security/test_ci_workflows.py); Dependabot opens a pull request that moves the
+# commit and its version comment together, so pinning never leaves us on an old release.
+# Python and Node dependencies are not listed here: the audit job in ci.yml scans them on every run
+# and every night, and their lock files are updated on purpose (CLAUDE.md, B-02).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]     # one pull request for all action updates
+    commit-message:
+      prefix: "CI"

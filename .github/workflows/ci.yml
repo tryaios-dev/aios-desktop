@@ -3,6 +3,10 @@
 #   llama-server built from pinned source + patch, engine tests (D-03)
 #   backend.exe + installer on Windows       (B-02 step two)
 #   dependency scan                          (B-05)
+#   workflow files and shell scripts linted  (actionlint, ShellCheck)
+#   a failed nightly run opens or updates one issue (nightly-alert)
+# Every job has a time limit and every action is pinned to a commit (tests/security/test_ci_workflows.py);
+# Dependabot proposes action updates (.github/dependabot.yml).
 # A red run blocks the merge once `main` has a ruleset requiring these checks
 # (docs/github-setup.md). Signing happens only in release.yml.
 name: ci
@@ -43,10 +47,11 @@ env:
 
 jobs:
   py-lint:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv lock --check                       # pyproject changed without relocking -> fail
       - run: uv sync --frozen --all-packages --all-extras
       - run: uv run ruff check .
@@ -63,48 +68,52 @@ jobs:
       - run: uv run python tools/contracts/gen_model_catalogue_vectors.py --check  # model catalogue golden vectors current (A-03)
 
   py-unit:
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv sync --frozen --all-packages --all-extras
       - run: uv run python tools/run_tests.py
 
   ts-lint:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4                 # version from package.json "packageManager"
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0: version from package.json "packageManager"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile        # unlocked dependency -> fail
       - run: pnpm typecheck
       - run: pnpm lint
 
   ts-unit:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm --filter @aios/desktop test:security
 
   llama-linux:
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - run: uv sync --frozen --all-packages --all-extras
       - run: uv run python build/llama/build.py cpu
@@ -125,6 +134,7 @@ jobs:
         run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py
 
   llama-windows:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -134,9 +144,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
         with: { arch: x64 }
       - run: choco install ninja --no-progress
       - name: Vulkan SDK (version pinned in build/llama/manifest.json)
@@ -167,7 +177,7 @@ jobs:
           AIOS_TEST_MODEL: ${{ runner.temp }}\test.gguf
         working-directory: services/backend
         run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: llama-${{ matrix.variant }}
           path: |
@@ -176,10 +186,11 @@ jobs:
           retention-days: 14
 
   whisper-linux:
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - run: uv sync --frozen --all-packages --all-extras
       - run: uv run python build/whisper/build.py cpu
@@ -202,6 +213,7 @@ jobs:
         run: uv run pytest -v tests/test_voice.py
 
   whisper-windows:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -211,9 +223,9 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
         with: { arch: x64 }
       - run: choco install ninja --no-progress
       - name: Vulkan SDK (version pinned in build/whisper/manifest.json)
@@ -238,7 +250,7 @@ jobs:
           AIOS_WHISPER_MODEL: ${{ runner.temp }}\whisper.bin
           AIOS_WHISPER_SAMPLE: ${{ github.workspace }}\build\out\whisper-work\src\samples\jfk.wav
         run: uv run pytest -v tests/voice
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: whisper-${{ matrix.variant }}
           path: |
@@ -247,16 +259,17 @@ jobs:
           retention-days: 14
 
   e2e:                                           # UI -> preload -> main handlers -> real backend
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: uv sync --frozen --all-packages --all-extras
       - run: pnpm install --frozen-lockfile
@@ -265,33 +278,35 @@ jobs:
         run: pnpm --filter @aios/desktop test:window
 
   backend-linux-build:                           # B-03 / AC-23: backend + writer build on Ubuntu (not shipped)
+    timeout-minutes: 30
     needs: [py-unit]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: uv sync --frozen --all-packages --all-extras
       - run: uv run pyinstaller build/pyinstaller/backend.spec --distpath build/out --workpath build/out/work --noconfirm
       - run: uv run pyinstaller build/pyinstaller/evidence-writer.spec --distpath build/out --workpath build/out/work-writer --noconfirm
       - run: uv run python tools/smoke_linux_build.py
 
   package-windows:
+    timeout-minutes: 60
     needs: [py-lint, py-unit, ts-lint, ts-unit, e2e, llama-windows, whisper-windows]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: uv sync --frozen --all-packages --all-extras
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4         # patched llama-server builds from llama-windows
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched llama-server builds from llama-windows
         with:
           pattern: llama-*
           path: build/out/llama
           merge-multiple: true
-      - uses: actions/download-artifact@v4         # patched whisper-server builds from whisper-windows
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched whisper-server builds from whisper-windows
         with:
           pattern: whisper-*
           path: build/out/whisper
@@ -300,7 +315,14 @@ jobs:
       - run: uv run python tools/smoke_backend_exe.py   # D-01 / AC-10 against the built exe
       - run: pnpm build
       - run: pnpm --filter @aios/desktop package   # unsigned: AIOS_SIGN is set only in release.yml
-      - uses: actions/upload-artifact@v4
+      - name: Installer size (in the job summary; the base for a size limit)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/desktop/release/*.exe | Select-Object -First 1
+          $backend = (Get-ChildItem build/out/backend -Recurse -File | Measure-Object Length -Sum).Sum
+          Add-Content $env:GITHUB_STEP_SUMMARY "Installer $($exe.Name): $([math]::Round($exe.Length / 1MB, 1)) MB"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Backend folder (unpacked): $([math]::Round($backend / 1MB, 1)) MB"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: aios-windows-unsigned
           path: |
@@ -311,12 +333,13 @@ jobs:
           retention-days: 14                       # artefact retention (B-02)
 
   audit:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: uv sync --frozen --all-packages --all-extras
       - run: pnpm install --frozen-lockfile
@@ -327,10 +350,61 @@ jobs:
           pnpm audit --prod --json > pnpm-audit.json || true
           node tools/release/check-npm-audit.mjs pnpm-audit.json
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: dependency-scan
           path: |
             build/out/scan/
             pnpm-audit.json
           retention-days: 14
+
+  workflow-lint:                                 # workflow files (actionlint) and shell scripts (ShellCheck)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: command -v shellcheck || (sudo apt-get update && sudo apt-get install -y shellcheck)
+      - name: actionlint (pinned release, checksum checked; runs ShellCheck on every run block)
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
+      - name: ShellCheck on every committed shell script (*.sh, or a sh/bash first line)
+        run: |
+          scripts=()
+          while IFS= read -r f; do
+            case "$f" in
+              *.sh | *.bash) scripts+=("$f") ;;
+              *) if head -n1 "$f" 2>/dev/null | grep -qE '^#!.*[/ ](ba)?sh$'; then scripts+=("$f"); fi ;;
+            esac
+          done < <(git ls-files)
+          if [ "${#scripts[@]}" -eq 0 ]; then echo "no shell scripts"; exit 0; fi
+          printf '%s\n' "${scripts[@]}"
+          shellcheck "${scripts[@]}"
+
+  nightly-alert:                                 # a failed nightly run opens one issue, or comments on it
+    needs: [py-lint, py-unit, ts-lint, ts-unit, llama-linux, llama-windows, whisper-linux, whisper-windows, e2e, backend-linux-build, package-windows, audit, workflow-lint]
+    if: failure() && github.event_name == 'schedule'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the "Nightly CI failed on main" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly CI failed on main"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number' | head -n1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The nightly CI run on main failed: $RUN_URL. Close this issue once main is green again."
+          fi

@@ -88,6 +88,10 @@
           {
             "context": "audit",
             "integration_id": 15368
+          },
+          {
+            "context": "workflow-lint",
+            "integration_id": 15368
           }
         ]
       }

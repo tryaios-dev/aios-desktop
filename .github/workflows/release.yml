@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   release-windows:
+    timeout-minutes: 120
     runs-on: windows-latest
     env:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -26,10 +27,10 @@ jobs:
       AIOS_SIGN_ACCOUNT: ${{ secrets.AIOS_SIGN_ACCOUNT }}
       AIOS_SIGN_PROFILE: ${{ secrets.AIOS_SIGN_PROFILE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: uv sync --frozen --all-packages --all-extras
       - run: pnpm install --frozen-lockfile
@@ -44,7 +45,7 @@ jobs:
           "AIOS_SIGN_DLIB=$($dlib.FullName)" >> $env:GITHUB_ENV
           "AIOS_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
 
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
         with: { arch: x64 }
       - run: choco install ninja --no-progress
       - name: Vulkan SDK (version pinned in build/llama/manifest.json)
@@ -80,7 +81,7 @@ jobs:
         env:
           AIOS_FEED_UPLOAD_CMD: ${{ secrets.AIOS_FEED_UPLOAD_CMD }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: aios-windows-signed
           path: |

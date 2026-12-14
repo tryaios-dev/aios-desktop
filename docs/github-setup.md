@@ -21,8 +21,13 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
    This creates the ruleset `protect-main`: no direct pushes or force-pushes, pull request with one
    approval, **code-owner review required**, conversations resolved, and all CI jobs green
    (`py-lint`, `py-unit` ×2, `ts-lint`, `ts-unit` ×2, `e2e` ×2, `llama-linux`, `llama-windows` ×2,
-   `package-windows`, `audit`).
+   `backend-linux-build`, `package-windows`, `audit`, `workflow-lint`), with the branch up to date
+   with `main` before it merges.
    The same can be done by hand under Settings → Rules → Rulesets.
+   **Re-apply the script whenever `tools/github/main-ruleset.json` changes** (a CI job is added or
+   renamed): GitHub only reads the file when the script runs. A required check that no job reports
+   blocks every pull request; `tests/security/test_ci_workflows.py` fails if the file names a check
+   CI does not run.
 5. **Merge settings.** Settings → General → Pull requests: allow squash merging; turn on
    "Automatically delete head branches".
 6. **Secrets (B-04, B-06).** Settings → Secrets and variables → Actions → New repository secret:
@@ -39,6 +44,12 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
    On the same Advanced Security page, enable **Secret Protection** with **Push protection**, so a
    push that contains a key or token is blocked (invariant 3).
    Check: the repository's Security and quality tab shows **Report a vulnerability**.
+9. **Code scanning and Dependabot.** `.github/workflows/codeql.yml` scans the Python, TypeScript and
+   workflow code (free on a public repository); findings appear under the Security tab. It is not
+   a required check yet. `.github/dependabot.yml` opens one weekly pull request that updates the
+   pinned GitHub Actions; nothing else needs turning on for it.
+10. **Nightly failures.** A failed nightly CI run opens the issue "Nightly CI failed on main" (or
+   comments on it if it is still open). Close it once `main` is green again.
 
 ## Checking the acceptance criteria
 
