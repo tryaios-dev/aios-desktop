@@ -120,7 +120,7 @@ jobs:
       - run: uv run python build/llama/build.py cpu
       - name: Fetch test model
         run: |
-          curl -sfL -o "$RUNNER_TEMP/test.gguf" "$TEST_MODEL_URL"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/test.gguf" "$TEST_MODEL_URL"
           echo "$TEST_MODEL_SHA256  $RUNNER_TEMP/test.gguf" | sha256sum -c -
       - name: Engine tests (D-03)
         env:
@@ -154,7 +154,8 @@ jobs:
         if: matrix.variant == 'vulkan'
         run: |
           $v = (Get-Content build/llama/manifest.json | ConvertFrom-Json).vulkan_sdk
-          curl.exe -sfL -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed: curl exit $LASTEXITCODE" }
           & "$env:RUNNER_TEMP\vulkan.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\bin"
@@ -162,7 +163,8 @@ jobs:
       - run: uv run python build/llama/build.py ${{ matrix.variant }}
       - name: Fetch test model
         run: |
-          curl.exe -sfL -o "$env:RUNNER_TEMP\test.gguf" $env:TEST_MODEL_URL
+          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\test.gguf" $env:TEST_MODEL_URL
+          if ($LASTEXITCODE -ne 0) { throw "test model download failed: curl exit $LASTEXITCODE" }
           $hash = (Get-FileHash "$env:RUNNER_TEMP\test.gguf" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:TEST_MODEL_SHA256) { throw "test model digest mismatch: $hash" }
       # The runner has no GPU: the vulkan variant falls back to its CPU backend here.
@@ -197,7 +199,7 @@ jobs:
       - run: uv run python build/whisper/build.py cpu
       - name: Fetch test model
         run: |
-          curl -sfL -o "$RUNNER_TEMP/whisper.bin" "$WHISPER_TEST_MODEL_URL"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/whisper.bin" "$WHISPER_TEST_MODEL_URL"
           echo "$WHISPER_TEST_MODEL_SHA256  $RUNNER_TEMP/whisper.bin" | sha256sum -c -
       - name: Voice engine tests (ADR 0016)
         env:
@@ -233,7 +235,8 @@ jobs:
         if: matrix.variant == 'vulkan'
         run: |
           $v = (Get-Content build/whisper/manifest.json | ConvertFrom-Json).vulkan_sdk
-          curl.exe -sfL -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed: curl exit $LASTEXITCODE" }
           & "$env:RUNNER_TEMP\vulkan.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\bin"
@@ -241,7 +244,8 @@ jobs:
       - run: uv run python build/whisper/build.py ${{ matrix.variant }}
       - name: Fetch test model
         run: |
-          curl.exe -sfL -o "$env:RUNNER_TEMP\whisper.bin" $env:WHISPER_TEST_MODEL_URL
+          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\whisper.bin" $env:WHISPER_TEST_MODEL_URL
+          if ($LASTEXITCODE -ne 0) { throw "test model download failed: curl exit $LASTEXITCODE" }
           $hash = (Get-FileHash "$env:RUNNER_TEMP\whisper.bin" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:WHISPER_TEST_MODEL_SHA256) { throw "test model digest mismatch: $hash" }
       # The runner has no GPU: the vulkan variant falls back to its CPU backend here.
@@ -370,7 +374,7 @@ jobs:
       - run: command -v shellcheck || (sudo apt-get update && sudo apt-get install -y shellcheck)
       - name: actionlint (pinned release, checksum checked; runs ShellCheck on every run block)
         run: |
-          curl -sfL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/actionlint.tar.gz" \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint

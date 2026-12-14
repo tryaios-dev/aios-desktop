@@ -52,7 +52,8 @@ jobs:
         shell: pwsh
         run: |
           $v = (Get-Content build/llama/manifest.json | ConvertFrom-Json).vulkan_sdk
-          curl.exe -sfL -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed: curl exit $LASTEXITCODE" }
           & "$env:RUNNER_TEMP\vulkan.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
           Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\bin"
