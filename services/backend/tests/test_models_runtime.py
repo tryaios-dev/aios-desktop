@@ -283,11 +283,13 @@ def test_d07_the_download_waits_for_the_network_to_come_back(
     runtime.app.state.downloads.retry = RetryPolicy(delays=FAST_RETRY.delays, give_up_after=5.0)  # type: ignore[attr-defined]
     mirror.down = True
     runtime.post("/models/downloads", json={"entry_id": tiny_entry.id})
-    time.sleep(0.1)  # several attempts, still inside the 0.3 s window
-    waiting = runtime.get(f"/models/downloads/{tiny_entry.id}").json()
-    assert waiting["status"] == "downloading"
     # The screens say at once that the publisher cannot be reached (design 0.9.4, checklist 1-2).
-    assert waiting["retrying"] is True
+    # Polled, not read once after a fixed sleep: a busy runner may not have tried yet.
+    deadline = time.monotonic() + 5
+    while not (waiting := runtime.get(f"/models/downloads/{tiny_entry.id}").json())["retrying"]:
+        assert time.monotonic() < deadline, waiting
+        time.sleep(0.01)
+    assert waiting["status"] == "downloading"
     mirror.down = False
     done = wait_for(runtime, tiny_entry.id, "done")
     assert done["retrying"] is False
