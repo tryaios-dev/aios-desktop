@@ -10,6 +10,7 @@ import hashlib
 import inspect
 import os
 import re
+import zlib
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -69,7 +70,7 @@ class StandIn:
         out = np.zeros((len(texts), meaning.DIM), dtype=np.float32)
         for i, text in enumerate(texts):
             for word in re.findall(r"\w+", text.lower()):
-                out[i, CONCEPTS.get(word, 300 + hash(word) % 80)] += 1.0
+                out[i, CONCEPTS.get(word, 300 + zlib.crc32(word.encode()) % 80)] += 1.0
             out[i, 383] += 0.5  # every text has a little in common
         return out / np.linalg.norm(out, axis=1, keepdims=True)
 

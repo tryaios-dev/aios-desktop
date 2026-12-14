@@ -2,6 +2,7 @@
 in length, and a 100-message conversation keeps coherent context within the model's budget."""
 
 import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -108,7 +109,12 @@ def test_g05_the_answer_does_not_wait_for_the_summary(
     try:
         for _ in range(4):
             send(api, conv, QUESTION, wait=False)  # answered while the summary is still running
-        assert sum(1 for c in model.calls if is_summary(c)) >= 1
+        # The summary runs in the background: poll for its request, a busy runner may not
+        # have sent it yet when the last answer returns.
+        deadline = time.monotonic() + 5
+        while not any(is_summary(c) for c in model.calls):
+            assert time.monotonic() < deadline, "no summary request"
+            time.sleep(0.01)
     finally:
         model.hold.set()
     api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
