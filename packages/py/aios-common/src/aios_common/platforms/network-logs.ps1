@@ -15,11 +15,16 @@ try { $in = [Console]::In.ReadToEnd() | ConvertFrom-Json } catch {}
 $max = 5000
 if ($in.max -is [int] -and $in.max -gt 0) { $max = $in.max }
 
-# Events after the record last read, oldest first; the first time, those of the last day.
+# Events after the record last read, oldest first; the first time, those of the last day. A log
+# cleared since then numbers its records from 1 again: when its newest record is below where AIOS
+# read up to, it is read as the first time (the last day), so reading never stops unseen.
 function Events($log, $ids, $after) {
   $which = ($ids | ForEach-Object { "EventID=$_" }) -join ' or '
-  $since = if ("$after" -match '^\d+$') { "EventRecordID > $after" } else {
-    'TimeCreated[timediff(@SystemTime) <= 86400000]' }
+  $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'
+  if ("$after" -match '^\d+$') {
+    $newest = @(Get-WinEvent -LogName $log -MaxEvents 1 -ErrorAction SilentlyContinue)
+    if ($newest.Count -eq 0 -or $newest[0].RecordId -ge [long]$after) { $since = "EventRecordID > $after" }
+  }
   try {
     return @(Get-WinEvent -LogName $log -FilterXPath "*[System[($which) and $since]]" `
       -MaxEvents ($max + 1) -Oldest)

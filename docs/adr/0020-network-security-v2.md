@@ -35,10 +35,13 @@ F11 waits for the skills sandbox.
   that is not a SID. Refused means nothing is done.
 - **The person is named by SID.** The prompt may be answered with another account's password; the
   elevated script then runs as that account. The backend passes the person's SID (from its own
-  token), and read access goes to that SID.
+  token), and read access goes to that SID: a local or domain account (`S-1-5-21-…`) or a
+  Microsoft Entra ID account (`S-1-12-1-…`).
 - **Nothing of ours as administrator (R9).** The script ends when the changes are made: no
   service, task or driver. The collector reads the logs as the person, through
   `network-logs.ps1` (Security 4625; Sysmon 3 and 22, from the record after the last one read).
+  A cleared log numbers its records from 1 again: when its newest record is below where AIOS
+  read up to, it is read again from the last day, so reading never stops unseen.
   The scripts run with `-File` and
   `-ExecutionPolicy Bypass`, like version 1's (AllSigned would ask whether to trust the publisher,
   which a non-interactive run cannot answer). A program that could change the script on the disk
@@ -53,7 +56,9 @@ F11 waits for the skills sandbox.
   AIOS's own entry comes out of a log's access list (nothing is ever added back), auditing goes
   back to what it was, Sysmon is removed only if AIOS installed it and still runs with AIOS's
   settings (a hash of the rules its driver keeps), so a Sysmon a company set up or changed later
-  stays. No log is cleared. AIOS's own key, with the record, goes.
+  stays. No log is cleared. Each command's exit code is checked: if one fails, switching off
+  fails and the record stays, so switching off again finishes the job. Only then does AIOS's own
+  key, with the record, go.
   Switching off is always offered, also after the skill is removed, because Windows' changes stay
   until it is.
 - **Fixed checks, no AI (B7, R10).** In `apps/network_security/watch.py`, fixed in the code:
@@ -92,7 +97,8 @@ F11 waits for the skills sandbox.
   before the button.
 - Read access to the Security log is given to the person's account, so while administrator mode
   is on every program the person runs can read that log too, not only AIOS. Windows has no way
-  to give it to one program. Switching off takes it back.
+  to give it to one program. Switching off takes it back. The screen says so, in the list of
+  changes before the approval and while it is on.
 - Group policy may manage a log's access list or audit policy and put it back; the log then shows
   under "Could not check" with its reason (R6).
 - Run on a Windows 11 VM (step 1 of the proposal): build 26300 has built-in Sysmon, it installs

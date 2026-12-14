@@ -62,6 +62,8 @@ export interface NetworkText {
     changes: string[];
     /** Where a person sees and controls how they sign in. */
     signInPage: string;
+    /** Who else can read the logs while it is on: the OS gives access to an account, not a program. */
+    everyProgram: string;
   };
 }
 
@@ -125,10 +127,12 @@ const WINDOWS: PlatformText = {
       },
       changes: [
         "Windows notes failed sign-ins, if that is off. It is on by default.",
-        "Your Windows account may read the Security log and the activity log.",
+        "Your Windows account may read the Security log and the activity log. While administrator mode is on, so can every program you run, not only AIOS.",
         "Windows 11's built-in Sysmon is switched on, with settings that note connections and site names only. If your organisation already runs Sysmon, AIOS only reads it.",
       ],
       signInPage: "Settings › Accounts › Sign-in options",
+      everyProgram:
+        "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. Switching off takes it back.",
     },
   },
 };

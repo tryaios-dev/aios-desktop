@@ -17,8 +17,9 @@
 param(
   [Parameter(Mandatory = $true)][ValidateSet('On', 'Off')][string]$Mode,
   # The person who approved, as a SID: the prompt may have been answered with another account's
-  # password, and this process then runs as that account, not as the person.
-  [Parameter(Mandatory = $true)][ValidatePattern('^S-1-5-21-\d+-\d+-\d+-\d+$')][string]$UserSid
+  # password, and this process then runs as that account, not as the person. A local or domain
+  # account (S-1-5-21-...) or a Microsoft Entra ID account (S-1-12-1-...).
+  [Parameter(Mandatory = $true)][ValidatePattern('^S-1-(5-21|12-1)-\d+-\d+-\d+-\d+$')][string]$UserSid
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -26,7 +27,7 @@ $ProgressPreference = 'SilentlyContinue'
 $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
   [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
 $keyPath = 'SOFTWARE\AIOS\NetworkSecurity'
-$sidPattern = '^S-1-5-21-\d+-\d+-\d+-\d+$'
+$sidPattern = '^S-1-(5-21|12-1)-\d+-\d+-\d+-\d+$'
 $sysmonConfig = Join-Path $PSScriptRoot 'network-sysmon.xml'
 # Auditing of sign-ins ("Logon"), named by its GUID: the same in every language.
 $logonAudit = '{0CCE9215-69AE-11D9-BED3-505054503030}'
@@ -198,7 +199,10 @@ function TurnOff {
     # Still AIOS's settings (or none, after an install that failed part-way): AIOS's to remove.
     $ours = (SysmonRules) -eq $r.sysmon.rules
     if ($ours) {
-      try { & (Join-Path $env:SystemRoot 'System32\sysmon.exe') -u | Out-Null } catch { $failed = $true }
+      try {
+        & (Join-Path $env:SystemRoot 'System32\sysmon.exe') -u | Out-Null
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+      } catch { $failed = $true }
     }
   }
   if ($r.sysmon.feature -and ($ours -or (SysmonService).Count -eq 0)) {
@@ -207,15 +211,24 @@ function TurnOff {
   # Only AIOS's own entry comes out of a log's access list: nothing is ever added back.
   $ace = "(A;;0x1;;;$($r.user))"
   foreach ($log in @($r.channels)) {
+    # Sysmon removed with its log: nothing left to put back.
+    if (-not (Get-WinEvent -ListLog $log -ErrorAction SilentlyContinue)) { continue }
     try {
       $now = ChannelAccess $log
       $put = $now.Replace($ace, '')
-      if ($put -ne $now) { wevtutil sl $log "/ca:$put" | Out-Null }
-    } catch {}  # Sysmon removed with its log: nothing left to put back
+      if ($put -ne $now) {
+        wevtutil sl $log "/ca:$put" | Out-Null
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
+      }
+    } catch { $failed = $true }
   }
   if ($r.audit) {
-    try { auditpol /set /subcategory:$logonAudit /failure:disable | Out-Null } catch { $failed = $true }
+    try {
+      auditpol /set /subcategory:$logonAudit /failure:disable | Out-Null
+      if ($LASTEXITCODE -ne 0) { $failed = $true }
+    } catch { $failed = $true }
   }
+  # Something is still in place: the record stays, so switching off again finishes the job.
   if ($failed) { throw "off" }
   # AIOS's own key, with the record; SOFTWARE\AIOS too if nothing else is in it.
   $hklm.DeleteSubKeyTree($keyPath, $false)

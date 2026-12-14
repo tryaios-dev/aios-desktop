@@ -309,7 +309,7 @@ def test_r7_administrator_mode_clears_no_log_and_runs_nothing_afterwards() -> No
         assert never not in text, never
     # It only changes what it writes down first, and "Off" reads that record.
     assert text.index("save $r") < text.index("auditpol /set")
-    assert "$mode" in text and "validatepattern('^s-1-5-21-" in text
+    assert "$mode" in text and "validatepattern('^s-1-(5-21|12-1)-" in text
 
 
 def test_f8_is_left_out_administrator_mode_does_not_touch_the_firewall() -> None:
@@ -323,6 +323,47 @@ def test_r11_the_activity_log_settings_record_nothing_about_files_and_make_no_lo
     assert "<DnsLookup>False</DnsLookup>" in xml and "<CheckRevocation>False" in xml
     for kind in ("FileCreate", "FileDelete", "ProcessCreate", "RegistryEvent", "ClipboardChange"):
         assert re.search(rf'<{kind} onmatch="include" />', xml), kind
+
+
+@pytest.mark.parametrize(
+    ("sid", "ok"),
+    [
+        ("S-1-5-21-1004336348-1177238915-682003330-1001", True),  # local or domain account
+        ("S-1-12-1-1234567890-1234567890-1234567890-1234567890", True),  # Microsoft Entra ID
+        ("S-1-5-18", False),  # SYSTEM
+        ("S-1-5-32-544", False),  # Administrators
+        ("S-1-12-1-1-2-3", False),
+    ],
+)
+def test_the_person_may_be_a_local_domain_or_entra_id_account(sid: str, ok: bool) -> None:
+    text = ADMIN_SCRIPT.read_text(encoding="ascii")
+    patterns = re.findall(r"ValidatePattern\('([^']+)'\)", text)
+    patterns += re.findall(r"\$sidPattern = '([^']+)'", text)
+    assert len(patterns) == 2 and patterns[0] == patterns[1]
+    assert bool(re.match(patterns[0], sid)) is ok
+
+
+def test_off_fails_while_a_change_is_still_in_place() -> None:
+    """Each command that puts something back is checked, so Off never reports done (and never
+    deletes the record) while auditing, a log's access entry or Sysmon is still as AIOS left it."""
+    text = ADMIN_SCRIPT.read_text(encoding="ascii")
+    off = text[text.index("function TurnOff") : text.index("# Dot-sourced")]
+    lines = off.splitlines()
+    for command in ("sysmon.exe') -u", 'wevtutil sl $log "/ca:$put"', "auditpol /set"):
+        at = next(i for i, line in enumerate(lines) if command in line)
+        assert "if ($LASTEXITCODE -ne 0) { $failed = $true }" in lines[at + 1], command
+    assert "} catch {}" not in off
+    assert off.index('if ($failed) { throw "off" }') < off.index("DeleteSubKeyTree")
+
+
+def test_a_cleared_log_is_read_again_from_the_last_day() -> None:
+    """A cleared log numbers its records from 1 again: reading from the old record number would
+    find nothing, unseen."""
+    text = LOGS_SCRIPT.read_text(encoding="ascii")
+    events = text[text.index("function Events") : text.index("function Fields")]
+    assert "Get-WinEvent -LogName $log -MaxEvents 1" in events
+    assert "$newest[0].RecordId -ge [long]$after" in events
+    assert "timediff(@SystemTime) <= 86400000" in events
 
 
 def test_the_logs_script_reads_no_account_name() -> None:

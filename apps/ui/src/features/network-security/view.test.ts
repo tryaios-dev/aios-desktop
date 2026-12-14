@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NetworkFinding, NetworkSnapshot } from '@aios/bridge-contract'
+import { platform } from '@/lib/platform'
 import { accessWords, findingView, snapshotView } from './view'
 import { COULD_NOT_CHECK } from './words'
 
@@ -73,6 +74,11 @@ describe('Network security in words', () => {
     expect(signIns.first_step).toBe('Find that device.')
     expect(signIns.facts.find((x) => x.k === 'Names tried that are not accounts here')?.v).toBe('30 of 41')
     expect(signIns.steps.some((s) => s.includes('Remote Desktop'))).toBe(true)
+  })
+
+  it('says every program can read the logs while administrator mode is on', () => {
+    expect(platform.network.admin.everyProgram).toMatch(/every program you run/)
+    expect(platform.network.admin.changes.join(' ')).toMatch(/every program you run/)
   })
 
   it('names the log a gap is about', () => {

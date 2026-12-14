@@ -70,6 +70,7 @@ export function AdminCard({ skillOn }: { skillOn: boolean }) {
             />
           </div>
         )}
+        {admin.on && <p className="border-t border-line-soft px-5 py-2.5 text-xs leading-4.5 text-ink-soft">{N.admin.everyProgram}</p>}
         <p className="bg-paper-raised px-5 py-2.5 text-xs leading-4.5 text-ink-50">{ADMIN_PROMISE}</p>
       </SettingPanel>
     </div>
