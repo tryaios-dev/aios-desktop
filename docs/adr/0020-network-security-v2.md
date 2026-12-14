@@ -15,8 +15,8 @@ F11 waits for the skills sandbox.
 - **One approval, a few listed changes (R2, D2).** "Switch on" runs
   `aios_common/platforms/network-admin.ps1` once, elevated through Windows' own prompt
   (`ShellExecuteEx` "runas"; declining changes nothing). It makes only these changes, writing each
-  one down with what was there before, in `%ProgramData%\AIOS\network-security\changes.json`
-  (administrators change it, the person reads it):
+  one down with what was there before, in the registry under
+  `HKLM\SOFTWARE\AIOS\NetworkSecurity` (value `Changes`):
   1. Failed sign-ins are audited, if that is off (it is on by default). A setting Windows words in
      another language is left as it is, never guessed.
   2. The person's account gets read access to the Security log (one entry added to the log's
@@ -26,6 +26,13 @@ F11 waits for the skills sandbox.
      lookups of its own, nothing about files. If any Sysmon runs already (the company's), it is
      only read, never changed or removed. A Windows without it says "not in this version".
   4. The person's account gets read access to Sysmon's log.
+- **The record only administrators can make.** A normal user cannot make a key under
+  `HKLM\SOFTWARE`, so no program running as the person can plant or change the record (in
+  `%ProgramData%` any program could make the folder first). The key gets its own access list
+  (administrators and Windows change it, everyone reads it, nothing inherited), and the script
+  refuses a record whose key someone else owns or can change, and one holding anything AIOS does
+  not write: logs other than these two, an audit setting it would not have changed, an account
+  that is not a SID. Refused means nothing is done.
 - **The person is named by SID.** The prompt may be answered with another account's password; the
   elevated script then runs as that account. The backend passes the person's SID (from its own
   token), and read access goes to that SID.
@@ -37,10 +44,16 @@ F11 waits for the skills sandbox.
   which a non-interactive run cannot answer). A program that could change the script on the disk
   already runs as the person and could ask for the same prompt itself, so the approval adds no way
   in; the release build signs the scripts with the app.
-- **Switching off puts back only what AIOS changed (R7).** It reads the record and reverses it: a
-  log's access list goes back only if nobody changed it since (otherwise only AIOS's entry comes
-  out), auditing goes back to what it was, Sysmon is removed only if AIOS installed it. No log is
-  cleared. AIOS's own folder, with the record, goes.
+  The install is per person, so the scripts sit in a folder the person (and any program they run)
+  can change, and Windows' prompt names "Windows PowerShell", not AIOS. A changed script would run
+  as administrator once the person approves. A per-machine install, or a signed helper that runs
+  elevated in place of the script, would close this; until then the prompt is only as safe as the
+  person's own account.
+- **Switching off puts back only what AIOS changed (R7).** It reads the record and reverses it:
+  AIOS's own entry comes out of a log's access list (nothing is ever added back), auditing goes
+  back to what it was, Sysmon is removed only if AIOS installed it and still runs with AIOS's
+  settings (a hash of the rules its driver keeps), so a Sysmon a company set up or changed later
+  stays. No log is cleared. AIOS's own key, with the record, goes.
   Switching off is always offered, also after the skill is removed, because Windows' changes stay
   until it is.
 - **Fixed checks, no AI (B7, R10).** In `apps/network_security/watch.py`, fixed in the code:
@@ -77,6 +90,9 @@ F11 waits for the skills sandbox.
 **Consequences.**
 - The approval is the only moment anything runs as administrator; the screen lists the changes
   before the button.
+- Read access to the Security log is given to the person's account, so while administrator mode
+  is on every program the person runs can read that log too, not only AIOS. Windows has no way
+  to give it to one program. Switching off takes it back.
 - Group policy may manage a log's access list or audit policy and put it back; the log then shows
   under "Could not check" with its reason (R6).
 - Run on a Windows 11 VM (step 1 of the proposal): build 26300 has built-in Sysmon, it installs

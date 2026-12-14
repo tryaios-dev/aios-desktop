@@ -8,7 +8,6 @@ of Windows' answers are tested on their own.
 """
 
 import json
-import os
 import re
 import sys
 import threading
@@ -531,12 +530,72 @@ def test_the_platform_base_has_no_administrator_mode() -> None:
     assert out.cursors == {"sign_ins": "5"} and {u.reason for u in out.unchecked} == {"not_this_os"}
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="reads ProgramData")
-def test_the_windows_record_is_off_when_there_is_none(tmp_path: Path) -> None:
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the registry")
+def test_the_windows_record_is_off_when_there_is_none() -> None:
     from aios_common.platforms.windows_network_logs import WindowsNetworkLogs
 
-    out = WindowsNetworkLogs(tmp_path).read({}, threading.Event())
-    assert {u.reason for u in out.unchecked} == {"not_on"} and os.listdir(tmp_path) == []
+    out = WindowsNetworkLogs("SOFTWARE\\AIOS\\NoSuchRecordForTests").read({}, threading.Event())
+    assert {u.reason for u in out.unchecked} == {"not_on"}
+
+
+def test_the_record_is_where_only_administrators_can_make_it() -> None:
+    """Review of #51: a record in %ProgramData% could be planted by any program, and "Switch on"
+    then "put back" what it said, as administrator. It now lives under HKLM\\SOFTWARE, is read
+    only while only administrators can change it, and holds only what AIOS writes."""
+    text = ADMIN_SCRIPT.read_text(encoding="ascii")
+    lower = text.lower()
+    assert "programdata" not in lower and "changes.json" not in lower
+    assert "$keyPath = 'SOFTWARE\\AIOS\\NetworkSecurity'" in text
+    assert "SetAccessRuleProtection($true, $false)" in text
+    # Read only through LoadRecord, which checks the owner and access list first.
+    assert text.count("GetValue('Changes')") == 2
+    load = text[text.index("function LoadRecord") : text.index("function ChannelAccess")]
+    assert load.index("AdminOnly $key") < load.index("GetValue('Changes')")
+    assert "@('Security', $sysmonLog)" in load and "@('No Auditing', 'Success')" in load
+    off = text[text.index("function TurnOff") : text.index("# Dot-sourced")]
+    assert "$r = LoadRecord" in off and "Get-Content" not in off
+
+
+def test_off_only_takes_out_aios_entry_and_leaves_a_sysmon_that_is_not_aios() -> None:
+    text = ADMIN_SCRIPT.read_text(encoding="ascii")
+    off = text[text.index("function TurnOff") : text.index("# Dot-sourced")]
+    # A log's access list is never set to a value from the record: only AIOS's entry comes out.
+    assert ".before" not in off and "$now.Replace($ace, '')" in off
+    assert off.index("(SysmonRules) -eq $r.sysmon.rules") < off.index("sysmon.exe') -u")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
+def test_a_record_key_a_normal_user_can_change_is_refused() -> None:
+    """The real check, on a key this (normal) user owns."""
+    import os
+    import subprocess
+    import uuid
+
+    name = f"Software\\AIOS-test-{uuid.uuid4().hex}"
+    command = (
+        f". '{ADMIN_SCRIPT}' -Mode Off -UserSid S-1-5-21-1-2-3-4; "
+        f"$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('{name}'); "
+        "try { AdminOnly $k } finally { $k.Close(); "
+        f"[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('{name}') }}"
+    )
+    root = os.environ.get("SystemRoot", "C:\\Windows")
+    powershell = f"{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    out = subprocess.run(  # noqa: S603 - the fixed command above, no outside input
+        [
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            command,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert out.stdout.strip() == "False"
 
 
 def test_the_first_look_after_adding_shows_the_check_running(

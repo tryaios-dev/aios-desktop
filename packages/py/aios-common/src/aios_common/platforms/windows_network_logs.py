@@ -2,8 +2,9 @@
 
 * Administrator mode: ``network-admin.ps1`` runs elevated, once, after the person approves
   Windows' prompt (``ShellExecuteEx`` with "runas"; declining the prompt changes nothing). It
-  writes what it changed to ``%ProgramData%\\AIOS\\network-security\\changes.json``, which only
-  administrators can change and this person can read; switching off runs it again with "Off".
+  writes what it changed to the registry, ``HKLM\\SOFTWARE\\AIOS\\NetworkSecurity`` (value
+  ``Changes``), which only administrators can make or change and everyone can read; switching off
+  runs it again with "Off".
 * Reading, as a standard user (R9): failed sign-ins (Security log, 4625) and Sysmon's log (events
   3 and 22) through ``network-logs.ps1``, from the record after the last one read.
 
@@ -48,9 +49,27 @@ _SOURCE_STATES = frozenset(get_args(SourceState))
 _ERROR_CANCELLED = 1223  # the person closed the prompt or said no
 
 
-def admin_folder() -> Path:
-    base = os.environ.get("ProgramData") or (os.environ.get("SystemDrive", "C:") + "\\ProgramData")
-    return Path(base) / "AIOS" / "network-security"
+RECORD_KEY = "SOFTWARE\\AIOS\\NetworkSecurity"
+
+
+def read_record(key: str = RECORD_KEY) -> Any:
+    """The record ``network-admin.ps1`` keeps under HKLM, parsed; None if there is none."""
+    if sys.platform != "win32":  # pragma: no cover - Windows only
+        return None
+    import winreg
+
+    access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, access) as handle:
+            value, kind = winreg.QueryValueEx(handle, "Changes")
+    except OSError:
+        return None
+    if kind != winreg.REG_SZ or not isinstance(value, str):
+        return None
+    try:
+        return json.loads(value)
+    except ValueError:
+        return None
 
 
 def parse_state(raw: Any) -> AdminState:
@@ -176,15 +195,11 @@ def _addresses(results: Any) -> tuple[str, ...]:
 
 
 class WindowsNetworkLogs(NetworkLogs):
-    def __init__(self, folder: Path | None = None) -> None:
-        self.folder = folder or admin_folder()
+    def __init__(self, key: str = RECORD_KEY) -> None:
+        self.key = key
 
     def state(self) -> AdminState:
-        try:
-            raw = json.loads((self.folder / "changes.json").read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            return AdminState(False, {})
-        return parse_state(raw)
+        return parse_state(read_record(self.key))
 
     def turn_on(self, stop: threading.Event) -> AdminState:
         _elevated("On", stop)

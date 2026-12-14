@@ -11,7 +11,9 @@
 #   Off: the record, in reverse.
 #
 # Nothing here runs after it ends: no service, task or driver of AIOS's (R9). The record lives in
-# %ProgramData%\AIOS\network-security\changes.json, which only administrators can change.
+# the registry, HKLM\SOFTWARE\AIOS\NetworkSecurity, value "Changes": only administrators can make
+# a key there, so no program running as the person can plant or change it. It is read only if
+# its owner and access list still say so, and only what AIOS itself writes is accepted in it.
 param(
   [Parameter(Mandatory = $true)][ValidateSet('On', 'Off')][string]$Mode,
   # The person who approved, as a SID: the prompt may have been answered with another account's
@@ -21,39 +23,75 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$folder = Join-Path $env:ProgramData 'AIOS\network-security'
-$record = Join-Path $folder 'changes.json'
+$hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+  [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$keyPath = 'SOFTWARE\AIOS\NetworkSecurity'
+$sidPattern = '^S-1-5-21-\d+-\d+-\d+-\d+$'
 $sysmonConfig = Join-Path $PSScriptRoot 'network-sysmon.xml'
 # Auditing of sign-ins ("Logon"), named by its GUID: the same in every language.
 $logonAudit = '{0CCE9215-69AE-11D9-BED3-505054503030}'
 $sysmonLog = 'Microsoft-Windows-Sysmon/Operational'
 $readAce = "(A;;0x1;;;$UserSid)"
+# SYSTEM, Administrators, TrustedInstaller: the only ones who may change the record.
+$admins = @('S-1-5-18', 'S-1-5-32-544',
+  'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+# Any right that changes a key: set value, make or link a subkey, delete, change the access list
+# or the owner, and the generic all and write.
+$writeRights = [long]0x500D0026
 
-function Save($r) {
-  $r.at = (Get-Date).ToUniversalTime().ToString('o')
-  $tmp = "$record.tmp"
-  [IO.File]::WriteAllText($tmp, ($r | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-  Move-Item -LiteralPath $tmp -Destination $record -Force
-}
-
-# The folder: administrators and Windows change it, and the person who approved may read the
-# record. Nobody else.
-function MakeFolder {
-  if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
-  $acl = New-Object System.Security.AccessControl.DirectorySecurity
-  $acl.SetAccessRuleProtection($true, $false)
-  $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-  $none = [System.Security.AccessControl.PropagationFlags]::None
-  $allow = [System.Security.AccessControl.AccessControlType]::Allow
+# The key: administrators and Windows change it, everyone may read it. Nothing inherited.
+function MakeKey {
+  $sec = New-Object System.Security.AccessControl.RegistrySecurity
+  $sec.SetAccessRuleProtection($true, $false)
+  $sec.SetOwner((New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')))
   foreach ($who in @(
       @('S-1-5-18', 'FullControl'),  # SYSTEM
       @('S-1-5-32-544', 'FullControl'),  # Administrators
-      @($UserSid, 'ReadAndExecute'))) {
+      @('S-1-5-32-545', 'ReadKey'))) {  # Users
     $sid = New-Object System.Security.Principal.SecurityIdentifier($who[0])
-    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-      $sid, [System.Security.AccessControl.FileSystemRights]$who[1], $inherit, $none, $allow)))
+    $sec.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule(
+      $sid, [System.Security.AccessControl.RegistryRights]$who[1], 'ContainerInherit', 'None', 'Allow')))
   }
-  Set-Acl -LiteralPath $folder -AclObject $acl
+  $key = $hklm.CreateSubKey($keyPath, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree)
+  try { $key.SetAccessControl($sec) } finally { $key.Close() }
+}
+
+# True only if the key is owned by, and can be changed only by, the ones in $admins.
+function AdminOnly($key) {
+  $acl = $key.GetAccessControl()
+  if ($acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -notin $admins) { return $false }
+  foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+    if ($rule.AccessControlType -eq 'Allow' -and (([long]$rule.RegistryRights) -band $writeRights) -and
+        $rule.IdentityReference.Value -notin $admins) { return $false }
+  }
+  return $true
+}
+
+function Save($r) {
+  $r.at = (Get-Date).ToUniversalTime().ToString('o')
+  $key = $hklm.OpenSubKey($keyPath, $true)
+  try {
+    $key.SetValue('Changes', ($r | ConvertTo-Json -Depth 6), [Microsoft.Win32.RegistryValueKind]::String)
+  } finally { $key.Close() }
+}
+
+# The record, or $null if there is none. A record anyone else could have changed, or one holding
+# anything AIOS does not write, is refused: nothing is done with it.
+function LoadRecord {
+  $key = $hklm.OpenSubKey($keyPath, $false)
+  if (-not $key) { return $null }
+  try {
+    if (-not (AdminOnly $key)) { throw "record" }
+    if ($null -eq $key.GetValue('Changes')) { return $null }  # made, nothing changed yet
+    if ($key.GetValueKind('Changes') -ne [Microsoft.Win32.RegistryValueKind]::String) { throw "record" }
+    $r = [string]$key.GetValue('Changes') | ConvertFrom-Json
+  } finally { $key.Close() }
+  if (-not $r -or $r.version -ne 1 -or [string]$r.user -notmatch $sidPattern) { throw "record" }
+  foreach ($c in @($r.channels)) {
+    if ([string]$c -notin @('Security', $sysmonLog)) { throw "record" }
+  }
+  if ($r.audit -and [string]$r.audit.before -notin @('No Auditing', 'Success')) { throw "record" }
+  return $r
 }
 
 function ChannelAccess($log) {
@@ -62,25 +100,42 @@ function ChannelAccess($log) {
   return $line.Matches[0].Groups[1].Value.Trim()
 }
 
-# Read access to a log for this person: one entry added to the log's access list, the list
-# before kept to put back.
+# Read access to a log for this person: one entry added to the log's access list. "Off" takes
+# out that entry and nothing else.
 function GrantRead($log) {
   $before = ChannelAccess $log
   if ($before.Contains($readAce)) { return $null }  # already readable: nothing changed
   wevtutil sl $log "/ca:$before$readAce" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "channel" }
-  return [ordered]@{ log = $log; before = $before; after = "$before$readAce" }
+  return $log
 }
 
 function SysmonService {
   return @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Sysmon*' })
 }
 
+# Which settings the Sysmon here runs with: a hash of the rules its driver keeps in the registry.
+# "Off" removes Sysmon only while these are still the ones AIOS installed it with, so a Sysmon
+# someone set up or changed after AIOS's (a company's) stays.
+function SysmonRules {
+  $services = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+  foreach ($driver in @(Get-ChildItem -LiteralPath $services -ErrorAction SilentlyContinue |
+      Where-Object { $_.PSChildName -like 'SysmonDrv*' })) {
+    $params = Get-ItemProperty -LiteralPath "$services\$($driver.PSChildName)\Parameters" -ErrorAction SilentlyContinue
+    if ($params -and $params.Rules) {
+      $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([byte[]]$params.Rules)
+      return ([BitConverter]::ToString($hash) -replace '-', '')
+    }
+  }
+  return $null
+}
+
 function TurnOn {
-  if (Test-Path -LiteralPath $record) { TurnOff }  # a record left from before: start clean
-  MakeFolder
+  if (LoadRecord) { TurnOff }  # a record left from before: start clean
+  MakeKey
   $r = [ordered]@{ version = 1; user = $UserSid; audit = $null; channels = @();
-                   sysmon = [ordered]@{ feature = $false; installed = $false }; sources = [ordered]@{} }
+                   sysmon = [ordered]@{ feature = $false; installed = $false; rules = $null };
+                   sources = [ordered]@{} }
   Save $r  # written first, so a failure part-way still leaves what to put back
 
   # Failed sign-ins: audited by default on Windows; switched on only if it is off.
@@ -118,7 +173,10 @@ function TurnOn {
         $r.sysmon.installed = $true
         Save $r
         & $exe -accepteula -i $sysmonConfig | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "sysmon" }
+        $installed = $LASTEXITCODE
+        $r.sysmon.rules = SysmonRules
+        Save $r
+        if ($installed -ne 0) { throw "sysmon" }
       }
     }
     if (-not $r.sources.Contains('activity_log')) {
@@ -132,36 +190,45 @@ function TurnOn {
 }
 
 function TurnOff {
-  if (-not (Test-Path -LiteralPath $record)) { return }
-  $r = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+  $r = LoadRecord
+  if (-not $r) { return }
   $failed = $false
+  $ours = $false
   if ($r.sysmon.installed) {
-    try { & (Join-Path $env:SystemRoot 'System32\sysmon.exe') -u | Out-Null } catch { $failed = $true }
+    # Still AIOS's settings (or none, after an install that failed part-way): AIOS's to remove.
+    $ours = (SysmonRules) -eq $r.sysmon.rules
+    if ($ours) {
+      try { & (Join-Path $env:SystemRoot 'System32\sysmon.exe') -u | Out-Null } catch { $failed = $true }
+    }
   }
-  if ($r.sysmon.feature) {
+  if ($r.sysmon.feature -and ($ours -or (SysmonService).Count -eq 0)) {
     try { Disable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart | Out-Null } catch { $failed = $true }
   }
-  # A log's access list goes back only if nobody changed it since; otherwise only AIOS's entry
-  # comes out of it.
-  foreach ($c in @($r.channels)) {
+  # Only AIOS's own entry comes out of a log's access list: nothing is ever added back.
+  $ace = "(A;;0x1;;;$($r.user))"
+  foreach ($log in @($r.channels)) {
     try {
-      $now = ChannelAccess $c.log
-      $put = if ($now -eq $c.after) { $c.before } else { $now.Replace($readAce, '') }
-      if ($put -ne $now) { wevtutil sl $c.log "/ca:$put" | Out-Null }
+      $now = ChannelAccess $log
+      $put = $now.Replace($ace, '')
+      if ($put -ne $now) { wevtutil sl $log "/ca:$put" | Out-Null }
     } catch {}  # Sysmon removed with its log: nothing left to put back
   }
   if ($r.audit) {
     try { auditpol /set /subcategory:$logonAudit /failure:disable | Out-Null } catch { $failed = $true }
   }
   if ($failed) { throw "off" }
-  # AIOS's own folder, with the record. No log of Windows' own is touched.
-  Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
-  # %ProgramData%\AIOS too, if nothing else is in it (On made it with the folder).
-  $parent = Split-Path -Parent $folder
-  if ((Test-Path -LiteralPath $parent) -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
-    Remove-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
+  # AIOS's own key, with the record; SOFTWARE\AIOS too if nothing else is in it.
+  $hklm.DeleteSubKeyTree($keyPath, $false)
+  $parent = $hklm.OpenSubKey('SOFTWARE\AIOS', $false)
+  if ($parent) {
+    $empty = $parent.SubKeyCount -eq 0 -and $parent.ValueCount -eq 0
+    $parent.Close()
+    if ($empty) { $hklm.DeleteSubKey('SOFTWARE\AIOS', $false) }
   }
 }
+
+# Dot-sourced (by the tests on Windows): only the functions above, nothing is run.
+if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
   if ($Mode -eq 'On') { TurnOn } else { TurnOff }
