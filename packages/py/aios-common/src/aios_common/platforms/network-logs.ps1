@@ -1,6 +1,7 @@
 # AIOS Network security (version 2): what Windows' own logs say since the last read, read as a
 # standard user. Run by aios_common/platforms/windows_network_logs.py; where to start comes in on
-# stdin as JSON ({"sign_ins": "<record id>", "activity_log": "<record id>", "max": n, "folders":
+# stdin as JSON ({"sign_ins": "<record id>", "sign_ins_at": "<its time>", "activity_log": ...,
+# "activity_log_at": ..., "max": n, "folders":
 # {"documents": "C:\\Users\\...\\Documents", ...}}), the answer goes out on stdout as JSON. It
 # reads; it changes nothing, and it reads no account name. A file made or deleted in a watched
 # folder comes out as which folder it was, never the file's name.
@@ -34,15 +35,36 @@ function FolderOf($path) {
   return $null
 }
 
-# Events after the record last read, oldest first; the first time, those of the last day. A log
-# cleared since then numbers its records from 1 again: when its newest record is below where AIOS
-# read up to, it is read as the first time (the last day), so reading never stops unseen.
-function Events($log, $ids, $after) {
+function One($log, $filter, [switch]$Oldest) {
+  return @(Get-WinEvent -LogName $log -FilterXPath $filter -MaxEvents 1 -Oldest:$Oldest `
+    -ErrorAction SilentlyContinue)
+}
+# When a record was written, as a number that compares exactly.
+function Stamp($e) { return [string]$e.TimeCreated.ToUniversalTime().ToFileTimeUtc() }
+
+# Events after the record last read ($after, written at $at), oldest first; the first time, those
+# of the last day. A log cleared since then numbers its records from 1 again, so the last day is
+# read again when the record AIOS read last is no longer there as it was: the newest record is
+# below it, or the record with its number was written at another time (cleared, and filled past
+# it before this read). A log that filled up and overwrote records AIOS had not read yet (its
+# oldest record is past where AIOS read up to) is read from its oldest, and that is said ("more").
+function Events($name, $log, $ids, $after, $at) {
   $which = ($ids | ForEach-Object { "EventID=$_" }) -join ' or '
   $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'
   if ("$after" -match '^\d+$') {
-    $newest = @(Get-WinEvent -LogName $log -MaxEvents 1 -ErrorAction SilentlyContinue)
-    if ($newest.Count -eq 0 -or $newest[0].RecordId -ge [long]$after) { $since = "EventRecordID > $after" }
+    $since = "EventRecordID > $after"
+    $newest = One $log '*'
+    $oldest = One $log '*' -Oldest
+    if ($newest.Count -and $newest[0].RecordId -lt [long]$after) {
+      $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'  # cleared
+    } elseif ($oldest.Count -and $oldest[0].RecordId -gt [long]$after + 1) {
+      $out["${name}_lost"] = $true  # overwritten before it was read
+    } elseif ("$at" -match '^\d+$') {
+      $last = One $log "*[System[EventRecordID=$after]]"
+      if ($last.Count -and (Stamp $last[0]) -ne "$at") {
+        $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'  # cleared, and filled past it
+      }
+    }
   }
   try {
     return @(Get-WinEvent -LogName $log -FilterXPath "*[System[($which) and $since]]" `
@@ -64,11 +86,12 @@ function Read($name, $log, $ids, $shape) {
       $out["${name}_error"] = 'not_on'
       return
     }
-    $found = Events $log $ids $in.$name
-    $out["${name}_more"] = $found.Count -gt $max
+    $found = Events $name $log $ids $in.$name $in."${name}_at"
+    $out["${name}_more"] = $found.Count -gt $max -or $out["${name}_lost"] -eq $true
     $found = @($found | Select-Object -First $max)
     $out[$name] = @(foreach ($e in $found) { & $shape $e (Fields $e) })
     $out["${name}_last"] = if ($found.Count) { [string]$found[-1].RecordId } else { [string]$in.$name }
+    $out["${name}_at"] = if ($found.Count) { Stamp $found[-1] } else { [string]$in."${name}_at" }
   } catch { $out["${name}_error"] = Why $_ }
 }
 $out = [ordered]@{}

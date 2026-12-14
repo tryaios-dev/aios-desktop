@@ -358,12 +358,39 @@ def test_off_fails_while_a_change_is_still_in_place() -> None:
 
 def test_a_cleared_log_is_read_again_from_the_last_day() -> None:
     """A cleared log numbers its records from 1 again: reading from the old record number would
-    find nothing, unseen."""
+    find nothing, unseen. Caught when the newest record is below it, and also when the log filled
+    past it again before the next check (the record with that number was written at another
+    time). A log that overwrote records not read yet is read from its oldest, and says so."""
     text = LOGS_SCRIPT.read_text(encoding="ascii")
     events = text[text.index("function Events") : text.index("function Fields")]
-    assert "Get-WinEvent -LogName $log -MaxEvents 1" in events
-    assert "$newest[0].RecordId -ge [long]$after" in events
-    assert "timediff(@SystemTime) <= 86400000" in events
+    assert "$newest[0].RecordId -lt [long]$after" in events
+    assert "$oldest[0].RecordId -gt [long]$after + 1" in events and '_lost"] = $true' in events
+    assert '"*[System[EventRecordID=$after]]"' in events
+    assert '(Stamp $last[0]) -ne "$at"' in events
+    assert events.count("timediff(@SystemTime) <= 86400000") == 3
+    read = text[text.index("function Read") :]
+    assert '$out["${name}_at"]' in read and '$out["${name}_lost"] -eq $true' in read
+
+
+def test_the_cursor_keeps_when_the_last_record_was_written() -> None:
+    out = parse_logs(
+        {
+            "sign_ins": [],
+            "sign_ins_last": "812",
+            "sign_ins_at": "134101992000000000",
+            "activity_log": [],
+            "activity_log_last": "77",
+            "activity_log_at": "",
+            "activity_log_more": True,
+        },
+        {"activity_log_at": "133"},
+    )
+    assert out.cursors == {
+        "sign_ins": "812",
+        "sign_ins_at": "134101992000000000",
+        "activity_log": "77",
+    }
+    assert out.more == ("activity_log",)
 
 
 def test_the_logs_script_reads_no_account_name() -> None:

@@ -42,7 +42,10 @@ F11 waits for the skills sandbox.
   service, task or driver. The collector reads the logs as the person, through
   `network-logs.ps1` (Security 4625; Sysmon 3 and 22, from the record after the last one read).
   A cleared log numbers its records from 1 again: when its newest record is below where AIOS
-  read up to, it is read again from the last day, so reading never stops unseen.
+  read up to, or the record with that number was written at another time than the one AIOS read
+  (cleared, and filled past it before the next check), it is read again from the last day, so
+  reading never stops unseen. A log that filled up and overwrote records AIOS had not read yet is
+  read from its oldest record, and the reading says entries were left out.
   The scripts run with `-File` and
   `-ExecutionPolicy Bypass`, like version 1's (AllSigned would ask whether to trust the publisher,
   which a non-interactive run cannot answer). A program that could change the script on the disk

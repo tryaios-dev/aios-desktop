@@ -212,6 +212,12 @@ def _cursor(data: Mapping[str, Any], name: str, cursors: dict[str, str]) -> None
     last = data.get(f"{name}_last")
     if isinstance(last, str) and last.isdigit():
         cursors[name] = last
+        # When that record was written: a cleared log that filled past it again is told apart.
+        at = data.get(f"{name}_at")
+        if isinstance(at, str) and at.isdigit():
+            cursors[f"{name}_at"] = at
+        else:
+            cursors.pop(f"{name}_at", None)
 
 
 def _addresses(results: Any) -> tuple[str, ...]:
@@ -258,7 +264,9 @@ class WindowsNetworkLogs(NetworkLogs):
                 dict(cursors),
                 tuple(LogUnchecked(s, "not_on") for s in SOURCES),
             )
-        wanted = {k: v for k, v in cursors.items() if k in SOURCES}
+        wanted = {
+            k: v for k, v in cursors.items() if k in SOURCES or k.removesuffix("_at") in SOURCES
+        }
         raw, reason = run_powershell(
             json.dumps({**wanted, "max": MAX_EVENTS, "folders": folder_paths(record)}),
             stop,
