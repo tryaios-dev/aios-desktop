@@ -64,6 +64,10 @@ export interface NetworkText {
     signInPage: string;
     /** Who else can read the logs while it is on: the OS gives access to an account, not a program. */
     everyProgram: string;
+    /** The folders watched for bursts of file changes (F9), as the OS names them. */
+    folders: { desktop: string; documents: string; pictures: string };
+    /** The known warning signs (F10), by the backend's group code: what the program did, after its name. */
+    patterns: Record<"remote_access" | "file_sharing" | "tor" | "mining" | "windows_tool" | "odd_folder" | "remote_desktop", string>;
   };
 }
 
@@ -128,11 +132,21 @@ const WINDOWS: PlatformText = {
       changes: [
         "Windows notes failed sign-ins, if that is off. It is on by default.",
         "Your Windows account may read the Security log and the activity log. While administrator mode is on, so can every program you run, not only AIOS.",
-        "Windows 11's built-in Sysmon is switched on, with settings that note connections and site names only. If your organisation already runs Sysmon, AIOS only reads it.",
+        "Windows 11's built-in Sysmon is switched on, with settings that note connections, site names, and which program made or deleted files in your Desktop, Documents and Pictures folders. Sysmon's log names those files; AIOS keeps only how many. If your organisation already runs Sysmon, AIOS only reads it.",
       ],
       signInPage: "Settings › Accounts › Sign-in options",
       everyProgram:
         "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. Switching off takes it back.",
+      folders: { desktop: "Desktop", documents: "Documents", pictures: "Pictures" },
+      patterns: {
+        remote_access: "reached a remote-access service, such as AnyDesk or TeamViewer, and is not a browser.",
+        file_sharing: "reached a file-sharing site often used to take files away, such as MEGA.",
+        tor: "looked up a Tor (.onion) address.",
+        mining: "connected to a crypto-mining pool.",
+        windows_tool: "connected out. It is a Windows tool that normally never goes online.",
+        odd_folder: "connected out from a folder programs are not installed in, such as Public or Temp.",
+        remote_desktop: "opened a Remote Desktop connection, and is not Windows' own Remote Desktop.",
+      },
     },
   },
 };

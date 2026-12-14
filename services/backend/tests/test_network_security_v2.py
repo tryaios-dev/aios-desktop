@@ -318,7 +318,7 @@ def test_f8_is_left_out_administrator_mode_does_not_touch_the_firewall() -> None
         assert never not in text, never
 
 
-def test_r11_the_activity_log_settings_record_nothing_about_files_and_make_no_lookups() -> None:
+def test_r11_the_activity_log_settings_as_shipped_record_no_file_and_make_no_lookups() -> None:
     xml = ADMIN_SCRIPT.with_name("network-sysmon.xml").read_text(encoding="ascii")
     assert "<DnsLookup>False</DnsLookup>" in xml and "<CheckRevocation>False" in xml
     for kind in ("FileCreate", "FileDelete", "ProcessCreate", "RegistryEvent", "ClipboardChange"):
@@ -460,6 +460,7 @@ def test_r1_administrator_mode_is_off_by_default_and_needs_the_skill_on(
         "sources": {},
         "busy": None,
         "problem": None,
+        "folders": [],
     }
     assert client.post("/network-security/admin", json={"on": True}).json() == {
         "error": "skill_not_added"

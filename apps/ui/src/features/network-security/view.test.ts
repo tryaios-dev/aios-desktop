@@ -81,6 +81,25 @@ describe('Network security in words', () => {
     expect(platform.network.admin.changes.join(' ')).toMatch(/every program you run/)
   })
 
+  it('words a burst of file changes with counts and folders, never file names', () => {
+    const fileBurst = { program_name: 'run.exe', program_path: 'C:\\Users\\Public\\run.exe', folders: ['documents' as const, 'pictures' as const], made: 60, deleted: 60, count: 120, started_at: AT, ended_at: AT, minutes: 2 }
+    const view = findingView({ id: '9', kind: 'folder_burst', label: 'new', ...base, file_burst: fileBurst })
+    expect(view.subject).toBe('files')
+    expect(view.sentence).toBe('120 files in Documents and Pictures were changed within 2 minutes by one program, run.exe.')
+    expect(view.facts.find((x) => x.k === 'Files deleted')?.v).toBe('60')
+    expect(JSON.stringify(view)).not.toMatch(/\b(safe|secure|protected|threat|attack|hacker|scan|score)\b/i)
+  })
+
+  it('words a known warning sign and names the rule and its author', () => {
+    const pattern = { rule_id: 'r', title: 'Outbound RDP Connections Over Non-Standard Tools', author: 'Markus Neis', url: 'https://github.com/SigmaHQ/sigma', group: 'remote_desktop' as const, program_name: 'tool.exe', program_path: 'C:\\Users\\Sam\\Downloads\\tool.exe', address: '198.51.100.9', port: 3389, count: 2 }
+    const view = findingView({ id: '10', kind: 'known_pattern', label: 'new', ...base, pattern })
+    expect(view.subject).toBe('pattern')
+    expect(view.sentence).toBe("tool.exe opened a Remote Desktop connection, and is not Windows' own Remote Desktop.")
+    expect(view.facts.find((x) => x.k === 'Rule by')?.v).toContain('Markus Neis')
+    expect(view.facts.find((x) => x.k === 'Address and port')?.v).toBe('198.51.100.9:3389')
+    expect(JSON.stringify(view)).not.toMatch(/\b(safe|secure|protected|threat|attack|hacker|scan|score)\b/i)
+  })
+
   it('names the log a gap is about', () => {
     const snap: NetworkSnapshot = { checked_at: AT, connected: [], listening: [], firewall: null, shares: null, unchecked: [{ part: 'logs', reason: 'not_on', item: 'activity_log' }] }
     expect(snapshotView(snap).unchecked[0].what).toBe('Activity log (Sysmon, built into Windows 11)')

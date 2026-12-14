@@ -31,6 +31,7 @@ from aios_backend.apps.network_security.schemas import (
     AdminOut,
     ExplainingOut,
     ExplanationOut,
+    FileChangeEvent,
     FindingOut,
     HistoryOut,
     Kept,
@@ -49,8 +50,10 @@ from aios_common.platforms.network_logs import (
     AdminError,
     AdminProblem,
     AdminState,
+    Contact,
     LogReading,
     NetworkLogs,
+    PatternMatch,
 )
 from db.session import Database
 
@@ -401,12 +404,16 @@ class NetworkChecks:
                 UncheckedOut(part="logs", reason=u.reason, item=u.source) for u in logs.unchecked
             ]
             sign_ins = [SignInEvent.model_validate(asdict(e)) for e in logs.sign_ins or ()]
+            changes = [FileChangeEvent.model_validate(asdict(e)) for e in logs.file_changes or ()]
         old = [f for f in kept.findings if f.kind in watch.LOG_KINDS]
         found, fresh = old, False
         if logs is not None:
-            read = watch.keep_recent(kept.recent, sign_ins)
+            read = watch.keep_recent(kept.recent, sign_ins, changes)
             found, fresh = watch.log_findings(read, old, now)
             kept.recent = watch.tail(read)
+        if logs is not None and logs.contacts is not None:
+            found, matched = watch.pattern_findings(self._patterns(kept, logs), found)
+            fresh = fresh or matched
         if fresh:
             kept.unseen = True
         if logs is not None and logs.contacts is not None:
@@ -430,6 +437,26 @@ class NetworkChecks:
             seen, names = watch.from_checks(snapshot.connected, now), {}
         kept.history = watch.add_history(kept.history, seen, names, now)
         return found
+
+    def _patterns(self, kept: Kept, logs: LogReading) -> list[PatternMatch]:
+        """The community rules over this read's connections and lookups (F10). A connection's
+        site names: those the same program looked up that gave its address, now or in its
+        history."""
+        known = {(p.key, d.address): d.names for p in kept.history for d in p.destinations}
+        looked_up = watch.site_names(
+            (watch.program_key(x.program_path, x.program_name), x.name, x.addresses)
+            for x in logs.lookups or ()
+        )
+
+        def names(c: Contact) -> list[str]:
+            key = (watch.program_key(c.program_path, c.program_name), c.address)
+            return sorted(set(known.get(key, [])) | looked_up.get(key, set()))
+
+        try:
+            return self._logs().known_patterns(logs.contacts or (), logs.lookups or (), names)
+        except Exception as exc:  # a broken rules file: the other checks still count
+            log_event(log, "network_patterns_failed", error_code=type(exc).__name__)
+            return []
 
     # ---- what the endpoints call -----------------------------------------------------------
     def state(self) -> NetworkStateOut:
@@ -506,6 +533,7 @@ class NetworkChecks:
             sources=dict(state.sources),
             busy=self._admin_busy,
             problem=kept.admin_problem,
+            folders=list(state.folders),
         )
 
     def switch_admin(self, on: bool) -> NetworkStateOut:
@@ -654,9 +682,13 @@ def facts(finding: FindingOut) -> str:
     if "program" in data:
         data["program"].pop("key", None)
         data["program"].pop("first_seen", None)
-    if "burst" in data:  # how long it lasted stays (minutes); when it was does not
-        data["burst"].pop("started_at", None)
-        data["burst"].pop("ended_at", None)
+    for burst in ("burst", "file_burst"):  # how long it lasted stays (minutes); when, not
+        if burst in data:
+            data[burst].pop("started_at", None)
+            data[burst].pop("ended_at", None)
+    if "pattern" in data:  # the rule's link and id say nothing to the person
+        data["pattern"].pop("url", None)
+        data["pattern"].pop("rule_id", None)
     return json.dumps(data, ensure_ascii=False, sort_keys=True)
 
 

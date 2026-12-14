@@ -6,7 +6,9 @@
 #   On:  auditing of failed sign-ins, if it is off;
 #        read access to the Security log for this person (by SID);
 #        Windows' built-in Sysmon with AIOS's settings, if Windows has it and no Sysmon runs
-#        (one that runs already, such as the company's, is only read, never changed);
+#        (one that runs already, such as the company's, is only read, never changed); the
+#        settings name this person's Desktop, Documents and Pictures folders, found once here,
+#        so file changes there are noted (F9);
 #        read access to Sysmon's log for this person.
 #   Off: the record, in reverse.
 #
@@ -28,6 +30,9 @@ $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
   [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
 $keyPath = 'SOFTWARE\AIOS\NetworkSecurity'
 $sidPattern = '^S-1-(5-21|12-1)-\d+-\d+-\d+-\d+$'
+# A watched folder: a full local path, with nothing Sysmon or a pattern could read as more.
+$folderPattern = '^[A-Za-z]:\\[^\x00-\x1f<>"|?*%]{1,240}\z'
+$folderKinds = @('desktop', 'documents', 'pictures')
 $sysmonConfig = Join-Path $PSScriptRoot 'network-sysmon.xml'
 # Auditing of sign-ins ("Logon"), named by its GUID: the same in every language.
 $logonAudit = '{0CCE9215-69AE-11D9-BED3-505054503030}'
@@ -92,6 +97,11 @@ function LoadRecord {
     if ([string]$c -notin @('Security', $sysmonLog)) { throw "record" }
   }
   if ($r.audit -and [string]$r.audit.before -notin @('No Auditing', 'Success')) { throw "record" }
+  if ($r.folders) {
+    foreach ($p in $r.folders.PSObject.Properties) {
+      if ($p.Name -notin $folderKinds -or [string]$p.Value -notmatch $folderPattern) { throw "record" }
+    }
+  }
   return $r
 }
 
@@ -109,6 +119,51 @@ function GrantRead($log) {
   wevtutil sl $log "/ca:$before$readAce" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "channel" }
   return $log
+}
+
+# This person's Desktop, Documents and Pictures, wherever Windows keeps them (OneDrive may have
+# moved them): from their own settings, found by SID. One that cannot be read is left out.
+function Folders {
+  $out = [ordered]@{}
+  $userProfile = $null
+  $list = $hklm.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$UserSid", $false)
+  if ($list) { try { $userProfile = [string]$list.GetValue('ProfileImagePath') } finally { $list.Close() } }
+  $shell = [Microsoft.Win32.Registry]::Users.OpenSubKey(
+    "$UserSid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", $false)
+  if (-not $shell) { return $out }
+  try {
+    foreach ($pair in @(@('desktop', 'Desktop'), @('documents', 'Personal'), @('pictures', 'My Pictures'))) {
+      $path = [string]$shell.GetValue($pair[1], $null, 'DoNotExpandEnvironmentNames')
+      if ($userProfile) {
+        $path = [regex]::Replace($path, '%USERPROFILE%', $userProfile.Replace('$', '$$'), 'IgnoreCase')
+      }
+      $path = $path.TrimEnd('\')
+      if ($path -match $folderPattern) { $out[$pair[0]] = $path }
+    }
+  } finally { $shell.Close() }
+  return $out
+}
+
+# AIOS's Sysmon settings with the watched folders added, written where only administrators can
+# change it (a new file in Windows' own Temp folder), for sysmon.exe to read once.
+function SysmonConfig($folders) {
+  $xml = New-Object System.Xml.XmlDocument
+  $xml.PreserveWhitespace = $true
+  $xml.Load($sysmonConfig)
+  $group = $xml.SelectSingleNode("//RuleGroup[@name='aios-folders']")
+  foreach ($event in @('FileCreate', 'FileDeleteDetected')) {
+    $node = $group.SelectSingleNode($event)
+    foreach ($path in @($folders.Values)) {
+      $rule = $xml.CreateElement('TargetFilename')
+      $rule.SetAttribute('condition', 'begin with')
+      $rule.InnerText = "$path\"
+      [void]$node.AppendChild($rule)
+    }
+  }
+  $file = Join-Path $env:SystemRoot "Temp\aios-sysmon-$([guid]::NewGuid().ToString('N')).xml"
+  $stream = [System.IO.File]::Open($file, 'CreateNew', 'Write', 'None')
+  try { $xml.Save($stream) } finally { $stream.Close() }
+  return $file
 }
 
 function SysmonService {
@@ -134,7 +189,7 @@ function SysmonRules {
 function TurnOn {
   if (LoadRecord) { TurnOff }  # a record left from before: start clean
   MakeKey
-  $r = [ordered]@{ version = 1; user = $UserSid; audit = $null; channels = @();
+  $r = [ordered]@{ version = 1; user = $UserSid; audit = $null; channels = @(); folders = [ordered]@{};
                    sysmon = [ordered]@{ feature = $false; installed = $false; rules = $null };
                    sources = [ordered]@{} }
   Save $r  # written first, so a failure part-way still leaves what to put back
@@ -158,6 +213,10 @@ function TurnOn {
   } catch { $r.sources.sign_ins = 'failed' }
   Save $r
 
+  # The folders watched for file changes: kept in the record, so the collector knows them.
+  try { $r.folders = Folders } catch {}
+  Save $r
+
   # Sysmon. One that runs already (the company's) is read, never changed or removed.
   try {
     if ((SysmonService).Count -eq 0) {
@@ -173,8 +232,11 @@ function TurnOn {
         $exe = Join-Path $env:SystemRoot 'System32\sysmon.exe'
         $r.sysmon.installed = $true
         Save $r
-        & $exe -accepteula -i $sysmonConfig | Out-Null
-        $installed = $LASTEXITCODE
+        $config = SysmonConfig $r.folders
+        try {
+          & $exe -accepteula -i $config | Out-Null
+          $installed = $LASTEXITCODE
+        } finally { Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue }
         $r.sysmon.rules = SysmonRules
         Save $r
         if ($installed -ne 0) { throw "sysmon" }

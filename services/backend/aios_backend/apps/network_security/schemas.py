@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from aios_common.platforms.known_patterns import PatternGroup
 from aios_common.platforms.network import (
     FirewallKind,
     Part,
@@ -19,7 +20,7 @@ from aios_common.platforms.network import (
     Rights,
     Scope,
 )
-from aios_common.platforms.network_logs import AdminProblem, Source, SourceState
+from aios_common.platforms.network_logs import AdminProblem, FolderKind, Source, SourceState
 
 FindingKind = Literal[
     "unsigned_program_connected",  # a program that names no publisher, connected since the last check
@@ -29,6 +30,8 @@ FindingKind = Literal[
     "share_unchecked",  # a shared folder whose permissions could not be read
     # Version 2, from the logs Windows writes (administrator mode):
     "failed_sign_ins",  # a burst of failed sign-ins to this computer from one place (F7)
+    "folder_burst",  # one program made or deleted many files in the watched folders at once (F9)
+    "known_pattern",  # a connection or a lookup a community rule matches (F10)
 ]
 # How the finding is marked. "new": not there at the last check. "changed": was different.
 Label = Literal["new", "changed", "listening", "firewall_off", "unchecked"]
@@ -127,6 +130,39 @@ class BurstOut(BaseModel):
     unknown_accounts: int = 0  # of ``count``, names that are not an account here
 
 
+class FileBurstOut(BaseModel):
+    """What a folder_burst finding is about: the busiest stretch of one program's file changes
+    in the watched folders. Counts and folders only, never a file's name (R11)."""
+
+    program_name: str
+    program_path: str | None
+    folders: list[FolderKind]
+    made: int  # made or overwritten
+    deleted: int
+    count: int
+    started_at: datetime
+    ended_at: datetime
+    minutes: int
+
+
+class PatternOut(BaseModel):
+    """What a known_pattern finding is about: the community rule, and what it matched first.
+    ``author`` is shown with it (the rules' licence, DRL 1.1)."""
+
+    rule_id: str
+    title: str
+    author: str
+    url: str
+    level: str | None = None
+    group: PatternGroup
+    program_name: str
+    program_path: str | None
+    site: str | None = None  # the name looked up, or the names that gave the address
+    address: str | None = None
+    port: int | None = None
+    count: int = 1  # times matched while the finding is kept
+
+
 class FindingOut(BaseModel):
     id: str
     kind: FindingKind
@@ -142,6 +178,8 @@ class FindingOut(BaseModel):
     others_unknown: bool = False
     share: ShareOut | None = None
     burst: BurstOut | None = None  # failed_sign_ins
+    file_burst: FileBurstOut | None = None  # folder_burst
+    pattern: PatternOut | None = None  # known_pattern
 
 
 class ExplanationOut(BaseModel):
@@ -181,6 +219,8 @@ class AdminOut(BaseModel):
     # Being switched on or off now: Windows' prompt is open, or the changes are being made.
     busy: Literal["on", "off"] | None = None
     problem: AdminProblem | None = None  # why the last switch did not happen
+    # The folders watched for bursts of file changes, as found when it was switched on.
+    folders: list[FolderKind] = []
 
 
 class AdminIn(BaseModel):
@@ -270,8 +310,17 @@ class SignInEvent(BaseModel):
     unknown_account: bool
 
 
+class FileChangeEvent(BaseModel):
+    at: datetime
+    program_path: str | None
+    program_name: str
+    folder: FolderKind
+    change: Literal["made", "deleted"]
+
+
 class Recent(BaseModel):
     sign_ins: list[SignInEvent] = []
+    file_changes: list[FileChangeEvent] = []
 
 
 Kept.model_rebuild()

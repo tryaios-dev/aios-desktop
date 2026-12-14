@@ -27,6 +27,7 @@ dev = [
     "jsonschema>=4.23",
     "types-psutil>=6.1",
     "pyyaml>=6",         # tests/security/test_ci_workflows.py reads the workflow files
+    "pysigma>=1.0",      # tools/sigma: turns the community rules into fixed checks at build (LGPL-2.1, not shipped)
 ]
 
 [tool.ruff]

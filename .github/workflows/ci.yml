@@ -66,6 +66,7 @@ jobs:
       - run: uv run python tools/contracts/gen_project_packages.py --check      # golden project packages current (J-02)
       - run: uv run python tools/contracts/gen_recovery_reference.py --check    # reference Recovery Package current (E-03)
       - run: uv run python tools/contracts/gen_model_catalogue_vectors.py --check  # model catalogue golden vectors current (A-03)
+      - run: uv run python tools/sigma/gen_known_patterns.py --check   # Network security checks made from the reviewed Sigma rules (F10)
 
   py-unit:
     timeout-minutes: 30

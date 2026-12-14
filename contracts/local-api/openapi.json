@@ -122,6 +122,19 @@
             ],
             "title": "Busy"
           },
+          "folders": {
+            "default": [],
+            "items": {
+              "enum": [
+                "desktop",
+                "documents",
+                "pictures"
+              ],
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
           "on": {
             "title": "On",
             "type": "boolean"
@@ -2166,6 +2179,77 @@
           "acknowledged"
         ],
         "title": "FallbackOut",
+        "type": "object"
+      },
+      "FileBurstOut": {
+        "description": "What a folder_burst finding is about: the busiest stretch of one program's file changes\nin the watched folders. Counts and folders only, never a file's name (R11).",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "folders": {
+            "items": {
+              "enum": [
+                "desktop",
+                "documents",
+                "pictures"
+              ],
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "made": {
+            "title": "Made",
+            "type": "integer"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "program_name": {
+            "title": "Program Name",
+            "type": "string"
+          },
+          "program_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Path"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program_name",
+          "program_path",
+          "folders",
+          "made",
+          "deleted",
+          "count",
+          "started_at",
+          "ended_at",
+          "minutes"
+        ],
+        "title": "FileBurstOut",
         "type": "object"
       },
       "FinishedText": {
@@ -4906,6 +4990,115 @@
           "created_at"
         ],
         "title": "PackageRecordOut",
+        "type": "object"
+      },
+      "PatternOut": {
+        "description": "What a known_pattern finding is about: the community rule, and what it matched first.\n``author`` is shown with it (the rules' licence, DRL 1.1).",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "group": {
+            "enum": [
+              "remote_access",
+              "file_sharing",
+              "tor",
+              "mining",
+              "windows_tool",
+              "odd_folder",
+              "remote_desktop"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "program_name": {
+            "title": "Program Name",
+            "type": "string"
+          },
+          "program_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Path"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "title",
+          "author",
+          "url",
+          "group",
+          "program_name",
+          "program_path"
+        ],
+        "title": "PatternOut",
         "type": "object"
       },
       "PriceListOut": {
@@ -7806,6 +7999,16 @@
               }
             ]
           },
+          "file_burst": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileBurstOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "firewall": {
             "anyOf": [
               {
@@ -7838,7 +8041,9 @@
               "firewall_off",
               "share_new",
               "share_unchecked",
-              "failed_sign_ins"
+              "failed_sign_ins",
+              "folder_burst",
+              "known_pattern"
             ],
             "title": "Kind",
             "type": "string"
@@ -7863,6 +8068,16 @@
             "default": false,
             "title": "Others Unknown",
             "type": "boolean"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PatternOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ports": {
             "default": [],

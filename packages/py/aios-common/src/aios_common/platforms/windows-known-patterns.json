@@ -1,0 +1,2673 @@
+{
+ "_comment": "Made by tools/sigma/gen_known_patterns.py from SigmaHQ rules: do not edit.",
+ "source": "https://github.com/SigmaHQ/sigma",
+ "revision": "97a340da810a1dc0a0f937caf462c912a9923528",
+ "licence": "DRL-1.1",
+ "checks": [
+  {
+   "rule_id": "4d07b1f4-cb00-4470-b9f8-b0191d48ff52",
+   "title": "DNS Query To Remote Access Software Domain From Non-Browser App",
+   "author": "frack113, Connor Martin",
+   "level": "medium",
+   "group": "remote_access",
+   "event": "lookup",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/dns_query/dns_query_win_remote_access_software_domains_non_browsers.yml",
+   "match": {
+    "all": [
+     {
+      "any": [
+       {
+        "any": [
+         {
+          "field": "QueryName",
+          "ends": "agent.jumpcloud.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "agentreporting.atera.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "ammyy.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "api.parsec.app"
+         },
+         {
+          "field": "QueryName",
+          "ends": "api.playanext.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "api.splashtop.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "app.atera.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "assist.zoho.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "authentication.logmeininc.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "beyondtrustcloud.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "cdn.kaseya.net"
+         },
+         {
+          "field": "QueryName",
+          "ends": "client.teamviewer.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "comserver.corporate.beanywhere.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "control.connectwise.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "downloads.zohocdn.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "dwservice.net"
+         },
+         {
+          "field": "QueryName",
+          "ends": "express.gotoassist.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "getgo.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "getscreen.me"
+         },
+         {
+          "field": "QueryName",
+          "ends": "integratedchat.teamviewer.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "join.zoho.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "kickstart.jumpcloud.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "license.bomgar.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "logmein-gateway.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "logmein.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "logmeincdn.http.internapcdn.net"
+         },
+         {
+          "field": "QueryName",
+          "ends": "n-able.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "net.anydesk.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "netsupportsoftware.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "parsecusercontent.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "pubsub.atera.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "relay.kaseya.net"
+         },
+         {
+          "field": "QueryName",
+          "ends": "relay.screenconnect.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "relay.splashtop.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "remoteassistance.support.services.microsoft.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "remotedesktop-pa.googleapis.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "remoteutilities.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "secure.logmeinrescue.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "services.vnc.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "static.remotepc.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "swi-rc.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "swi-tc.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "tailscale.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "telemetry.servers.qetqo.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "tmate.io"
+         },
+         {
+          "field": "QueryName",
+          "ends": "twingate.com"
+         },
+         {
+          "field": "QueryName",
+          "ends": "zohoassist.com"
+         }
+        ]
+       },
+       {
+        "all": [
+         {
+          "field": "QueryName",
+          "ends": ".rustdesk.com"
+         },
+         {
+          "field": "QueryName",
+          "starts": "rs-"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "any": [
+          {
+           "field": "Image",
+           "is": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+          },
+          {
+           "field": "Image",
+           "is": "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+          }
+         ]
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "is": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+          },
+          {
+           "field": "Image",
+           "is": "C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe"
+          }
+         ]
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "is": "C:\\Program Files (x86)\\Internet Explorer\\iexplore.exe"
+          },
+          {
+           "field": "Image",
+           "is": "C:\\Program Files\\Internet Explorer\\iexplore.exe"
+          }
+         ]
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "starts": "C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\WindowsApps\\MicrosoftEdge.exe"
+          },
+          {
+           "any": [
+            {
+             "field": "Image",
+             "is": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+            },
+            {
+             "field": "Image",
+             "is": "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\Microsoft\\EdgeCore\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\Microsoft\\EdgeCore\\"
+            }
+           ]
+          },
+          {
+           "any": [
+            {
+             "field": "Image",
+             "ends": "\\msedge.exe"
+            },
+            {
+             "field": "Image",
+             "ends": "\\msedgewebview2.exe"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "field": "Image",
+         "ends": "\\safari.exe"
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "ends": "\\MsMpEng.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\MsSense.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "ends": "\\brave.exe"
+          },
+          {
+           "field": "Image",
+           "starts": "C:\\Program Files\\BraveSoftware\\"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Maxthon\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\maxthon.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Programs\\Opera\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\opera.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\SeaMonkey\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\SeaMonkey\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\seamonkey.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Vivaldi\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\vivaldi.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\Naver\\Naver Whale\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\Naver\\Naver Whale\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\whale.exe"
+          }
+         ]
+        },
+        {
+         "field": "Image",
+         "has": "\\Tor Browser\\"
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\Waterfox\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\Waterfox\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\Waterfox.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Programs\\midori-ng\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Midori Next Generation.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\SlimBrowser\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\SlimBrowser\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\slimbrowser.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Flock\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Flock.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "field": "Image",
+           "has": "\\AppData\\Local\\Phoebe\\"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Phoebe.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\Falkon\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\Falkon\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\falkon.exe"
+          }
+         ]
+        },
+        {
+         "all": [
+          {
+           "any": [
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files (x86)\\Avant Browser\\"
+            },
+            {
+             "field": "Image",
+             "starts": "C:\\Program Files\\Avant Browser\\"
+            }
+           ]
+          },
+          {
+           "field": "Image",
+           "ends": "\\avant.exe"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "613c03ba-0779-4a53-8a1f-47f914a4ded3",
+   "title": "DNS Query To MEGA Hosting Website",
+   "author": "Aaron Greetham (@beardofbinary) - NCC Group",
+   "level": "medium",
+   "group": "file_sharing",
+   "event": "lookup",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/dns_query/dns_query_win_mega_nz.yml",
+   "match": {
+    "field": "QueryName",
+    "has": "userstorage.mega.co.nz"
+   }
+  },
+  {
+   "rule_id": "065cceea-77ec-4030-9052-fc0affea7110",
+   "title": "DNS Query for Anonfiles.com Domain - Sysmon",
+   "author": "pH-T (Nextron Systems)",
+   "level": "high",
+   "group": "file_sharing",
+   "event": "lookup",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/dns_query/dns_query_win_anonymfiles_com.yml",
+   "match": {
+    "field": "QueryName",
+    "has": ".anonfiles.com"
+   }
+  },
+  {
+   "rule_id": "b55ca2a3-7cff-4dda-8bdd-c7bfa63bf544",
+   "title": "DNS Query Tor .Onion Address - Sysmon",
+   "author": "frack113",
+   "level": "high",
+   "group": "tor",
+   "event": "lookup",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/dns_query/dns_query_win_tor_onion_domain_query.yml",
+   "match": {
+    "any": [
+     {
+      "field": "QueryName",
+      "ends": ".hiddenservice.net"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.ca"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.cab"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.casa"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.city"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.direct"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.dog"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.glass"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.gq"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.ink"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.it"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.link"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.lt"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.lu"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.nu"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.pet"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.plus"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.rip"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.sh"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.to"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion.top"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".onion"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".s1.tor-gateways.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".s2.tor-gateways.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".s3.tor-gateways.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".s4.tor-gateways.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".s5.tor-gateways.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".t2w.pw"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.ae.org"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.blutmagie.de"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.com"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.fi"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.io"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.org"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".tor2web.xyz"
+     },
+     {
+      "field": "QueryName",
+      "ends": ".torlink.co"
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "fa5b1358-b040-4403-9868-15f7d9ab6329",
+   "title": "Network Communication With Crypto Mining Pool",
+   "author": "Florian Roth (Nextron Systems), Nasreddine Bencherchali (Nextron Systems)",
+   "level": "high",
+   "group": "mining",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_domain_crypto_mining_pools.yml",
+   "match": {
+    "any": [
+     {
+      "field": "DestinationHostname",
+      "is": "aeon-pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "alimabi.cn"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ap.luckpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "api.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "auto.c3pool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "awgoaigartnj-xmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "backup.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "bcn.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "bcn.vip.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "bizxmr.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "bmpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "bohemianpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "byw.dscloud.me"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "c3.wptask.cyou"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "c3pool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-neurai.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-qrl.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-upx.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ca.monero.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "cbd.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "cbdv2.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "community-pools.mysrv.cloud"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "covid19crypto.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "cryptmonero.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "crypto-pool.fr"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "crypto-pool.info"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "cryptominded.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "cryptonight-hub.miningpoolhub.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "d1pool.ddns.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "d5pool.us"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "daili01.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de.moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de.salvium.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "de.zephyr.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "dl.nbminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "donate.graef.in"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "donate.ssl.xmrig.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "donate.v2.xmrig.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "donate.xmrig.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "donate2.graef.in"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "drill.moneroworld.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "dwarfpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "emercoin.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "emercoin.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "emergate.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ethereumpool.co"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "eu.luckpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "eu.minerpool.pw"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "f2pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fcn-xmr.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fee.xmrig.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fi.moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-neurai.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-qrl.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-tarirx.luckypool.io"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-upx.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "fr.moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "friendspool.club"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ftp.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "gandalph3000.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "googleminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "grin.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "gulf.moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hellominer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-neurai.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-qrl.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-upx.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hk-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "hns.f2pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "huadong1-aeon.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "imap.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "iwanttoearn.money"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "jp.moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "jw-js1.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "koto-pool.work"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "kronecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "kryptex.network"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "kubo.ultra-pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "lhr.nbminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "lhr3.nbminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "linux.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "litecoinpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "lokiturtle.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "luckpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "luckypool.io"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mail.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "masari.miner.rocks"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.aeon-pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.bmpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.c3pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.lesliejust.is"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.moneropool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine.zpool.ca"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mine1.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minemonero.gq"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miner.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miner.rocks"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minercircle.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minerpool.pw"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minerrocks.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miners.pro"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minerxmr.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minexmr.cn"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mining-help.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mining.bittubeapp.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miningpoolhub.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "miningrigrentals.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mixpools.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moner.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moner1min.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero-master.crypto-pool.fr"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.crypto-pool.fr"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.hashvault.pro"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.lindon-pool.win"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.miners.pro"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.riefly.id"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monero.us.to"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerogb.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerohash.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moneroocean.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerooceans.stream"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moneropool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moneropool.nl"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerorx.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "moriaxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "mro.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "multipool.us"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "myxmr.pw"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "na.luckpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "nbminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "node.btx.tools"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "node3.luckpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "noobxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "p06.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pangolinminer.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool-de.supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool-fr.supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool-nyc.supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool-phx.supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.4i7i.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.armornetwork.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.awgoaigartnj-xmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.cortins.tk"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.gntl.co.uk"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.hashvault.pro"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.minexmr.uk"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.monero.hashvault.pro"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.somec.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.support"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.usa-138.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.xmr.pt"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool.xmrfast.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pool2.armornetwork.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "poolchange.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pooldd.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "poolmining.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "poolto.be"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "pop.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ppxvip1.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "prohash.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "r.twotouchauthentication.online"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "randomx.xmrig.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ratchetmining.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "rx.unmineable.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "salvium.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.emercoin.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.emercoin.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.emergate.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.kronecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.titcoinpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed.titcoins.info"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed1.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed2.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed3.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed4.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed5.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed6.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed7.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "seed8.joulecoin.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-neurai.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-qrl.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-upx.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sg.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sheepman.mine.bz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "siamining.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "smtp.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "solarray.club"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "solo-grin.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "solo-grin.2miners.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "solo-xmr.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "solo-xmr.2miners.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "soloxmr2min.dyndns.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sparechange.io"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ssl.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "sumokoin.minerrocks.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "supportxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "suprnova.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "system-check.services"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "system-update.info"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "teracycle.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "titcoinpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "titcoins.info"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "tpool.yiluzhuanqian.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "trtl.cnpool.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "trtl.pool.mine2gether.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "turtle.miner.rocks"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "ultra-pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "unmineable.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-aipg.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-dynex.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-grin.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-neurai.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-west.minexmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "us-zephyr.miningocean.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "usxmrpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "viaxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "web.xmrpool.eu"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "webservicepag.webhop.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "winxmr.club"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "x109.node.btx.tools"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xcn1.yiluzhuanqian.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xiazai.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xiazai1.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmc.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmo.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-asia1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-au1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-eu1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-eu2.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-jp1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-us-east1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-us-west1.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-us.suprnova.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr-usa.dwarfpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.5b6b7b.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.748pz.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.alimabi.cn"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.bepooh.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.bohemianpool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.crypto-pool.fr"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.crypto-pool.info"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.f2pool.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.hashcity.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.hex7e4.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.ip28.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.kryptex.network"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.mypool.online"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.pool.gntl.co.uk"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.poolto.be"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.ppxxmr.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.prohash.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.simka.pw"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.somec.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.suprnova.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.usa-138.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.vip.pool.minergate.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr.yiluzhuanqian.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmr1min.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrf.520fjh.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrf.fjhan.club"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrfast.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrigcc.graef.in"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrminer.cc"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrpool.de"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrpool.eu"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrpool.me"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrpool.net"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xmrpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xx11m.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xx11mv2.monerpool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "xxx.hex7e4.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "yes.fastpool.xyz"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "zarabotaibitok.ru"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "zeph-eu2.nanopool.org"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "zeph.2miners.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "zephyr.herominers.com"
+     },
+     {
+      "field": "DestinationHostname",
+      "is": "zer0day.ru"
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "0dba975d-a193-4ed1-a067-424df57570d1",
+   "title": "Uncommon Network Connection Initiated By Certutil.EXE",
+   "author": "frack113, Florian Roth (Nextron Systems)",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_certutil_initiated_connection.yml",
+   "match": {
+    "all": [
+     {
+      "field": "Image",
+      "ends": "\\certutil.exe"
+     },
+     {
+      "field": "Initiated",
+      "is": "true"
+     },
+     {
+      "any": [
+       {
+        "field": "DestinationPort",
+        "number": 80
+       },
+       {
+        "field": "DestinationPort",
+        "number": 135
+       },
+       {
+        "field": "DestinationPort",
+        "number": 443
+       },
+       {
+        "field": "DestinationPort",
+        "number": 445
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "2fdaf50b-9fd5-449f-ba69-f17248119af6",
+   "title": "Network Connection Initiated via Finger.EXE",
+   "author": "Swachchhanda Shrawan Poudel (Nextron Systems)",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_finger.yml",
+   "match": {
+    "all": [
+     {
+      "field": "Initiated",
+      "is": "true"
+     },
+     {
+      "field": "Image",
+      "ends": "\\finger.exe"
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "efafe0bf-4238-479e-af8f-797bd3490d2d",
+   "title": "Outbound Network Connection Initiated By Cmstp.EXE",
+   "author": "Nasreddine Bencherchali (Nextron Systems)",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_cmstp_initiated_connection.yml",
+   "match": {
+    "all": [
+     {
+      "all": [
+       {
+        "field": "Image",
+        "ends": "\\cmstp.exe"
+       },
+       {
+        "field": "Initiated",
+        "is": "true"
+       }
+      ]
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "field": "DestinationIp",
+         "cidr": "127.0.0.0/8"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "10.0.0.0/8"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "172.16.0.0/12"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "192.168.0.0/16"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "169.254.0.0/16"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "::1/128"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "fe80::/10"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "fc00::/7"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "8d7e392e-9b28-49e1-831d-5949c6281228",
+   "title": "Network Connection Initiated By IMEWDBLD.EXE",
+   "author": "frack113",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_imewdbld.yml",
+   "match": {
+    "all": [
+     {
+      "field": "Initiated",
+      "is": "true"
+     },
+     {
+      "field": "Image",
+      "ends": "\\IMEWDBLD.exe"
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "5205613d-2a63-4412-a895-3a2458b587b3",
+   "title": "Network Connection Initiated By AddinUtil.EXE",
+   "author": "Michael McKinley (@McKinleyMike), Tony Latteri (@TheLatteri)",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_addinutil_initiated.yml",
+   "match": {
+    "all": [
+     {
+      "field": "Initiated",
+      "is": "true"
+     },
+     {
+      "field": "Image",
+      "ends": "\\addinutil.exe"
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "37e4024a-6c80-4d8f-b95d-2e7e94f3a8d1",
+   "title": "Outbound Network Connection Initiated By Microsoft Dialer",
+   "author": "CertainlyP",
+   "level": "high",
+   "group": "windows_tool",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_dialer_initiated_connection.yml",
+   "match": {
+    "all": [
+     {
+      "all": [
+       {
+        "field": "Image",
+        "ends": ":\\Windows\\System32\\dialer.exe"
+       },
+       {
+        "field": "Initiated",
+        "is": "true"
+       }
+      ]
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "field": "DestinationIp",
+         "cidr": "127.0.0.0/8"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "10.0.0.0/8"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "172.16.0.0/12"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "192.168.0.0/16"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "169.254.0.0/16"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "::1/128"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "fe80::/10"
+        },
+        {
+         "field": "DestinationIp",
+         "cidr": "fc00::/7"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "7b434893-c57d-4f41-908d-6a17bf1ae98f",
+   "title": "Network Connection Initiated From Process Located In Potentially Suspicious Or Uncommon Location",
+   "author": "Florian Roth (Nextron Systems), Nasreddine Bencherchali (Nextron Systems)",
+   "level": "high",
+   "group": "odd_folder",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_susp_initiated_uncommon_or_suspicious_locations.yml",
+   "match": {
+    "all": [
+     {
+      "all": [
+       {
+        "field": "Initiated",
+        "is": "true"
+       },
+       {
+        "any": [
+         {
+          "field": "Image",
+          "has": ":\\$Recycle.bin"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Perflogs\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Temp\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Users\\Default\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Users\\Public\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Windows\\Fonts\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Windows\\IME\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Windows\\System32\\Tasks\\"
+         },
+         {
+          "field": "Image",
+          "has": ":\\Windows\\Tasks\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\config\\systemprofile\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Contacts\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Favorites\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Favourites\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Music\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Pictures\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Videos\\"
+         },
+         {
+          "field": "Image",
+          "has": "\\Windows\\addins\\"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "field": "DestinationHostname",
+         "ends": ".githubusercontent.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "0x0.st"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "anonfiles.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "bashupload.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "cdn.discordapp.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "chunk.io"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "ddns.net"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "dl.dropboxusercontent.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "ghostbin.co"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "github.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "glitch.me"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "gofile.io"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "hastebin.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "mediafire.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "mega.co.nz"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "mega.nz"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "onrender.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "pages.dev"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "paste.ee"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "pastebin.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "pastebin.pl"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "pastetext.net"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "portmap.io"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "privatlab.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "privatlab.net"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "send.exploit.in"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "sendspace.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "storage.googleapis.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "storjshare.io"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "supabase.co"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "temp.sh"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "transfer.sh"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "trycloudflare.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "ufile.io"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "w3spaces.com"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "workers.dev"
+        },
+        {
+         "field": "DestinationHostname",
+         "ends": "x0.at"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "rule_id": "ed74fe75-7594-4b4b-ae38-e38e3fd2eb23",
+   "title": "Outbound RDP Connections Over Non-Standard Tools",
+   "author": "Markus Neis",
+   "level": "high",
+   "group": "remote_desktop",
+   "event": "contact",
+   "url": "https://github.com/SigmaHQ/sigma/blob/97a340da810a1dc0a0f937caf462c912a9923528/rules/windows/network_connection/net_connection_win_rdp_outbound_over_non_standard_tools.yml",
+   "match": {
+    "all": [
+     {
+      "all": [
+       {
+        "field": "DestinationPort",
+        "number": 3389
+       },
+       {
+        "field": "Initiated",
+        "is": "true"
+       }
+      ]
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "field": "Image",
+         "is": "C:\\Windows\\System32\\mstsc.exe"
+        },
+        {
+         "field": "Image",
+         "is": "C:\\Windows\\SysWOW64\\mstsc.exe"
+        }
+       ]
+      }
+     },
+     {
+      "not": {
+       "any": [
+        {
+         "all": [
+          {
+           "field": "Image",
+           "is": "C:\\Windows\\System32\\dns.exe"
+          },
+          {
+           "field": "SourcePort",
+           "number": 53
+          },
+          {
+           "field": "Protocol",
+           "is": "udp"
+          }
+         ]
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "ends": "\\Avast Software\\Avast\\AvastSvc.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Avast\\AvastSvc.exe"
+          }
+         ]
+        },
+        {
+         "field": "Image",
+         "ends": "\\RDCMan.exe"
+        },
+        {
+         "field": "Image",
+         "is": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "ends": "\\FSAssessment.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\FSDiscovery.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\MobaRTE.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\mRemote.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\mRemoteNG.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Passwordstate.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RemoteDesktopManager.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RemoteDesktopManager64.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RemoteDesktopManagerFree.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RSSensor.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RTS2App.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\RTSApp.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\spiceworks-finder.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\Terminals.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\ws_TunnelService.exe"
+          }
+         ]
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "ends": "\\thor.exe"
+          },
+          {
+           "field": "Image",
+           "ends": "\\thor64.exe"
+          }
+         ]
+        },
+        {
+         "field": "Image",
+         "starts": "C:\\Program Files\\SplunkUniversalForwarder\\bin\\"
+        },
+        {
+         "field": "Image",
+         "ends": "\\Ranger\\SentinelRanger.exe"
+        },
+        {
+         "field": "Image",
+         "is": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+        },
+        {
+         "any": [
+          {
+           "field": "Image",
+           "is": "C:\\Program Files\\TSplus\\Java\\bin\\HTML5service.exe"
+          },
+          {
+           "field": "Image",
+           "is": "C:\\Program Files (x86)\\TSplus\\Java\\bin\\HTML5service.exe"
+          }
+         ]
+        },
+        {
+         "field": "Image",
+         "missing": true
+        },
+        {
+         "field": "Image",
+         "is": ""
+        },
+        {
+         "field": "Image",
+         "is": "<unknown process>"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

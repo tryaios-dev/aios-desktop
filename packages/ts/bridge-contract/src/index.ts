@@ -333,6 +333,35 @@ const NetworkBurst = z.object({
   unknown_accounts: z.number().int().optional(),
 });
 const NetworkSource = z.enum(["sign_ins", "activity_log"]);
+/** The folders watched for bursts of file changes (version 2, F9). */
+const NetworkFolder = z.enum(["desktop", "documents", "pictures"]);
+/** A folder_burst finding: one program's busiest stretch of file changes. Counts only, no file names. */
+const NetworkFileBurst = z.object({
+  program_name: z.string(),
+  program_path: z.string().nullable(),
+  folders: z.array(NetworkFolder),
+  made: z.number().int(),
+  deleted: z.number().int(),
+  count: z.number().int(),
+  started_at: z.string(),
+  ended_at: z.string(),
+  minutes: z.number().int(),
+});
+/** A known_pattern finding: the community rule (shown with its author) and what it matched first. */
+const NetworkPattern = z.object({
+  rule_id: z.string(),
+  title: z.string(),
+  author: z.string(),
+  url: z.string(),
+  level: z.string().nullish(),
+  group: z.enum(["remote_access", "file_sharing", "tor", "mining", "windows_tool", "odd_folder", "remote_desktop"]),
+  program_name: z.string(),
+  program_path: z.string().nullable(),
+  site: z.string().nullish(),
+  address: z.string().nullish(),
+  port: z.number().int().nullish(),
+  count: z.number().int().optional(),
+});
 /** Administrator mode (version 2): one approval for a few listed Windows changes. */
 export const NetworkAdmin = z.object({
   on: z.boolean(),
@@ -340,6 +369,7 @@ export const NetworkAdmin = z.object({
   sources: z.partialRecord(NetworkSource, z.enum(["ready", "not_available", "failed"])).optional(),
   busy: z.enum(["on", "off"]).nullish(),
   problem: z.enum(["declined", "not_this_os", "failed", "timeout"]).nullish(),
+  folders: z.array(NetworkFolder).optional(),
 });
 export type NetworkAdmin = z.infer<typeof NetworkAdmin>;
 /** Where each program connected over the last 14 days (version 2, F6). */
@@ -378,6 +408,8 @@ export const NetworkFinding = z.object({
     "share_unchecked",
     // Version 2, from the logs Windows writes (administrator mode).
     "failed_sign_ins",
+    "folder_burst",
+    "known_pattern",
   ]),
   label: z.enum(["new", "changed", "listening", "firewall_off", "unchecked"]),
   first_seen: z.string(),
@@ -390,6 +422,8 @@ export const NetworkFinding = z.object({
   share: NetworkShare.nullish(),
   /** failed_sign_ins: the busiest stretch seen from one place. */
   burst: NetworkBurst.nullish(),
+  file_burst: NetworkFileBurst.nullish(),
+  pattern: NetworkPattern.nullish(),
 });
 export type NetworkFinding = z.infer<typeof NetworkFinding>;
 export const NetworkState = z.object({

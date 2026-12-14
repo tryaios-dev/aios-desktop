@@ -23,7 +23,8 @@ F11 waits for the skills sandbox.
      access list, the list before kept).
   3. Windows 11's built-in Sysmon is switched on with AIOS's settings
      (`network-sysmon.xml`, after sysmon-modular, MIT): connections and name lookups only, no
-     lookups of its own, nothing about files. If any Sysmon runs already (the company's), it is
+     lookups of its own, and (ADR 0021) files made or deleted in the person's Desktop, Documents
+     and Pictures only. If any Sysmon runs already (the company's), it is
      only read, never changed or removed. A Windows without it says "not in this version".
   4. The person's account gets read access to Sysmon's log.
 - **The record only administrators can make.** A normal user cannot make a key under
@@ -87,7 +88,7 @@ F11 waits for the skills sandbox.
   alone. Administrator mode therefore does not touch the firewall.
 - **People are not watched (R11).** No account name is read or kept: a failed sign-in keeps how it
   was tried, from where, the name the other computer gave itself, and whether the name typed is an
-  account here. Nothing about files is logged.
+  account here. Nothing about files is kept (ADR 0021: counts only, for three folders).
 - **Words.** The backend sends codes and data; the UI words them (`features/network-security/`),
   and Windows' names are in `lib/platform.ts`. The model gets a burst's count and length, not when
   it was.
@@ -104,8 +105,7 @@ F11 waits for the skills sandbox.
 - Run on a Windows 11 VM (step 1 of the proposal): build 26300 has built-in Sysmon, it installs
   without a restart, the access entries are enough to read both logs as the person, and switching
   off put every setting back as it was.
-- F9 (folder watch) needs Sysmon's file events for chosen folders, and a change of folders needs a
-  new approval: designed with F10 in the next part.
+- F9 (folder watch) and F10 (known warning signs) are in ADR 0021.
 
 **Where.** `packages/py/aios-common/src/aios_common/platforms/network_logs.py`,
 `windows_network_logs.py`, `network-admin.ps1`, `network-logs.ps1`, `network-sysmon.xml`;

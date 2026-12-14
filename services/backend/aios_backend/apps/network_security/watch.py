@@ -6,6 +6,13 @@ nothing is fetched while it runs, and no rule can run code (R10).
 * ``failed_sign_ins`` (F7): at least ``SIGN_IN_ATTEMPTS`` failed sign-ins from one place within
   ``SIGN_IN_WINDOW``, tried from another computer (over the network, or Remote Desktop). Typing a
   wrong PIN at this computer is not a finding: it says nothing about where an attempt came from.
+* ``folder_burst`` (F9): one program made, overwrote or deleted at least ``FILE_CHANGES`` files in
+  the watched folders (the person's Desktop, Documents and Pictures) within ``FILE_WINDOW``. Only
+  counts and which folders: never a file's name. Copying a large folder in by hand can do it too:
+  the finding says which program, and the person decides.
+* ``known_pattern`` (F10): a connection or a lookup that a reviewed community rule matches (the
+  rules come with AIOS, made into fixed checks when it is built). One finding per rule and program;
+  it names the rule's author.
 A burst can start in one check and end in the next, so the last ``RECENT`` of the log is kept
 and read again with the new entries. A finding keeps the busiest stretch seen from its place; a
 later, separate stretch takes its place and is marked new again. Findings from the logs stay
@@ -24,19 +31,24 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PureWindowsPath
+from typing import Protocol
 
 from aios_backend.apps.network_security.rules import KEEP_DAYS, finding_id
 from aios_backend.apps.network_security.schemas import (
     BurstOut,
     ConnectedOut,
     DestinationOut,
+    FileBurstOut,
+    FileChangeEvent,
     FindingKind,
     FindingOut,
+    PatternOut,
     ProgramHistoryOut,
     Recent,
     SignInEvent,
 )
 from aios_common.platforms.network import Place
+from aios_common.platforms.network_logs import FOLDERS, PatternMatch
 
 SIGN_IN_ATTEMPTS = 10
 SIGN_IN_WINDOW = timedelta(minutes=10)
@@ -44,34 +56,58 @@ SIGN_IN_WINDOW = timedelta(minutes=10)
 FROM_ELSEWHERE = frozenset({3, 8, 10})
 RECENT = timedelta(minutes=10)
 MAX_RECENT = 5_000
-LOG_KINDS: frozenset[FindingKind] = frozenset({"failed_sign_ins"})
+FILE_CHANGES = 100
+FILE_WINDOW = timedelta(minutes=2)
+LOG_KINDS: frozenset[FindingKind] = frozenset({"failed_sign_ins", "folder_burst", "known_pattern"})
 MAX_PROGRAMS = 200
 MAX_DESTINATIONS = 100
 MAX_NAMES = 5
 NIGHT_HOURS = range(0, 6)
 
 
-def keep_recent(old: Recent, sign_ins: Iterable[SignInEvent]) -> Recent:
+class _Timed(Protocol):
+    @property
+    def at(self) -> datetime: ...
+
+    def model_dump_json(self) -> str: ...
+
+
+def _merged[T: _Timed](old: Iterable[T], new: Iterable[T]) -> list[T]:
+    """An entry read twice counts once."""
+    found = {e.model_dump_json(): e for e in [*old, *new]}
+    return sorted(found.values(), key=lambda e: e.at)
+
+
+def keep_recent(
+    old: Recent,
+    sign_ins: Iterable[SignInEvent],
+    file_changes: Iterable[FileChangeEvent] = (),
+) -> Recent:
     """The last minutes kept from the check before, with this check's new entries: what the
-    checks read. An entry read twice counts once."""
-    found = {e.model_dump_json(): e for e in [*old.sign_ins, *sign_ins]}
-    return Recent(sign_ins=sorted(found.values(), key=lambda e: e.at))
+    checks read."""
+    return Recent(
+        sign_ins=_merged(old.sign_ins, sign_ins),
+        file_changes=_merged(old.file_changes, file_changes),
+    )
+
+
+def _tail[T: _Timed](events: list[T]) -> list[T]:
+    if not events:
+        return []
+    since = events[-1].at - RECENT
+    return [e for e in events if e.at >= since][-MAX_RECENT:]
 
 
 def tail(recent: Recent) -> Recent:
-    """What the next check reads again: the last ``RECENT`` of the log, counted back from its
+    """What the next check reads again: the last ``RECENT`` of each log, counted back from its
     newest entry (not from now: the first read goes back a day)."""
-    events = recent.sign_ins
-    if not events:
-        return Recent()
-    since = events[-1].at - RECENT
-    return Recent(sign_ins=[e for e in events if e.at >= since][-MAX_RECENT:])
+    return Recent(sign_ins=_tail(recent.sign_ins), file_changes=_tail(recent.file_changes))
 
 
-def _busiest(events: list[SignInEvent], window: timedelta) -> list[SignInEvent]:
+def _busiest[T: _Timed](events: list[T], window: timedelta) -> list[T]:
     """The most entries within any stretch no longer than ``window``."""
     events = sorted(events, key=lambda e: e.at)
-    best: list[SignInEvent] = []
+    best: list[T] = []
     start = 0
     for end in range(len(events)):
         while events[end].at - events[start].at > window:
@@ -117,6 +153,34 @@ def sign_in_bursts(events: Iterable[SignInEvent]) -> list[BurstOut]:
     return out
 
 
+def file_bursts(events: Iterable[FileChangeEvent]) -> list[tuple[str, FileBurstOut]]:
+    """Each program's busiest stretch of file changes, if it has ``FILE_CHANGES`` or more."""
+    by_program: dict[str, list[FileChangeEvent]] = defaultdict(list)
+    for e in events:
+        by_program[program_key(e.program_path, e.program_name)].append(e)
+    out = []
+    for key, found in by_program.items():
+        part = _busiest(found, FILE_WINDOW)
+        if len(part) < FILE_CHANGES:
+            continue
+        first, last = part[0], part[-1]
+        where = {e.folder for e in part}
+        made = sum(e.change == "made" for e in part)
+        burst = FileBurstOut(
+            program_name=last.program_name,
+            program_path=last.program_path,
+            folders=[f for f in FOLDERS if f in where],
+            made=made,
+            deleted=len(part) - made,
+            count=len(part),
+            started_at=first.at,
+            ended_at=last.at,
+            minutes=_minutes(first.at, last.at),
+        )
+        out.append((key, burst))
+    return out
+
+
 def log_findings(
     recent: Recent, before: list[FindingOut], now: datetime
 ) -> tuple[list[FindingOut], bool]:
@@ -124,6 +188,27 @@ def log_findings(
     one is new or marked new again."""
     kept = {f.id: f for f in before if f.kind in LOG_KINDS}
     fresh = False
+    for key, file_burst in file_bursts(recent.file_changes):
+        fid = finding_id(f"folder_burst:{key}")
+        was = kept.get(fid)
+        if (
+            was is not None
+            and was.file_burst is not None
+            and file_burst.started_at <= was.file_burst.ended_at
+        ):
+            if file_burst.count > was.file_burst.count:
+                update = {"file_burst": file_burst, "last_seen": file_burst.ended_at}
+                kept[fid] = was.model_copy(update=update)
+            continue
+        fresh = True
+        kept[fid] = FindingOut(
+            id=fid,
+            kind="folder_burst",
+            label="new",
+            first_seen=was.first_seen if was is not None else file_burst.started_at,
+            last_seen=file_burst.ended_at,
+            file_burst=file_burst,
+        )
     kind: FindingKind = "failed_sign_ins"
     for burst in sign_in_bursts(recent.sign_ins):
         place = burst.source or (f"name:{burst.workstation}" if burst.workstation else "unknown")
@@ -146,6 +231,46 @@ def log_findings(
         )
     oldest = now - timedelta(days=KEEP_DAYS)
     return [f for f in kept.values() if f.last_seen >= oldest], fresh
+
+
+def pattern_findings(
+    matches: Iterable[PatternMatch], before: list[FindingOut]
+) -> tuple[list[FindingOut], bool]:
+    """``before`` with the community rules' matches added: one finding per rule and program,
+    keeping what it matched first and counting the times since. True if one is new."""
+    kept = {f.id: f for f in before}
+    fresh = False
+    for m in sorted(matches, key=lambda m: m.at):
+        key = program_key(m.program_path, m.program_name)
+        fid = finding_id(f"known_pattern:{m.check.rule_id}:{key}")
+        was = kept.get(fid)
+        if was is not None and was.pattern is not None:
+            pattern = was.pattern.model_copy(update={"count": was.pattern.count + 1})
+            last = max(was.last_seen, m.at)
+            kept[fid] = was.model_copy(update={"pattern": pattern, "last_seen": last})
+            continue
+        fresh = True
+        kept[fid] = FindingOut(
+            id=fid,
+            kind="known_pattern",
+            label="new",
+            first_seen=m.at,
+            last_seen=m.at,
+            pattern=PatternOut(
+                rule_id=m.check.rule_id,
+                title=m.check.title,
+                author=m.check.author,
+                url=m.check.url,
+                level=m.check.level,
+                group=m.check.group,
+                program_name=m.program_name,
+                program_path=m.program_path,
+                site=m.site,
+                address=m.address,
+                port=m.port,
+            ),
+        )
+    return list(kept.values()), fresh
 
 
 # ---- history (F6) ------------------------------------------------------------------------------

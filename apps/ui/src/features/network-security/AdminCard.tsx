@@ -59,6 +59,10 @@ export function AdminCard({ skillOn }: { skillOn: boolean }) {
                 </li>
               )
             })}
+            <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 text-sm leading-5">
+              <span className="text-ink">Folders watched for bursts of file changes</span>
+              <span className="text-ink-soft">{admin.folders?.length ? admin.folders.map((f) => N.admin.folders[f]).join(', ') : 'None found'}</span>
+            </li>
           </ul>
         ) : (
           <div className="px-0 py-1">

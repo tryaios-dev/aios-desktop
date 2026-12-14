@@ -15,6 +15,8 @@ type LiveProgram = NonNullable<LiveFinding['program']>
 type LiveShare = NonNullable<LiveFinding['share']>
 type LiveAccess = NonNullable<LiveShare['file_access']>[number]
 type LiveBurst = NonNullable<LiveFinding['burst']>
+type LiveFileBurst = NonNullable<LiveFinding['file_burst']>
+type LivePattern = NonNullable<LiveFinding['pattern']>
 
 const N = platform.network
 
@@ -307,6 +309,70 @@ function failedSignIns(b: LiveBurst): Words {
   }
 }
 
+/** Desktop, Documents and Pictures, as a list in words. */
+function foldersWords(folders: LiveFileBurst['folders']): string {
+  const names = folders.map((f) => N.admin.folders[f])
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? 'your folders')
+}
+
+const logProgram = (path: string | null, name: string) => (path ? fileName(path) : name)
+
+function folderBurst(b: LiveFileBurst): Words {
+  const file = logProgram(b.program_path, b.program_name)
+  return {
+    subject: 'files',
+    sentence: `${b.count} files in ${foldersWords(b.folders)} were changed within ${pluralise(b.minutes, 'minute')} by one program, ${file}.`,
+    first_step: 'Check the program. Do not know it? Go offline and ask for help.',
+    facts: [
+      { k: 'Program', v: file, mono: true },
+      { k: 'Folder', v: folderOf(b.program_path), mono: true },
+      { k: 'Where', v: foldersWords(b.folders) },
+      { k: 'Files made or overwritten', v: String(b.made) },
+      { k: 'Files deleted', v: String(b.deleted) },
+      { k: 'When', v: `${relativeTime(b.ended_at)}, over ${pluralise(b.minutes, 'minute')}` },
+    ],
+    why: 'Programs rarely change this many of your files at once. Copying, moving or syncing a folder can do it. So can a harmful program that scrambles files so they can no longer be opened.',
+    certain: `${platform.os} noted these file changes by this program, at this time.`,
+    not_verified: 'what changed inside the files, and whether they still open. AIOS keeps only how many files changed, never their names.',
+    steps: [
+      'Were you copying, moving or syncing files just then? Then this is most likely that.',
+      `Open a few files you changed recently in ${foldersWords(b.folders)} and check that they still open.`,
+      'If they do not open, or you do not know the program: switch off Wi-Fi or unplug the network cable, and ask whoever looks after this computer before you do anything else.',
+      ...STEPS_FIND_PROGRAM(file).slice(0, 2),
+    ],
+    rows: [],
+  }
+}
+
+function knownPattern(p: LivePattern): Words {
+  const file = logProgram(p.program_path, p.program_name)
+  const where = [
+    ...(p.site ? [{ k: 'Site', v: p.site, mono: true }] : []),
+    ...(p.address ? [{ k: 'Address and port', v: p.port ? `${p.address}:${p.port}` : p.address, mono: true }] : []),
+  ]
+  return {
+    subject: 'pattern',
+    sentence: `${file} ${N.admin.patterns[p.group]}`,
+    first_step: 'Find out what the program is.',
+    facts: [
+      { k: 'Program', v: file, mono: true },
+      { k: 'Folder', v: folderOf(p.program_path), mono: true },
+      ...where,
+      { k: 'Times seen', v: String(p.count ?? 1) },
+      { k: 'Rule', v: p.title },
+      { k: 'Rule by', v: `${p.author} (SigmaHQ, Detection Rule License 1.1)` },
+    ],
+    why: 'This matches a rule that security researchers wrote and share openly (SigmaHQ), reviewed for AIOS. It looks for something ordinary programs rarely do. It can also match a tool you use on purpose.',
+    certain: `${platform.os} noted the program doing this.`,
+    not_verified: 'why it did it, or what it sent. AIOS does not read what a program sends.',
+    steps: [
+      'Do you use this on purpose, such as a remote-support tool you installed yourself? Then you can leave it.',
+      ...STEPS_FIND_PROGRAM(file),
+    ],
+    rows: [],
+  }
+}
+
 const UNKNOWN: Words = {
   subject: 'program' as FindingSubject,
   sentence: 'Something the last check flagged.',
@@ -326,6 +392,8 @@ export function findingView(f: LiveFinding): NetworkFinding {
   else if (f.kind === 'firewall_off') words = firewallOff(f)
   else if ((f.kind === 'share_new' || f.kind === 'share_unchecked') && f.share) words = shareFinding(f, f.share)
   else if (f.kind === 'failed_sign_ins' && f.burst) words = failedSignIns(f.burst)
+  else if (f.kind === 'folder_burst' && f.file_burst) words = folderBurst(f.file_burst)
+  else if (f.kind === 'known_pattern' && f.pattern) words = knownPattern(f.pattern)
   return { id: f.id, label: f.label, first_seen: f.first_seen, last_seen: f.last_seen, ...words }
 }
 
