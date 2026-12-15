@@ -488,6 +488,8 @@ def test_r1_administrator_mode_is_off_by_default_and_needs_the_skill_on(
         "busy": None,
         "problem": None,
         "folders": [],
+        "folders_unread": [],
+        "folders_off": None,
     }
     assert client.post("/network-security/admin", json={"on": True}).json() == {
         "error": "skill_not_added"

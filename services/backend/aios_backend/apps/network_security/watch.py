@@ -69,12 +69,19 @@ class _Timed(Protocol):
     @property
     def at(self) -> datetime: ...
 
+    @property
+    def record(self) -> int | None: ...
+
     def model_dump_json(self) -> str: ...
 
 
 def _merged[T: _Timed](old: Iterable[T], new: Iterable[T]) -> list[T]:
-    """An entry read twice counts once."""
-    found = {e.model_dump_json(): e for e in [*old, *new]}
+    """An entry read twice counts once: the same log number. Two entries alike in every field
+    but their number are two. An entry kept from before numbers were read is told apart by all
+    its fields."""
+    found = {
+        str(e.record) if e.record is not None else e.model_dump_json(): e for e in [*old, *new]
+    }
     return sorted(found.values(), key=lambda e: e.at)
 
 

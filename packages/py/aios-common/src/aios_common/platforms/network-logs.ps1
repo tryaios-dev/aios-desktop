@@ -100,8 +100,8 @@ $out = [ordered]@{}
 # Never the name typed (R11).
 Read 'sign_ins' 'Security' @(4625) {
   param($e, $f)
-  [ordered]@{ at = $e.TimeCreated.ToUniversalTime().ToString('o'); type = [int]$f.LogonType;
-    address = $f.IpAddress; workstation = $f.WorkstationName;
+  [ordered]@{ at = $e.TimeCreated.ToUniversalTime().ToString('o'); record = [long]$e.RecordId;
+    type = [int]$f.LogonType; address = $f.IpAddress; workstation = $f.WorkstationName;
     unknown_account = ([string]$f.SubStatus).ToLower() -eq '0xc0000064' }
 }
 
@@ -118,7 +118,8 @@ Read 'activity_log' 'Microsoft-Windows-Sysmon/Operational' $ids {
     $where = FolderOf ([string]$f.TargetFilename)
     if (-not $where) { return }
     [ordered]@{ kind = 'file'; at = $e.TimeCreated.ToUniversalTime().ToString('o');
-      image = $f.Image; folder = $where; change = $(if ($e.Id -eq 26) { 'deleted' } else { 'made' }) }
+      record = [long]$e.RecordId; image = $f.Image; folder = $where
+      change = $(if ($e.Id -eq 26) { 'deleted' } else { 'made' }) }
   } else {
     [ordered]@{ kind = 'lookup'; at = $e.TimeCreated.ToUniversalTime().ToString('o');
       image = $f.Image; name = $f.QueryName; results = $f.QueryResults }

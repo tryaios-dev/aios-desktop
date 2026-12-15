@@ -48,6 +48,11 @@ AdminProblem = Literal[
 # on: the person's own Desktop, Documents and Pictures, wherever the OS keeps them.
 FolderKind = Literal["desktop", "documents", "pictures"]
 FOLDERS: tuple[FolderKind, ...] = ("desktop", "documents", "pictures")
+# Why no folder is watched although administrator mode is on: it was switched on before AIOS
+# watched folders ("update": switching it off and on again adds them), the activity log is not
+# read ("not_read"), or the organisation's own Sysmon runs, which AIOS reads and never changes
+# ("company").
+FoldersOff = Literal["update", "not_read", "company"]
 
 # Enough for 15 minutes of a busy computer; more is cut and said (``more``).
 MAX_EVENTS = 5_000
@@ -64,6 +69,8 @@ class FailedSignIn:
     workstation: str | None  # the name the other computer gave itself; may be anything
     place: Place | None  # None: this computer
     unknown_account: bool  # the name typed is not an account here (a guess)
+    # The log's own number for the entry: two sign-ins alike in every field still count twice.
+    record: int | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +106,8 @@ class FileChange:
     program_name: str
     folder: FolderKind
     change: Literal["made", "deleted"]
+    # The log's own number for the entry: two changes alike in every field still count twice.
+    record: int | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +154,10 @@ class AdminState:
     since: datetime | None = None
     # The folders watched for file changes, as found when it was switched on.
     folders: tuple[FolderKind, ...] = ()
+    # Folders whose place could not be read when it was switched on: not watched.
+    folders_unread: tuple[FolderKind, ...] = ()
+    # Why no folder is watched at all, when that is not for want of reading their places.
+    folders_off: FoldersOff | None = None
 
 
 ADMIN_OFF = AdminState(False, {})

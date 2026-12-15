@@ -102,6 +102,9 @@ function LoadRecord {
       if ($p.Name -notin $folderKinds -or [string]$p.Value -notmatch $folderPattern) { throw "record" }
     }
   }
+  foreach ($k in @($r.folders_unread)) {
+    if ($null -ne $k -and [string]$k -notin $folderKinds) { throw "record" }
+  }
   return $r
 }
 
@@ -121,26 +124,64 @@ function GrantRead($log) {
   return $log
 }
 
-# This person's Desktop, Documents and Pictures, wherever Windows keeps them (OneDrive may have
-# moved them): from their own settings, found by SID. One that cannot be read is left out.
-function Folders {
-  $out = [ordered]@{}
-  $userProfile = $null
+# This person's own environment names (%USERPROFILE%, %HOMEDRIVE%, %OneDrive%...), read from
+# their settings by SID: this script runs as an administrator, whose own values may differ.
+function UserNames {
+  $names = @{}
+  foreach ($sub in @('Volatile Environment', 'Environment')) {
+    $key = [Microsoft.Win32.Registry]::Users.OpenSubKey("$UserSid\$sub", $false)
+    if (-not $key) { continue }
+    try {
+      foreach ($n in $key.GetValueNames()) {
+        if (-not $names.ContainsKey($n)) {
+          $names[$n] = [string]$key.GetValue($n, $null, 'DoNotExpandEnvironmentNames')
+        }
+      }
+    } finally { $key.Close() }
+  }
   $list = $hklm.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$UserSid", $false)
-  if ($list) { try { $userProfile = [string]$list.GetValue('ProfileImagePath') } finally { $list.Close() } }
+  if ($list) { try { $names['USERPROFILE'] = [string]$list.GetValue('ProfileImagePath') } finally { $list.Close() } }
+  # Names that are the same for everyone on this computer.
+  foreach ($n in @('SystemDrive', 'SystemRoot', 'PUBLIC')) {
+    if (-not $names.ContainsKey($n)) { $names[$n] = [Environment]::GetEnvironmentVariable($n, 'Machine') }
+    if (-not $names[$n]) { $names[$n] = [Environment]::GetEnvironmentVariable($n) }
+  }
+  return $names
+}
+
+# A path with this person's environment names filled in, twice for a name whose value holds
+# another; $null when a name is left that has no value.
+function Expand($path, $names) {
+  for ($i = 0; $i -lt 2; $i++) {
+    foreach ($m in [regex]::Matches($path, '%([^%]+)%')) {
+      $value = $names[$m.Groups[1].Value]  # a PowerShell hashtable ignores case
+      if ($value) { $path = $path.Replace($m.Value, [string]$value) }
+    }
+  }
+  if ($path.Contains('%')) { return $null }
+  return $path
+}
+
+# This person's Desktop, Documents and Pictures, wherever Windows keeps them (OneDrive may have
+# moved them): from their own settings, found by SID. One whose place cannot be read is listed
+# in "unread" and not watched.
+function Folders {
+  $out = [ordered]@{ found = [ordered]@{}; unread = @() }
+  $names = UserNames
   $shell = [Microsoft.Win32.Registry]::Users.OpenSubKey(
     "$UserSid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", $false)
-  if (-not $shell) { return $out }
   try {
     foreach ($pair in @(@('desktop', 'Desktop'), @('documents', 'Personal'), @('pictures', 'My Pictures'))) {
-      $path = [string]$shell.GetValue($pair[1], $null, 'DoNotExpandEnvironmentNames')
-      if ($userProfile) {
-        $path = [regex]::Replace($path, '%USERPROFILE%', $userProfile.Replace('$', '$$'), 'IgnoreCase')
+      $path = $null
+      if ($shell) {
+        $raw = $shell.GetValue($pair[1], $null, 'DoNotExpandEnvironmentNames')
+        if ($raw) { $path = Expand ([string]$raw) $names }
       }
-      $path = $path.TrimEnd('\')
-      if ($path -match $folderPattern) { $out[$pair[0]] = $path }
+      if ($path) { $path = $path.TrimEnd('\') }
+      if ($path -and $path -match $folderPattern) { $out.found[$pair[0]] = $path }
+      else { $out.unread += $pair[0] }
     }
-  } finally { $shell.Close() }
+  } finally { if ($shell) { $shell.Close() } }
   return $out
 }
 
@@ -190,6 +231,7 @@ function TurnOn {
   if (LoadRecord) { TurnOff }  # a record left from before: start clean
   MakeKey
   $r = [ordered]@{ version = 1; user = $UserSid; audit = $null; channels = @(); folders = [ordered]@{};
+                   folders_unread = @();
                    sysmon = [ordered]@{ feature = $false; installed = $false; rules = $null };
                    sources = [ordered]@{} }
   Save $r  # written first, so a failure part-way still leaves what to put back
@@ -213,8 +255,11 @@ function TurnOn {
   } catch { $r.sources.sign_ins = 'failed' }
   Save $r
 
-  # The folders watched for file changes: kept in the record, so the collector knows them.
-  try { $r.folders = Folders } catch {}
+  # The folders to watch for file changes. They go in the record (so the collector reads them)
+  # only once AIOS's own Sysmon settings, which name them, are in place.
+  $folders = [ordered]@{ found = [ordered]@{}; unread = @($folderKinds) }
+  try { $folders = Folders } catch {}
+  $r.folders_unread = @($folders.unread)
   Save $r
 
   # Sysmon. One that runs already (the company's) is read, never changed or removed.
@@ -232,7 +277,7 @@ function TurnOn {
         $exe = Join-Path $env:SystemRoot 'System32\sysmon.exe'
         $r.sysmon.installed = $true
         Save $r
-        $config = SysmonConfig $r.folders
+        $config = SysmonConfig $folders.found
         try {
           & $exe -accepteula -i $config | Out-Null
           $installed = $LASTEXITCODE
@@ -240,6 +285,8 @@ function TurnOn {
         $r.sysmon.rules = SysmonRules
         Save $r
         if ($installed -ne 0) { throw "sysmon" }
+        $r.folders = $folders.found
+        Save $r
       }
     }
     if (-not $r.sources.Contains('activity_log')) {

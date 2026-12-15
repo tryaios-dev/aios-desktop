@@ -20,7 +20,13 @@ from aios_common.platforms.network import (
     Rights,
     Scope,
 )
-from aios_common.platforms.network_logs import AdminProblem, FolderKind, Source, SourceState
+from aios_common.platforms.network_logs import (
+    AdminProblem,
+    FolderKind,
+    FoldersOff,
+    Source,
+    SourceState,
+)
 
 FindingKind = Literal[
     "unsigned_program_connected",  # a program that names no publisher, connected since the last check
@@ -221,6 +227,11 @@ class AdminOut(BaseModel):
     problem: AdminProblem | None = None  # why the last switch did not happen
     # The folders watched for bursts of file changes, as found when it was switched on.
     folders: list[FolderKind] = []
+    # Folders whose place could not be read when it was switched on: not watched.
+    folders_unread: list[FolderKind] = []
+    # Why no folder is watched at all (switched on before this version, the activity log is not
+    # read, or the organisation's own Sysmon runs).
+    folders_off: FoldersOff | None = None
 
 
 class AdminIn(BaseModel):
@@ -308,6 +319,7 @@ class SignInEvent(BaseModel):
     workstation: str | None
     place: Place | None
     unknown_account: bool
+    record: int | None = None  # the log's number for the entry
 
 
 class FileChangeEvent(BaseModel):
@@ -316,6 +328,7 @@ class FileChangeEvent(BaseModel):
     program_name: str
     folder: FolderKind
     change: Literal["made", "deleted"]
+    record: int | None = None  # the log's number for the entry
 
 
 class Recent(BaseModel):

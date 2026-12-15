@@ -40,6 +40,7 @@ from aios_common.platforms.network_logs import (
     FailedSignIn,
     FileChange,
     FolderKind,
+    FoldersOff,
     LogReading,
     LogUnchecked,
     Lookup,
@@ -95,7 +96,23 @@ def parse_state(raw: Any) -> AdminState:
     for source in SOURCES:
         value = found.get(source)
         sources[source] = cast(SourceState, value) if value in _SOURCE_STATES else "failed"
-    return AdminState(True, sources, _when(raw.get("at")), tuple(folder_paths(raw)))
+    folders = tuple(folder_paths(raw))
+    unread_raw = raw.get("folders_unread")
+    unread = tuple(kind for kind in FOLDERS if isinstance(unread_raw, list) and kind in unread_raw)
+    sysmon = raw.get("sysmon")
+    off: FoldersOff | None = None
+    if "folders" not in raw:
+        off = "update"  # written before AIOS watched folders
+    elif sources["activity_log"] != "ready":
+        off = "not_read"
+    elif not (isinstance(sysmon, dict) and sysmon.get("installed") is True):
+        off = "company"  # the organisation's Sysmon, read as it is
+    return AdminState(True, sources, _when(raw.get("at")), folders, unread, off)
+
+
+def _record(value: Any) -> int | None:
+    """The log's number for an entry (Sysmon and the Security log count from 1)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
 def folder_paths(raw: Any) -> dict[FolderKind, str]:
@@ -160,6 +177,7 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
                     _str(e.get("workstation")),
                     place,
                     e.get("unknown_account") is True,
+                    _record(e.get("record")),
                 )
             )
         sign_ins = tuple(found)
@@ -194,7 +212,9 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
             elif e.get("kind") == "file":
                 folder, change = e.get("folder"), e.get("change")
                 if folder in FOLDERS and change in ("made", "deleted"):
-                    f_found.append(FileChange(at, path, name, folder, change))
+                    f_found.append(
+                        FileChange(at, path, name, folder, change, _record(e.get("record")))
+                    )
         contacts, lookups, file_changes = tuple(c_found), tuple(l_found), tuple(f_found)
         _cursor(data, "activity_log", out_cursors)
         if data.get("activity_log_more") is True:

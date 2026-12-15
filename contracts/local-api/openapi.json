@@ -135,6 +135,35 @@
             "title": "Folders",
             "type": "array"
           },
+          "folders_off": {
+            "anyOf": [
+              {
+                "enum": [
+                  "update",
+                  "not_read",
+                  "company"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folders Off"
+          },
+          "folders_unread": {
+            "default": [],
+            "items": {
+              "enum": [
+                "desktop",
+                "documents",
+                "pictures"
+              ],
+              "type": "string"
+            },
+            "title": "Folders Unread",
+            "type": "array"
+          },
           "on": {
             "title": "On",
             "type": "boolean"

@@ -486,6 +486,10 @@ export const NetworkAdmin = z.object({
   busy: z.enum(["on", "off"]).nullish(),
   problem: z.enum(["declined", "not_this_os", "failed", "timeout"]).nullish(),
   folders: z.array(NetworkFolder).optional(),
+  /** Folders whose place could not be read when it was switched on: not watched. */
+  folders_unread: z.array(NetworkFolder).optional(),
+  /** Why no folder is watched: switched on before this version, the activity log is not read, or the organisation's own Sysmon. */
+  folders_off: z.enum(["update", "not_read", "company"]).nullish(),
 });
 export type NetworkAdmin = z.infer<typeof NetworkAdmin>;
 /** Where each program connected over the last 14 days (version 2, F6). */

@@ -534,6 +534,8 @@ class NetworkChecks:
             busy=self._admin_busy,
             problem=kept.admin_problem,
             folders=list(state.folders),
+            folders_unread=list(state.folders_unread),
+            folders_off=state.folders_off,
         )
 
     def switch_admin(self, on: bool) -> NetworkStateOut:

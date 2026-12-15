@@ -5,7 +5,7 @@
  * Every sentence the skill shows is written here or in ./words.ts, and the OS's own names come from
  * `@/lib/platform`. The steps are what a person does in the OS: AIOS changes nothing.
  */
-import type { NetworkFinding as LiveFinding, NetworkSnapshot as LiveSnapshot } from '@aios/bridge-contract'
+import type { NetworkAdmin, NetworkFinding as LiveFinding, NetworkSnapshot as LiveSnapshot } from '@aios/bridge-contract'
 import { pluralise, relativeTime } from '@/lib/format'
 import { platform } from '@/lib/platform'
 import type { ConnectedProgram, FindingSubject, ListeningProgram, NetworkAddress, NetworkFinding, NetworkSnapshot, SharedFolder, UncheckedItem } from '@/lib/types'
@@ -398,3 +398,12 @@ export function findingView(f: LiveFinding): NetworkFinding {
 }
 
 export { PLACE }
+
+/** The administrator card's line of watched folders: which ones, or why none (F9). */
+export function adminFolders(admin: NetworkAdmin): string {
+  if (admin.folders_off) return N.admin.foldersOff[admin.folders_off]
+  const names = (admin.folders ?? []).map((f) => N.admin.folders[f])
+  const unread = (admin.folders_unread ?? []).map((f) => `${N.admin.folders[f]} ${N.admin.foldersUnread}`)
+  if (!names.length && !unread.length) return 'None found'
+  return [names.join(', '), ...unread].filter(Boolean).join('. ')
+}

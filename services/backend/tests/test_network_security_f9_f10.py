@@ -29,7 +29,7 @@ from tests.test_network_security_v2 import (  # noqa: F401 (fixtures)
 )
 
 from aios_backend.apps.network_security import watch
-from aios_backend.apps.network_security.schemas import FileChangeEvent, Recent
+from aios_backend.apps.network_security.schemas import FileChangeEvent, Recent, SignInEvent
 from aios_backend.apps.network_security.service import facts
 from aios_common.platforms import known_patterns
 from aios_common.platforms.network_logs import Contact, FileChange, LogReading, Lookup
@@ -138,6 +138,7 @@ def test_f9_the_activity_log_gives_file_changes_by_folder_only() -> None:
         "program_name",
         "folder",
         "change",
+        "record",  # the log's number for the entry, never what the file is
     }
     # Not read: not "no changes".
     assert parse_logs({"activity_log_error": "access_denied"}, {}).file_changes is None
@@ -158,6 +159,101 @@ def test_f9_the_watched_folders_come_from_the_record_and_odd_ones_are_left_out()
     )
     assert state.folders == ("desktop",)
     assert parse_state({"on": True, "folders": "C:\\"}).folders == ()
+
+
+def test_f9_two_changes_alike_but_for_their_log_number_count_twice() -> None:
+    (one,) = changes(1)
+    twin = one.model_copy(update={"record": 8})
+    first = one.model_copy(update={"record": 7})
+    # Same time, program, folder and change, but two entries in the log: two changes.
+    assert len(watch.keep_recent(Recent(), (), [first, twin]).file_changes) == 2
+    # The same entry read twice (a log read again from the last day): one change.
+    again = watch.keep_recent(watch.keep_recent(Recent(), (), [first]), (), [first, twin])
+    assert len(again.file_changes) == 2
+    # Kept from before numbers were read: told apart by all their fields, as before.
+    assert len(watch.keep_recent(Recent(), (), [one, one]).file_changes) == 1
+    sign_in = SignInEvent(
+        at=NOW, logon_type=3, source="192.168.1.9", workstation=None, place="local_network",
+        unknown_account=True,
+    )  # fmt: skip
+    pair = [sign_in.model_copy(update={"record": n}) for n in (41, 42)]
+    assert len(watch.keep_recent(Recent(), pair).sign_ins) == 2
+
+
+def test_f9_the_logs_give_each_entry_its_number() -> None:
+    out = parse_logs(
+        {
+            "sign_ins": [{"at": "2026-12-11T02:30:00Z", "type": 3, "record": 41}],
+            "activity_log": [
+                {"kind": "file", "at": "2026-12-11T02:30:00Z", "image": ODD, "folder": "desktop"}
+                | {"change": "made", "record": 7},
+                {"kind": "file", "at": "2026-12-11T02:30:00Z", "image": ODD, "folder": "desktop"}
+                | {"change": "made", "record": True},  # not a number: none kept
+                {"kind": "file", "at": "2026-12-11T02:30:00Z", "image": ODD, "folder": "desktop"}
+                | {"change": "made", "record": -3},
+            ],
+        },
+        {},
+    )
+    assert out.sign_ins is not None and [s.record for s in out.sign_ins] == [41]
+    assert out.file_changes is not None
+    assert [c.record for c in out.file_changes] == [7, None, None]
+    logs_script = LOGS_SCRIPT.read_text(encoding="ascii")
+    assert logs_script.count("record = [long]$e.RecordId") == 2  # sign-ins and file changes
+
+
+READY = {"sign_ins": "ready", "activity_log": "ready"}
+OURS = {"installed": True}
+
+
+@pytest.mark.parametrize(
+    ("record", "off"),
+    [
+        # Switched on before AIOS watched folders: off and on again adds them.
+        ({"sources": READY, "sysmon": OURS}, "update"),
+        # The activity log is not read: no folder can be.
+        ({"sources": {**READY, "activity_log": "failed"}, "sysmon": OURS, "folders": {}},
+         "not_read"),
+        # The organisation's Sysmon: AIOS reads it and adds no folders to it.
+        ({"sources": READY, "sysmon": {"installed": False}, "folders": {}}, "company"),
+        ({"sources": READY, "sysmon": OURS, "folders": {"desktop": "C:\\Users\\Sam\\Desktop"}},
+         None),
+    ],
+)  # fmt: skip
+def test_f9_the_card_can_say_why_no_folder_is_watched(record: dict, off: str | None) -> None:
+    assert parse_state({"on": True, **record}).folders_off == off
+
+
+def test_f9_folders_whose_place_could_not_be_read_are_named() -> None:
+    state = parse_state(
+        {
+            "on": True,
+            "sources": READY,
+            "sysmon": OURS,
+            "folders": {"desktop": "C:\\Users\\Sam\\Desktop"},
+            "folders_unread": ["pictures", "documents", "music", 3],
+        }
+    )
+    assert state.folders == ("desktop",)
+    assert state.folders_unread == ("documents", "pictures")  # in order, odd entries left out
+    assert parse_state({"on": True, "folders_unread": "pictures"}).folders_unread == ()
+
+
+def test_f9_the_folders_are_found_with_the_persons_own_names_and_kept_only_when_watched() -> None:
+    admin = ADMIN_SCRIPT.read_text(encoding="ascii")
+    # %HOMEDRIVE%, %OneDrive% and the like: the person's values, read by SID, not the
+    # administrator's that this script runs as.
+    assert '"$UserSid\\$sub"' in admin
+    assert "'Volatile Environment', 'Environment'" in admin
+    # A folder whose place is still unknown is named, not dropped without a word.
+    assert "$out.unread += $pair[0]" in admin and "$r.folders_unread" in admin
+    assert "foreach ($k in @($r.folders_unread))" in admin  # checked when the record is read
+    # Kept in the record only after AIOS's own Sysmon settings, which name them, are in place.
+    on = admin[admin.index("function TurnOn") : admin.index("function TurnOff")]
+    assert on.index('if ($installed -ne 0) { throw "sysmon" }') < on.index(
+        "$r.folders = $folders.found"
+    )
+    assert on.count("$r.folders = ") == 1
 
 
 def test_f9_the_scripts_find_the_folders_once_and_never_pass_a_file_name() -> None:

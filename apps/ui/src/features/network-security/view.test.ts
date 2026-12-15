@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { NetworkFinding, NetworkSnapshot } from '@aios/bridge-contract'
 import { platform } from '@/lib/platform'
-import { accessWords, findingView, snapshotView } from './view'
+import { accessWords, adminFolders, findingView, snapshotView } from './view'
 import { COULD_NOT_CHECK } from './words'
 
 const AT = '2026-12-04T09:40:00Z'
@@ -79,6 +79,22 @@ describe('Network security in words', () => {
   it('says every program can read the logs while administrator mode is on', () => {
     expect(platform.network.admin.everyProgram).toMatch(/every program you run/)
     expect(platform.network.admin.changes.join(' ')).toMatch(/every program you run/)
+  })
+
+  it('says which folders are watched, which could not be found, and why none are', () => {
+    const on = { on: true }
+    expect(adminFolders({ ...on, folders: ['desktop', 'documents', 'pictures'] })).toBe('Desktop, Documents, Pictures')
+    expect(adminFolders({ ...on, folders: ['desktop'], folders_unread: ['documents'] })).toBe(
+      'Desktop. Documents not watched: Windows did not say where it keeps it.',
+    )
+    expect(adminFolders({ ...on, folders: [], folders_unread: ['pictures'] })).toBe(
+      'Pictures not watched: Windows did not say where it keeps it.',
+    )
+    // Switched on before folders were watched: the way to add them, not "None found".
+    expect(adminFolders({ ...on, folders: [], folders_off: 'update' })).toMatch(/off and on again/)
+    expect(adminFolders({ ...on, folders: [], folders_off: 'company' })).toMatch(/organisation's Sysmon/)
+    expect(adminFolders({ ...on, folders: [], folders_off: 'not_read' })).toMatch(/not being read/)
+    expect(adminFolders({ ...on, folders: [] })).toBe('None found')
   })
 
   it('words a burst of file changes with counts and folders, never file names', () => {

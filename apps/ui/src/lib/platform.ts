@@ -66,6 +66,10 @@ export interface NetworkText {
     everyProgram: string;
     /** The folders watched for bursts of file changes (F9), as the OS names them. */
     folders: { desktop: string; documents: string; pictures: string };
+    /** Why no folder is watched, by the backend's code. */
+    foldersOff: { update: string; not_read: string; company: string };
+    /** After the names of folders whose place the OS did not give. */
+    foldersUnread: string;
     /** The known warning signs (F10), by the backend's group code: what the program did, after its name. */
     patterns: Record<"remote_access" | "file_sharing" | "tor" | "mining" | "windows_tool" | "odd_folder" | "remote_desktop", string>;
   };
@@ -138,6 +142,12 @@ const WINDOWS: PlatformText = {
       everyProgram:
         "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. Switching off takes it back.",
       folders: { desktop: "Desktop", documents: "Documents", pictures: "Pictures" },
+      foldersOff: {
+        update: "Not yet. Switch administrator mode off and on again to watch them.",
+        not_read: "None, because the activity log is not being read.",
+        company: "None. Your organisation's Sysmon is read as it is, and AIOS adds no folders to it.",
+      },
+      foldersUnread: "not watched: Windows did not say where it keeps it.",
       patterns: {
         remote_access: "reached a remote-access service, such as AnyDesk or TeamViewer, and is not a browser.",
         file_sharing: "reached a file-sharing site often used to take files away, such as MEGA.",
