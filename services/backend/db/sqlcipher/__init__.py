@@ -28,7 +28,10 @@ def create_sqlcipher_engine(path: Path, key: Callable[[], str]) -> Engine:
     engine = create_engine(
         f"sqlite+pysqlite:///{path.as_posix()}",
         module=sqlcipher,
-        connect_args={"check_same_thread": False},  # FastAPI runs sync routes in a thread pool
+        # FastAPI runs sync routes in a thread pool. ``timeout``: a connection waits up to 30
+        # seconds for another one's write instead of 5 (found in testing: storing the text of a
+        # 45 MB file took longer, and other requests failed with "database is locked").
+        connect_args={"check_same_thread": False, "timeout": 30},
     )
 
     @event.listens_for(engine, "connect")

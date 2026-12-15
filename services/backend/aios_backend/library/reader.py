@@ -1,4 +1,6 @@
-"""Read the text of a document (My secure knowledge). Offline, pure Python; nothing is logged.
+"""Read the text of a document (My secure knowledge) or of a file added to a conversation (Files
+in a conversation v1.0, R13: one reader, the same kinds and refusals for both). Offline, pure
+Python; nothing is logged.
 
 Kinds and the reasons a file cannot be read use the words the UI shows
 (``apps/ui/src/data/knowledge.ts``): PDF, Word, Excel, PowerPoint, text and web pages are read;
@@ -8,7 +10,9 @@ pictures, zipped folders and other files are kept in the list with the reason in
 import csv
 import html
 import io
+import json
 import re
+import zipfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,7 +33,56 @@ KINDS = {
     "md": "Text",
     "html": "Web page",
     "htm": "Web page",
+    "tsv": "Table",
 }
+# Files in a conversation v1.0, section 03: code, data and config files, read as plain text.
+CODE = {
+    "py": "python",
+    "js": "javascript",
+    "ts": "typescript",
+    "jsx": "jsx",
+    "tsx": "tsx",
+    "java": "java",
+    "kt": "kotlin",
+    "c": "c",
+    "h": "c",
+    "cpp": "cpp",
+    "hpp": "cpp",
+    "cs": "csharp",
+    "go": "go",
+    "rs": "rust",
+    "rb": "ruby",
+    "php": "php",
+    "swift": "swift",
+    "scala": "scala",
+    "r": "r",
+    "m": "objectivec",
+    "dart": "dart",
+    "lua": "lua",
+    "pl": "perl",
+    "sql": "sql",
+    "sh": "bash",
+    "ps1": "powershell",
+    "bat": "batch",
+    "vue": "vue",
+    "svelte": "svelte",
+    "css": "css",
+    "scss": "scss",
+    "less": "less",
+}
+DATA = {
+    "json", "jsonl", "yaml", "yml", "toml", "ini", "cfg", "conf", "xml", "svg", "log", "tex",
+    "rst", "srt", "vtt", "ics",
+}  # fmt: skip
+NOTEBOOKS = {"ipynb"}
+KINDS.update(dict.fromkeys(CODE, "Code"))
+KINDS.update(dict.fromkeys(DATA, "Data"))
+KINDS.update(dict.fromkeys(NOTEBOOKS, "Notebook"))
+# Key and password files, refused by their name (R6): never read, whatever is in them.
+KEY_ENDINGS = {"pem", "key"}
+KEY_NAMES = re.compile(r"^(?:\.env(?:\..*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?)$", re.I)
+OFFICE = {"docx", "xlsx", "pptx"}
+MAX_UNPACKED = 500 * 1024 * 1024  # R14: an Office file that would unpack to more is refused
 PICTURES = {"jpg", "jpeg", "png", "gif", "heic", "webp", "bmp", "tif", "tiff"}
 ARCHIVES = {"zip", "7z", "rar"}
 MAX_BYTES = 50 * 1024 * 1024
@@ -38,6 +91,9 @@ PICTURE = "This is a picture. AIOS reads documents with text in them in this ver
 ZIPPED = "This is a zipped folder. Unzip it first, then add what is inside."
 UNKNOWN = "AIOS cannot read this kind of file yet."
 TOO_LARGE = "This file is larger than 50 MB, so AIOS did not copy it."
+FILE_TOO_LARGE = "This file is larger than 50 MB, so AIOS did not read it."  # in a conversation
+KEY_FILE = "This looks like a key or password file, so AIOS did not read it."
+NOT_TEXT = "This file is not text, so AIOS cannot read it."
 NO_TEXT = (
     "This file has no text in it (it may be a scanned picture), so there is nothing for AIOS "
     "to read yet."
@@ -92,9 +148,22 @@ def kind_of(name: str) -> str:
     return KINDS.get(e) or ("Picture" if e in PICTURES else "File")
 
 
+def is_key_file(name: str) -> bool:
+    """A key or password file by its name (R6): ``.env``, ``id_rsa``, ``*.pem``, ``*.key``."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return bool(KEY_NAMES.match(base)) or ending(base) in KEY_ENDINGS
+
+
+def language(name: str) -> str | None:
+    """The language a code file is written in, for the code block the AI is given."""
+    return CODE.get(ending(name))
+
+
 def reason_by_name(name: str, size_bytes: int = 0) -> str | None:
     """Why a file will not be read, judged from its name and size alone; None when it may be."""
     e = ending(name)
+    if is_key_file(name):
+        return KEY_FILE
     if size_bytes > MAX_BYTES:
         return TOO_LARGE
     if e in PICTURES:
@@ -112,6 +181,8 @@ def reason_by_name(name: str, size_bytes: int = 0) -> str | None:
 def read(name: str, data: bytes) -> Read:
     """The text of the file, or ``Unreadable`` with the reason in plain words."""
     e = ending(name)
+    if is_key_file(name):
+        raise Unreadable(KEY_FILE)
     if e in PICTURES:
         raise Unreadable(PICTURE)
     if e in ARCHIVES:
@@ -124,6 +195,8 @@ def read(name: str, data: bytes) -> Read:
         raise Unreadable(OLD_FORMAT.format(kind="Excel", modern=".xlsx"))
     if e == "ppt":
         raise Unreadable(OLD_FORMAT.format(kind="PowerPoint", modern=".pptx"))
+    if e in OFFICE:
+        _guard_office(data)
     try:
         result = _READERS[e](data)
     except Unreadable:
@@ -135,6 +208,50 @@ def read(name: str, data: bytes) -> Read:
     # Documents of any length are read (whole-library spec C9): long ones are searched by
     # passage, and only a gist is written for them unless their summary is asked for.
     return result
+
+
+def _guard_office(data: bytes) -> None:
+    """An Office file is a zipped folder: one that would unpack to more than 500 MB is refused
+    before any reader opens it (R14, T12), as a file AIOS could not open."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            total = sum(i.file_size for i in z.infolist())
+    except (zipfile.BadZipFile, ValueError) as exc:
+        raise Unreadable(DAMAGED) from exc
+    if total > MAX_UNPACKED:
+        raise Unreadable(DAMAGED)
+
+
+def _plain(data: bytes) -> str:
+    """Text that is meant to be text: a file with zero bytes in it is not (section 03)."""
+    utf16 = data.startswith((b"\xff\xfe", b"\xfe\xff"))  # UTF-16 text holds zero bytes
+    if not utf16 and b"\x00" in data[:65536]:
+        raise Unreadable(NOT_TEXT)
+    return _text(data).text
+
+
+def _numbered(data: bytes) -> Read:
+    """Code as plain text with line numbers (section 03); the code block that names the
+    language is added when the AI is given it."""
+    lines = _plain(data).splitlines()
+    width = len(str(len(lines)))
+    return Read("\n".join(f"{n:>{width}}  {line}" for n, line in enumerate(lines, start=1)))
+
+
+def _data(data: bytes) -> Read:
+    return Read(_plain(data))
+
+
+def _notebook(data: bytes) -> Read:
+    """The code and text cells of a notebook; outputs are left out (section 03)."""
+    cells = json.loads(_plain(data)).get("cells", [])
+    parts = []
+    for n, cell in enumerate(cells, start=1):
+        source = cell.get("source", "")
+        text = "".join(source) if isinstance(source, list) else str(source)
+        if text.strip():
+            parts.append(f"[Cell {n}: {cell.get('cell_type', 'text')}]\n{text}")
+    return Read("\n\n".join(parts))
 
 
 def _text(data: bytes) -> Read:
@@ -197,7 +314,12 @@ def _sheet_rows(rows: Iterable[Sequence[object]]) -> list[str]:
 
 
 def _csv(data: bytes) -> Read:
-    rows = csv.reader(io.StringIO(_text(data).text))
+    rows = csv.reader(io.StringIO(_plain(data)))
+    return Read("\n".join([sheet_mark(""), *_sheet_rows(rows)]))
+
+
+def _tsv(data: bytes) -> Read:
+    rows = csv.reader(io.StringIO(_plain(data)), delimiter="\t")
     return Read("\n".join([sheet_mark(""), *_sheet_rows(rows)]))
 
 
@@ -291,8 +413,32 @@ _READERS = {
     "xlsx": _xlsx,
     "csv": _csv,
     "pptx": _pptx,
-    "txt": _text,
-    "md": _text,
+    "tsv": _tsv,
+    "txt": _data,
+    "md": _data,
     "html": _html,
     "htm": _html,
 }
+_READERS.update(dict.fromkeys(CODE, _numbered))
+_READERS.update(dict.fromkeys(DATA, _data))
+_READERS.update(dict.fromkeys(NOTEBOOKS, _notebook))
+
+
+# A password or key inside a file (R6, C12): flagged on the chip, and always hidden from a linked
+# model. Private keys, cloud and service keys, and "password = ..." settings.
+_SECRET = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|\bAKIA[0-9A-Z]{16}\b"
+    r"|\b(?:sk|pk|rk)-(?:live-|test-|proj-|ant-)?[A-Za-z0-9_\-]{20,}"
+    r"|\bgh[pousr]_[A-Za-z0-9]{30,}"
+    r"|\bxox[abposr]-[A-Za-z0-9\-]{10,}"
+    r"|\bAIza[0-9A-Za-z_\-]{35}"
+    r"|^[ \t\"']*[A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|api[_\-]?key|token)"
+    r"[A-Za-z0-9_.\-]*[\"']?[ \t]*[:=][ \t]*[\"']?[^\s\"']{6,}",
+    re.I | re.M,
+)
+
+
+def holds_secret(text: str) -> bool:
+    """Whether the text holds a password or a key (R6). Nothing of it is logged."""
+    return bool(_SECRET.search(text))

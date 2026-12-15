@@ -141,6 +141,7 @@ function fakeBridge() {
       messages: vi.fn(async () => []),
     },
     search: unused(),
+    attachments: unused(),
     knowledge: { ...unused(), list: vi.fn(async () => []), pathOf: vi.fn(() => "") },
     resources: { ...unused(), list: vi.fn(async () => []) },
     skills: { ...unused(), list: vi.fn(async () => ({ catalogue: [], installed: [] })) },

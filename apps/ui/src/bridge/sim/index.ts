@@ -215,6 +215,41 @@ const state = {
   } as LiveSettings,
 };
 
+const SIM_CHAT_FILES = new Map<string, import("@aios/bridge-contract").ChatFile[]>();
+function simFiles(conversationId: string) {
+  return SIM_CHAT_FILES.get(conversationId) ?? [];
+}
+function simAddFiles(conversationId: string, picked: Array<{ name: string; size: number }>) {
+  const now = simFiles(conversationId);
+  const files: import("@aios/bridge-contract").ChatFile[] = [];
+  const refused: Array<{ name: string; reason: string }> = [];
+  for (const p of picked) {
+    const reason = unreadableReason(p.name);
+    if (reason) refused.push({ name: p.name, reason });
+    else if (now.length + files.length >= 10) refused.push({ name: p.name, reason: "A conversation can use 10 files at once. Remove one to add another." });
+    else
+      files.push({
+        id: `file-${Math.random().toString(36).slice(2, 10)}`,
+        conversation_id: conversationId,
+        name: p.name,
+        kind: kindOf(p.name),
+        size_bytes: p.size,
+        pages: p.name.endsWith(".pdf") ? 42 : null,
+        status: "reading",
+        problem: null,
+        has_secret: false,
+        kept: false,
+        added_at: new Date().toISOString(),
+      });
+  }
+  SIM_CHAT_FILES.set(conversationId, [...now, ...files]);
+  setTimeout(() => {
+    for (const f of files) f.status = "ready";
+  }, 1200);
+  if (files.length || refused.length) record("file_added", { actor: "user", payload: { files: files.length, refused: refused.length } });
+  return { files: files.map((f) => ({ ...f })), refused };
+}
+
 function record(
   event_type: string,
   fields: {
@@ -1075,6 +1110,25 @@ export const simBridge: AiosBridge = {
     },
     setAdmin: async (on) => simNetwork.setAdmin(on),
     history: async () => simNetwork.history(),
+  },
+  // Files in a conversation (sim): kept in memory, read after a moment like the backend's queue.
+  attachments: {
+    list: async (conversationId) => simFiles(conversationId).map((f) => ({ ...f })),
+    pick: async (conversationId) => simAddFiles(conversationId, [{ name: "Supply contract.pdf", size: 420_000 }]),
+    add: async (conversationId, files) =>
+      simAddFiles(
+        conversationId,
+        files.map((f) => ({ name: String((f as { name?: unknown }).name ?? "File"), size: Number((f as { size?: unknown }).size ?? 0) })),
+      ),
+    remove: async (conversationId, fileId) => {
+      SIM_CHAT_FILES.set(conversationId, simFiles(conversationId).filter((f) => f.id !== fileId));
+      record("file_removed", { actor: "user", payload: { file_id: fileId } });
+    },
+    keep: async (conversationId, fileId) => {
+      const file = simFiles(conversationId).find((f) => f.id === fileId) ?? fail("file_not_found");
+      file.kept = true;
+      return { ...file };
+    },
   },
   knowledge: {
     list: async () => [...state.knowledge].reverse(),

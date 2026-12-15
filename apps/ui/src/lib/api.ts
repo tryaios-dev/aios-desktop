@@ -43,7 +43,7 @@ import { askAllowOnce } from './allowOnce'
 import { searchFirst, searchesItself } from './webSearch'
 import { kindOf } from '@/data/knowledge'
 import type { KnowledgeMode } from '@/features/chat/knowledgeUse'
-import type { KnowledgeCheck, KnowledgeCollectionInfo, LibraryProgress, SearchModel } from '@aios/bridge-contract'
+import type { AddedChatFiles, ChatFile, KnowledgeCheck, KnowledgeCollectionInfo, LibraryProgress, SearchModel } from '@aios/bridge-contract'
 import type {
   BackupResult,
   Classification,
@@ -388,7 +388,15 @@ export const api = {
     /** POST /conversations/{id}/messages */
     /** ``review``: open the question on Review (the line under the message box). */
     /** ``mode``: Use my knowledge (Auto, Chosen files or Off). */
-    send: async (id: string, text: string, knowledgeIds: string[] = [], review = false, mode?: KnowledgeMode): Promise<SendResult> => {
+    /** ``attachmentIds``: the files of this conversation that go with it (Files in a conversation B10). */
+    send: async (
+      id: string,
+      text: string,
+      knowledgeIds: string[] = [],
+      review = false,
+      mode?: KnowledgeMode,
+      attachmentIds: string[] = [],
+    ): Promise<SendResult> => {
       // A linked cloud AI model asks every time ("Allow once"); nothing is sent until it is allowed.
       // The question says which private details will be hidden; if that check cannot be made,
       // nothing is asked and nothing is sent.
@@ -409,9 +417,16 @@ export const api = {
       // The words appear as they are written; the stored messages replace them when it ends.
       const endLive = watchAnswer(id, text)
       try {
-        const exchange = searchId
-          ? await bridge().conversations.send(id, text, knowledgeIds, allowed, answer.sendOnce, mode, searchId)
-          : await bridge().conversations.send(id, text, knowledgeIds, allowed, answer.sendOnce, mode)
+        const exchange = await bridge().conversations.send(
+          id,
+          text,
+          knowledgeIds,
+          allowed,
+          answer.sendOnce,
+          mode,
+          searchId,
+          attachmentIds.length ? attachmentIds : undefined,
+        )
         endLive()
         clearRefusal(id)
         // refreshHealth: a graphics-card-to-processor fallback during this answer shows its notice now (D-06).
@@ -911,6 +926,17 @@ export const api = {
    * POST /knowledge/{id}/retry, DELETE /knowledge/{id}. Files are copied into the encrypted store;
    * the originals are never moved or changed.
    */
+  /** Files in a conversation v1.0. The backend reads them on this computer; the window gets only
+   * what the chips show (never the text, never where a file is). */
+  attachments: {
+    list: (conversationId: string): Promise<ChatFile[]> => bridge().attachments.list(conversationId),
+    /** The + button's Add files: the system dialog opens in Electron main. null: cancelled. */
+    pick: (conversationId: string): Promise<AddedChatFiles | null> => bridge().attachments.pick(conversationId),
+    /** Files dropped on the conversation or pasted into the box (File objects). */
+    add: (conversationId: string, files: readonly File[]): Promise<AddedChatFiles> => bridge().attachments.add(conversationId, files),
+    remove: (conversationId: string, fileId: string): Promise<void> => bridge().attachments.remove(conversationId, fileId),
+    keep: (conversationId: string, fileId: string): Promise<ChatFile> => bridge().attachments.keep(conversationId, fileId),
+  },
   knowledge: {
     /** Read the list again (how far the local model has read each document in full). */
     refresh: (): Promise<void> => refreshKnowledge().catch(() => undefined),

@@ -68,7 +68,11 @@ export function eventArt(row: Pick<ActivityRow, 'event' | 'line'>): string {
     case 'shutdown':
       return ART.lock
     case 'knowledge_added':
+    case 'file_added':
       return ART.addDocument
+    case 'file_used':
+    case 'file_removed':
+      return ART.document
     case 'knowledge_removed':
     case 'knowledge_saved':
     case 'knowledge_saved_edited':

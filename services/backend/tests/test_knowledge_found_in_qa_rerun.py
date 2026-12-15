@@ -27,12 +27,12 @@ from tests.conftest import LAUNCH_TOKEN, LOOPBACK, FakeAnswers
 
 from aios_backend import checks as checks_module
 from aios_backend import digests
-from aios_backend.apps.knowledge import reader, service
+from aios_backend.apps.knowledge import service
 from aios_backend.checks import Checks
 from aios_backend.config import Settings
 from aios_backend.digests import Digests
 from aios_backend.library import answers as library_answers
-from aios_backend.library import search
+from aios_backend.library import reader, search
 from aios_backend.main import create_app
 from aios_backend.runtime import Generations
 from db.models import KnowledgeCollectionSummary, KnowledgeDoc, KnowledgePassage

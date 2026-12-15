@@ -112,6 +112,17 @@ export interface Message {
   sources?: Source[]
   /** This answer saved on its own to My secure knowledge (v1.1 F19). */
   saved_doc_id?: string | null
+  /** Files in a conversation: on a question, the files it was asked with (F7) and what the answer
+   * was given from each (F8). A file removed since has no id (C19). */
+  files?: MessageFile[]
+}
+
+export interface MessageFile {
+  file_id: string | null
+  name: string
+  kind: string
+  /** "Read in full", "pages 7, 8 and 12 of 42", or why it was not used. */
+  read: string
 }
 
 export interface Summary {
@@ -263,6 +274,10 @@ export type EventType =
   /* My secure knowledge v1.1 (Save to my knowledge). Proposed, like the ones above. */
   | 'knowledge_saved'
   | 'knowledge_saved_edited'
+  /* Files in a conversation v1.0 (B14). Proposed, like the ones above. */
+  | 'file_added'
+  | 'file_used'
+  | 'file_removed'
   | 'skill_installed'
   | 'skill_removed'
   | 'resource_linked'

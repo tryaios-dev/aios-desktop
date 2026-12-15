@@ -46,7 +46,7 @@ class Part:
 
 
 def page_mark(number: int) -> str:
-    """The line that starts a page in a document's text (``knowledge.reader`` writes it)."""
+    """The line that starts a page in a document's text (``library.reader`` writes it)."""
     return f"[Page {number}]"
 
 

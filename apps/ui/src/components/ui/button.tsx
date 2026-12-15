@@ -50,9 +50,16 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       )}
       {...props}
     >
-      {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : leading}
-      {children}
-      {trailing}
+      {asChild ? (
+        // Slot takes exactly one child (found in testing: empty leading/trailing slots made it throw)
+        children
+      ) : (
+        <>
+          {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : leading}
+          {children}
+          {trailing}
+        </>
+      )}
     </Comp>
   )
 })

@@ -43,6 +43,49 @@
         "title": "AddAnswerIn",
         "type": "object"
       },
+      "AddChatFilesIn": {
+        "description": "Files the person picked, dropped or pasted, each an absolute path. Electron main works\nthe paths out; the window passes none of its own (B3).",
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Paths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "title": "AddChatFilesIn",
+        "type": "object"
+      },
+      "AddChatFilesOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChatFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedFileOut"
+            },
+            "title": "Refused",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "refused"
+        ],
+        "title": "AddChatFilesOut",
+        "type": "object"
+      },
       "AddFilesIn": {
         "description": "Files chosen in the system file dialog (or dropped on the page), each an absolute path.",
         "properties": {
@@ -670,6 +713,89 @@
           "entries"
         ],
         "title": "CatalogueOut",
+        "type": "object"
+      },
+      "ChatFileOut": {
+        "properties": {
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "has_secret": {
+            "title": "Has Secret",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversation_id",
+          "name",
+          "kind",
+          "size_bytes",
+          "pages",
+          "status",
+          "problem",
+          "has_secret",
+          "kept",
+          "added_at"
+        ],
+        "title": "ChatFileOut",
         "type": "object"
       },
       "CheckOut": {
@@ -2995,6 +3121,35 @@
         "title": "InstalledSkillOut",
         "type": "object"
       },
+      "KeepPathOut": {
+        "description": "Where the file is on this computer, for Also keep in My secure knowledge (B13). Electron\nmain reads it; the window is never given it.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "KeepPathOut",
+        "type": "object"
+      },
+      "KeptIn": {
+        "properties": {
+          "doc_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Doc Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id"
+        ],
+        "title": "KeptIn",
+        "type": "object"
+      },
       "KnowledgeDocOut": {
         "properties": {
           "added_at": {
@@ -4384,6 +4539,42 @@
         "title": "MediaStatusOut",
         "type": "object"
       },
+      "MessageFileOut": {
+        "description": "A file a question was asked with (F7, F8).",
+        "properties": {
+          "file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "name",
+          "kind",
+          "read"
+        ],
+        "title": "MessageFileOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "classification_effective": {
@@ -4457,6 +4648,13 @@
               }
             ],
             "title": "Evidence Seq"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/MessageFileOut"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "hidden": {
             "anyOf": [
@@ -5831,6 +6029,25 @@
         "title": "RecoveryKeyOut",
         "type": "object"
       },
+      "RefusedFileOut": {
+        "description": "A file that was not added (C3, C4, section 03), with the reason. Nothing of it is kept.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "RefusedFileOut",
+        "type": "object"
+      },
       "RegenerateIn": {
         "properties": {
           "allowed": {
@@ -7080,6 +7297,14 @@
             "default": false,
             "title": "Allowed",
             "type": "boolean"
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "type": "array"
           },
           "collection": {
             "anyOf": [
@@ -9314,6 +9539,258 @@
         "summary": "Move to Local and continue an interrupted answer or send the pending message",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/files": {
+      "get": {
+        "operationId": "list_files_conversations__conversation_id__files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatFileOut"
+                  },
+                  "title": "Response List Files Conversations  Conversation Id  Files Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The files of a conversation",
+        "tags": [
+          "attachments"
+        ]
+      },
+      "post": {
+        "operationId": "add_conversations__conversation_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddChatFilesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddChatFilesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add files to a conversation; they are read on this computer in the background",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/files/{file_id}": {
+      "delete": {
+        "operationId": "remove_conversations__conversation_id__files__file_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove a file from a conversation; its text is deleted in the same step",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/files/{file_id}/kept": {
+      "put": {
+        "operationId": "kept_conversations__conversation_id__files__file_id__kept_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatFileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark a file as also kept in My secure knowledge",
+        "tags": [
+          "attachments"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/files/{file_id}/path": {
+      "get": {
+        "operationId": "keep_path_conversations__conversation_id__files__file_id__path_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeepPathOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Where a file is, for Also keep in My secure knowledge (Electron main only)",
+        "tags": [
+          "attachments"
         ]
       }
     },

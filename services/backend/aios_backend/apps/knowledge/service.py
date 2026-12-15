@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from aios_backend import retrieval
-from aios_backend.apps.knowledge import passages, reader
+from aios_backend.apps.knowledge import passages
 from aios_backend.apps.knowledge import repository as repo
 from aios_backend.apps.knowledge.schemas import (
     CollectionOut,
@@ -36,7 +36,7 @@ from aios_backend.apps.knowledge.schemas import (
     SearchModelOut,
 )
 from aios_backend.errors import AppError, not_found
-from aios_backend.library import catalogue, meaning
+from aios_backend.library import catalogue, meaning, reader
 from db.models import KnowledgeDoc, SavedResult
 
 ONE_BY_ONE = "Added one by one"

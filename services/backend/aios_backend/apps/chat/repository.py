@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from db import lookups, outbox
 from db.models import (
+    ChatFile,
     Conversation,
     EvidenceOutbox,
     KnowledgeCheck,
@@ -18,6 +19,7 @@ from db.models import (
     MaskingRecord,
     MaskingValue,
     Message,
+    MessageFile,
     MessageSource,
     Project,
     ProviderMove,
@@ -124,6 +126,41 @@ def complete_counts(session: Session, conversation_ids: Sequence[str]) -> dict[s
         .group_by(Message.conversation_id)
     ).all()
     return {c: int(n) for c, n in rows}
+
+
+def chat_files(session: Session, conversation_id: str, ids: Sequence[str]) -> list[ChatFile]:
+    """The files of this conversation a question is asked with, in the order given. A file of
+    another conversation, or one removed, is left out (B10, R9)."""
+    if not ids:
+        return []
+    found = {
+        f.id: f
+        for f in session.scalars(
+            select(ChatFile).where(
+                ChatFile.id.in_(ids), ChatFile.conversation_id == conversation_id
+            )
+        )
+    }
+    return [found[i] for i in dict.fromkeys(ids) if i in found]
+
+
+def message_files(session: Session, message_ids: Sequence[str]) -> dict[str, list[MessageFile]]:
+    """The files each question was asked with (F7), in the order they were given."""
+    if not message_ids:
+        return {}
+    rows = session.scalars(
+        select(MessageFile).where(MessageFile.message_id.in_(message_ids)).order_by(MessageFile.id)
+    )
+    out: dict[str, list[MessageFile]] = {}
+    for row in rows:
+        out.setdefault(row.message_id, []).append(row)
+    return out
+
+
+def set_message_files(session: Session, message_id: str, rows: Sequence[MessageFile]) -> None:
+    """The files a question was asked with, replaced (Ask again reads them again, F9)."""
+    session.execute(delete_(MessageFile).where(MessageFile.message_id == message_id))
+    session.add_all(rows)
 
 
 def clear_sources(session: Session, message_id: str) -> None:

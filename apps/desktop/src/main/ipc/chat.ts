@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  AttachmentIds,
   Conversation,
   ConversationPatch,
   ConversationSummary,
@@ -63,7 +64,7 @@ export const chatHandlers: Record<string, Handler> = {
     ),
   "conversations.messages": async (b, id) =>
     z.array(Message).parse(await b.client.request("GET", `${conv(id)}/messages`)),
-  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, mode, searchId) => {
+  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds) => {
     const search = SearchId.optional().parse(searchId ?? undefined);
     return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/messages`, {
@@ -73,6 +74,7 @@ export const chatHandlers: Record<string, Handler> = {
         send_once: SendOnce.parse(sendOnce) ?? [],
         knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
         ...(search ? { search_id: search } : {}),
+        attachment_ids: AttachmentIds.parse(attachmentIds ?? undefined) ?? [],
       }),
     );
   },

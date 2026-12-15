@@ -202,6 +202,20 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
       const what = n === 0 ? `Tried to add ${pluralise(missed, 'document')}, but AIOS could not read ${missed === 1 ? 'it' : 'them'}` : missed > 0 ? `${added}. AIOS could not read ${missed === 1 ? 'one other' : `${missed} others`}` : `${added}. The originals stayed where they were`
       return { ...base, kind: 'knowledge', what, about: typeof p.collection === 'string' ? p.collection : undefined }
     }
+    case 'file_added': {
+      const n = typeof p.files === 'number' ? p.files : 0
+      const refused = typeof p.refused === 'number' ? p.refused : 0
+      const added = n === 0 ? 'Added no file to a conversation' : `Added ${pluralise(n, 'file')} to a conversation, to read on this computer`
+      return { ...base, kind: 'knowledge', what: refused > 0 ? `${added}. ${pluralise(refused, 'file')} could not be added` : added }
+    }
+    case 'file_used': {
+      const n = typeof p.files === 'number' ? p.files : 0
+      const read = typeof p.read === 'number' ? p.read : 0
+      const what = p.local_only ? `Kept ${pluralise(n, 'file')} on this computer: the conversation runs on another AI model` : `Answered with ${pluralise(read, 'file')} from the conversation`
+      return { ...base, kind: 'knowledge', what }
+    }
+    case 'file_removed':
+      return { ...base, kind: 'knowledge', what: 'Removed a file from a conversation, with the text AIOS read from it' }
     case 'knowledge_used': {
       const docs = typeof p.documents === 'number' ? p.documents : 0
       const searched = typeof p.searched === 'number' ? p.searched : 0

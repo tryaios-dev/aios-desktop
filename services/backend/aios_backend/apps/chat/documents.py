@@ -130,8 +130,9 @@ def marked(message: Message) -> bool:
         meta = json.loads(message.knowledge)
     except ValueError:
         return False
-    # "added": the person chose to send this answer to the other model too (R3).
-    return bool(meta.get("used")) and not meta.get("added")
+    # "added": the person chose to send this answer to the other model too (R3). "from_files": an
+    # answer the local AI wrote from files of the conversation (Files in a conversation R11).
+    return bool(meta.get("used") or meta.get("from_files")) and not meta.get("added")
 
 
 def _earlier(history: list[Message]) -> tuple[str | None, list[str]]:

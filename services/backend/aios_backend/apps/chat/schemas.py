@@ -123,6 +123,19 @@ class MessageOut(BaseModel):
     sources: list[SourceOut] = Field(default_factory=list)
     # This answer saved on its own to My secure knowledge (v1.1, F19): its saved result.
     saved_doc_id: str | None = None
+    # Files in a conversation v1.0: on a question, the files it was asked with (F7) and, for
+    # each, what the answer was given (F8): "Read in full", "pages 7, 8 and 12 of 42", "" when
+    # it was not used. A file removed since keeps its name, without its id (C19).
+    files: list["MessageFileOut"] = Field(default_factory=list)
+
+
+class MessageFileOut(BaseModel):
+    """A file a question was asked with (F7, F8)."""
+
+    file_id: str | None  # None: removed since (C19)
+    name: str
+    kind: str
+    read: str
 
 
 class WebSourceOut(BaseModel):
@@ -214,6 +227,9 @@ class SendIn(BaseModel):
     knowledge_mode: KnowledgeMode | None = None
     # Keep an Auto question to one collection (R11).
     collection: str | None = Field(default=None, min_length=1, max_length=260)
+    # Files in a conversation v1.0 (B9, B10): the files of this conversation that go with the
+    # question. Their text is read here, never sent by the window.
+    attachment_ids: list[str] = Field(default_factory=list, max_length=10)
 
 
 class RegenerateIn(BaseModel):

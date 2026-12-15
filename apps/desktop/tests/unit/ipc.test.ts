@@ -167,3 +167,61 @@ describe("Save to my knowledge", () => {
     expect(requestLong).not.toHaveBeenCalled();
   });
 });
+
+describe("Files in a conversation", () => {
+  const FILE = {
+    id: "f1",
+    conversation_id: "c1",
+    name: "Supply contract.pdf",
+    kind: "PDF",
+    size_bytes: 1000,
+    pages: 42,
+    status: "reading",
+    problem: null,
+    has_secret: false,
+    kept: false,
+    added_at: "2026-12-15T10:00:00Z",
+  };
+
+  it("t3: the picker runs in main and the window gives no path", async () => {
+    const electron = await import("electron");
+    vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: ["C:/docs/Supply contract.pdf"],
+    } as never);
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const request = vi.fn(async () => ({ files: [FILE], refused: [] }));
+    const backend = { apiPort: 1, client: { request } } as never;
+    await expect(handlers["attachments.pick"]!(backend, "c1")).resolves.toMatchObject({ files: [{ id: "f1" }] });
+    expect(request).toHaveBeenCalledWith("POST", "/conversations/c1/files", { paths: ["C:/docs/Supply contract.pdf"] });
+  });
+
+  it("t3: a drop or a paste gives the preload's paths; nothing else reaches the backend", async () => {
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const request = vi.fn();
+    const backend = { apiPort: 1, client: { request } } as never;
+    await expect(handlers["attachments.addPaths"]!(backend, "c1", "C:/not/a/list")).rejects.toThrow();
+    await expect(handlers["attachments.addPaths"]!(backend, "../c1", ["C:/a.txt"])).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    // the preload works the paths out with webUtils; the window has no way to pass a path string
+    expect(preload).toMatch(/attachments: \{[\s\S]*webUtils\.getPathForFile\(file as File\)/);
+    expect(preload).not.toMatch(/invoke\("attachments\.addPaths", conversationId, files\)/);
+  });
+
+  it("f10: keep adds the file with the library's own add into Added one by one (B13)", async () => {
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const request = vi.fn(async (method: string, url: string) => {
+      if (url.endsWith("/path")) return { path: "C:/docs/Supply contract.pdf" };
+      if (url === "/knowledge")
+        return [{ id: "d1", name: "Supply contract.pdf", kind: "PDF", status: "waiting", size_bytes: 1, added_at: "x" }];
+      return { ...FILE, status: "ready", kept: true };
+    });
+    const backend = { apiPort: 1, client: { request } } as never;
+    await handlers["attachments.keep"]!(backend, "c1", "f1").catch(() => undefined);
+    expect(request).toHaveBeenCalledWith("GET", "/conversations/c1/files/f1/path");
+    expect(request).toHaveBeenCalledWith("POST", "/knowledge", {
+      paths: ["C:/docs/Supply contract.pdf"],
+      collection: "Added one by one",
+    });
+  });
+});

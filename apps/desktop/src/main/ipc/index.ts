@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import { Channels } from "@aios/bridge-contract";
 import type { BackendHandle } from "../backend/spawn.js";
 import { chatHandlers, evidenceHandlers, searchHandlers } from "./chat.js";
+import { attachmentHandlers } from "./attachments.js";
 import { knowledgeHandlers } from "./knowledge.js";
 import { mediaHandlers } from "./media.js";
 import { modelsHandlers } from "./models.js";
@@ -26,6 +27,7 @@ export const handlers: Record<string, Handler> = {
   ...chatHandlers,
   ...searchHandlers,
   ...evidenceHandlers,
+  ...attachmentHandlers,
   ...knowledgeHandlers,
   ...skillsHandlers,
   ...networkSecurityHandlers,

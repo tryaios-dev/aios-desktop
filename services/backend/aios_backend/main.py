@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from aios_backend import linked, prices
+from aios_backend.apps.attachments import service as attachments_service
+from aios_backend.apps.attachments.router import router as attachments_router
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.apps.chat.router import router as chat_router
 from aios_backend.apps.evidence.router import router as evidence_router
@@ -250,6 +252,9 @@ def create_app(
         queue: ReadingQueue | None = app.state.knowledge_queue
         if queue is not None:
             queue.start()  # files left waiting when the app stopped are read now (B1)
+            # Files of a conversation left Reading when the app stopped (Files in a
+            # conversation B6).
+            asyncio.create_task(asyncio.to_thread(attachments_service.read_waiting, database))
         if indexer is not None:
             # The model is opened in the background: start-up does not wait for it.
             opening = asyncio.create_task(
@@ -352,6 +357,7 @@ def create_app(
         setup_router,
         projects_router,
         chat_router,
+        attachments_router,
         search_router,
         evidence_router,
         settings_router,

@@ -7,6 +7,8 @@ import { useStore } from '@/lib/store'
 import type { Conversation, InstalledModel, Message } from '@/lib/types'
 import { Composer } from './Composer'
 import { useKnowledgeUse } from './knowledgeUse'
+import { useChatFiles } from '@/features/attachments/store'
+import type { ChatFile } from '@aios/bridge-contract'
 
 const MODEL: InstalledModel = {
   id: 'light',
@@ -108,7 +110,7 @@ describe('the message box when sending', () => {
     const box = type('hi how are you')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     // false: not opened on Review; 'auto': Use my knowledge is on Auto unless changed (whole-library F1)
-    expect(send).toHaveBeenCalledWith('c1', 'hi how are you', [], false, 'auto')
+    expect(send).toHaveBeenCalledWith('c1', 'hi how are you', [], false, 'auto', [])
     expect(box.value).toBe('') // the answer is still being written
     finish({ ok: true })
     await waitFor(() => expect(box.value).toBe(''))
@@ -119,13 +121,13 @@ describe('the message box when sending', () => {
     useKnowledgeUse.getState().setMode('c1', 'off')
     type('hello there')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    expect(send).toHaveBeenLastCalledWith('c1', 'hello there', [], false, 'off')
+    expect(send).toHaveBeenLastCalledWith('c1', 'hello there', [], false, 'off', [])
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     useKnowledgeUse.getState().setMode('c1', 'chosen')
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'and now' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     // no document is ready in this test, so none is sent; the setting still goes with it
-    expect(send).toHaveBeenLastCalledWith('c1', 'and now', [], false, 'chosen')
+    expect(send).toHaveBeenLastCalledWith('c1', 'and now', [], false, 'chosen', [])
     useKnowledgeUse.setState({ mode: {}, chosen: {} })
   })
 
@@ -200,5 +202,80 @@ describe('the message box after the AI model changes', () => {
     const { rerender } = render(shown(CONVERSATION))
     rerender(shown({ ...CONVERSATION, model_id: 'other' }))
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('Files in a conversation in the message box', () => {
+  const FILE: ChatFile = {
+    id: 'f1',
+    conversation_id: 'c1',
+    name: 'Supply contract.pdf',
+    kind: 'PDF',
+    size_bytes: 1000,
+    pages: 42,
+    status: 'ready',
+    problem: null,
+    has_secret: false,
+    kept: false,
+    added_at: '2026-12-15T10:00:00Z',
+  }
+  afterEach(() => useChatFiles.setState({ files: {}, refused: {}, problem: {} }))
+
+  it('f1: the + button offers Add files and From My secure knowledge', () => {
+    vi.spyOn(api.attachments, 'list').mockResolvedValue([])
+    show()
+    press(screen.getByRole('button', { name: 'Add files' }))
+    expect(screen.getByRole('menuitem', { name: 'Add files' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'From My secure knowledge' })).toBeTruthy()
+  })
+
+  it('f5, b10: the files that are Ready go with the question', async () => {
+    vi.spyOn(api.attachments, 'list').mockResolvedValue([FILE])
+    const send = vi.spyOn(api.conversations, 'send').mockResolvedValue({ ok: true })
+    show()
+    await screen.findByLabelText('Supply contract.pdf, PDF · 42 pages, Ready')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'What is the notice period?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(send).toHaveBeenLastCalledWith('c1', 'What is the notice period?', [], false, 'auto', ['f1'])
+  })
+
+  it('c1: Send waits while a file is Reading, names it, and goes once it is read', async () => {
+    const list = vi.spyOn(api.attachments, 'list').mockResolvedValue([{ ...FILE, status: 'reading' }])
+    const send = vi.spyOn(api.conversations, 'send').mockResolvedValue({ ok: true })
+    show()
+    await screen.findByLabelText('Supply contract.pdf, PDF · 42 pages, Reading')
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'What is the notice period?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(send).not.toHaveBeenCalled()
+    expect(await screen.findByText('Send waits: AIOS is still reading Supply contract.pdf.')).toBeTruthy()
+    list.mockResolvedValue([FILE])
+    await useChatFiles.getState().load('c1')
+    await waitFor(() => expect(send).toHaveBeenCalledWith('c1', 'What is the notice period?', [], false, 'auto', ['f1']))
+  })
+
+  it('f2: a pasted file is added; pasted text stays text', async () => {
+    vi.spyOn(api.attachments, 'list').mockResolvedValue([])
+    const add = vi.spyOn(api.attachments, 'add').mockResolvedValue({ files: [], refused: [] })
+    show()
+    const box = screen.getByRole('textbox')
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.paste(box, { clipboardData: { files: [file], getData: () => '' } })
+    expect(add).toHaveBeenCalledWith('c1', [file])
+    fireEvent.paste(box, { clipboardData: { files: [], getData: () => 'hello' } })
+    expect(add).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Files in a conversation: From My secure knowledge (F11)', () => {
+  it('f11: the + menu opens the list of documents and it stays open', async () => {
+    vi.spyOn(api.attachments, 'list').mockResolvedValue([])
+    show()
+    press(screen.getByRole('button', { name: 'Add files' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'From My secure knowledge' }))
+    await waitFor(() => expect(screen.getByText('You have not added any documents yet. Add them in My secure knowledge and they are listed here.')).toBeTruthy())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText('You have not added any documents yet. Add them in My secure knowledge and they are listed here.')).not.toBeNull()
+    useKnowledgeUse.setState({ picker: null })
   })
 })

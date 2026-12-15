@@ -53,7 +53,14 @@ const quietLink = 'rounded-xs font-medium text-green underline-offset-4 hover:un
 export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: { conversationId: string; disabled?: boolean; /** Documents are used only in conversations that run on this computer. */ onCompanyServer?: boolean }) {
   const { ready, chosen, total } = useChosenDocuments(conversationId)
   const mode = useKnowledgeMode(conversationId)
-  const [open, setOpen] = useState(false)
+  const [openHere, setOpen] = useState(false)
+  // Opened from the + button's From My secure knowledge (Files in a conversation F11) too.
+  const fromPlus = useKnowledgeUse((s) => s.picker === conversationId)
+  const open = openHere || fromPlus
+  const close = () => {
+    setOpen(false)
+    if (fromPlus) useKnowledgeUse.getState().openPicker(null)
+  }
   const [query, setQuery] = useState('')
   const count = onCompanyServer || mode !== 'chosen' ? 0 : chosen.length
   const modeLabel = mode === 'auto' ? 'Auto' : mode === 'off' ? 'Off' : null
@@ -69,7 +76,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
   const notReady = total - ready.length
   const toggle = (id: string) => useKnowledgeUse.getState().toggle(conversationId, id)
   const openLibrary = (
-    <Link to="/knowledge" className={quietLink} onClick={() => setOpen(false)}>
+    <Link to="/knowledge" className={quietLink} onClick={close}>
       Open My secure knowledge
     </Link>
   )
@@ -79,7 +86,10 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) setQuery('')
+        if (!next) {
+          setQuery('')
+          if (fromPlus) useKnowledgeUse.getState().openPicker(null)
+        }
       }}
     >
       <PopoverTrigger asChild>
@@ -107,7 +117,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
             <>
               <p className="mt-1 text-sm leading-5 text-ink-soft">You have not added any documents yet. Add them in My secure knowledge and they are listed here.</p>
               <Button size="sm" asChild className="mt-3">
-                <Link to="/knowledge" onClick={() => setOpen(false)}>
+                <Link to="/knowledge" onClick={close}>
                   Open My secure knowledge
                 </Link>
               </Button>
@@ -116,7 +126,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
             <>
               <p className="mt-1 text-sm leading-5 text-ink-soft">None of your documents is ready to use yet. They are listed here once AIOS has read them.</p>
               <Button size="sm" asChild className="mt-3">
-                <Link to="/knowledge" onClick={() => setOpen(false)}>
+                <Link to="/knowledge" onClick={close}>
                   Open My secure knowledge
                 </Link>
               </Button>
@@ -184,7 +194,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
                     Clear
                   </Button>
                 )}
-                <Button size="sm" onClick={() => setOpen(false)}>
+                <Button size="sm" onClick={close}>
                   Done
                 </Button>
               </span>

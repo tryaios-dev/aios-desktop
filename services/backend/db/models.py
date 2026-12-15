@@ -539,3 +539,47 @@ class SavedResultSource(Base):
     url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     words: Mapped[str | None] = mapped_column(Text, nullable=True)
     searched_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ChatFile(Base):
+    """A file added to a conversation (Files in a conversation v1.0, B4, R8). Only the text AIOS
+    read is kept, never the file. Kept apart from My secure knowledge (R4): the code that would
+    send to a linked model reads this table, never ``knowledge_docs``. Gone with its conversation
+    (R9, B13). ``status``: reading | ready | failed."""
+
+    __tablename__ = "chat_files"
+    __table_args__ = (Index("ix_chat_files_conversation", "conversation_id", "added_at"),)
+
+    id: Mapped[str] = mapped_column(ID, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(260))
+    kind: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    pages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")  # C3
+    path: Mapped[str] = mapped_column(String(1024), default="")  # for Also keep (F10, C18)
+    status: Mapped[str] = mapped_column(ENUM, default="reading")
+    problem: Mapped[str | None] = mapped_column(String(300), nullable=True)  # F4, in a sentence
+    has_secret: Mapped[bool] = mapped_column(Boolean, default=False)  # R6, C12
+    kept_doc_id: Mapped[str | None] = mapped_column(ID, nullable=True)  # F10: also in the library
+    added_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MessageFile(Base):
+    """A file a question was asked with (F7, F8, F9): its name stays when the file is removed
+    (C19), the text never does. ``read``: what the answer was given, as the line under it says
+    ("Read in full", "pages 7, 8 and 12 of 42"); empty when it was not used."""
+
+    __tablename__ = "message_files"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    file_id: Mapped[str | None] = mapped_column(
+        ID, ForeignKey("chat_files.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(260))
+    kind: Mapped[str] = mapped_column(String(32))
+    read: Mapped[str] = mapped_column(String(300), default="")

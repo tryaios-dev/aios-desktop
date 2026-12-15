@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { Check, Copy, FileText, History, MonitorSmartphone, RefreshCw, Square } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { formatTime } from '@/lib/format'
-import type { Message, Project } from '@/lib/types'
+import type { Message, MessageFile, Project } from '@/lib/types'
 import { Badge, ProviderBadge } from '@/components/ui/chips'
 import { useCopy } from '@/components/ui/layout'
 import { formatCost } from '@/data/resources'
@@ -14,6 +14,7 @@ import { KnowledgeFooter, KnowledgeProgress } from './KnowledgeAnswer'
 import { MaskShield } from './masking/MaskShield'
 import { UsedTheWeb, WebUsed, searchesWith } from './search/WebUsed'
 import { SaveAnswerButton } from './SaveToKnowledge'
+import { FilesRead, SentFiles } from '@/features/attachments/Files'
 
 /* A question opens a turn, so it has more room above it than the answer that follows. */
 
@@ -27,6 +28,7 @@ export function UserMessage({ message, highlighted, askedWith }: { message: Mess
         <div className="max-w-[min(78%,640px)] whitespace-pre-wrap rounded-xl rounded-br-sm border border-line-soft bg-paper px-4 py-2.5 text-md leading-6 text-ink">{message.content}</div>
       </div>
       {message.provider === 'resource' && <MaskShield message={message} />}
+      {message.files && message.files.length > 0 && <SentFiles files={message.files} />}
       {askedWith && askedWith.length > 0 && (
         <ul className="flex max-w-[min(78%,640px)] flex-wrap items-center justify-end gap-1.5" aria-label="Documents this was asked with">
           <li className="text-2xs leading-4 text-ink-50" aria-hidden>
@@ -44,7 +46,7 @@ export function UserMessage({ message, highlighted, askedWith }: { message: Mess
   )
 }
 
-export function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, onAskAgainWith, highlighted, phase }: { message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; onContinueLocally: () => void; /** Ask the last question again with these documents only (a source removed). */ onAskAgainWith?: (docIds: string[]) => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
+export function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, onAskAgainWith, highlighted, phase, askedFiles }: { /** Files in a conversation (F8): the files of the question this answers. */ askedFiles?: MessageFile[]; message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; onContinueLocally: () => void; /** Ask the last question again with these documents only (a source removed). */ onAskAgainWith?: (docIds: string[]) => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
   const { copied, copy } = useCopy()
   const navigate = useNavigate()
   const [showPrevious, setShowPrevious] = useState(false)
@@ -139,6 +141,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
         </div>
       )}
 
+      {finished && askedFiles && askedFiles.length > 0 && <FilesRead files={askedFiles} conversationId={message.conversation_id} isLast={isLast && !generating} />}
       {finished && message.knowledge && <KnowledgeFooter message={message} isLast={isLast} generating={generating} onAskAgainWith={onAskAgainWith ?? (() => undefined)} />}
       {message.web && finished && <WebUsed web={message.web} />}
 

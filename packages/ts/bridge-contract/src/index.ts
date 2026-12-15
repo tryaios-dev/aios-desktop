@@ -920,6 +920,8 @@ export const AnswerKnowledge = z
     passages: z.number().int().optional(),
     documents: z.number().int().optional(),
     files: z.number().int().optional(),
+    /** Files in a conversation (R11): the answer was written from this many files of it. */
+    from_files: z.number().int().optional(),
     covered: z.number().int().optional(),
     doc_ids: z.array(z.string()).optional(),
     reason: z.enum(["nothing_found", "still_indexing", "no_documents", "left_out"]).optional(),
@@ -1016,8 +1018,46 @@ export const Message = z.object({
   sources: z.array(Source).optional(),
   /** This answer saved on its own to My secure knowledge (v1.1 F19): its saved result. */
   saved_doc_id: z.string().nullable().optional(),
+  /** Files in a conversation v1.0: on a question, the files it was asked with (F7) and what the
+   * answer was given from each (F8). A file removed since has no id (C19). */
+  files: z.array(z.lazy(() => MessageFile)).optional(),
 });
 export type Message = z.infer<typeof Message>;
+
+/** A file a question was asked with (Files in a conversation F7, F8). ``read``: "Read in full",
+ * "pages 7, 8 and 12 of 42", or why it was not used. */
+export const MessageFile = z.object({
+  file_id: z.string().nullable(),
+  name: z.string(),
+  kind: z.string(),
+  read: z.string(),
+});
+export type MessageFile = z.infer<typeof MessageFile>;
+
+/** A file added to a conversation (Files in a conversation v1.0, F3, F4). Only its text is kept,
+ * in the backend; the window gets the chip's details, never the text or where the file is. */
+export const ChatFile = z.object({
+  id: z.string(),
+  conversation_id: z.string(),
+  name: z.string(),
+  kind: z.string(),
+  size_bytes: z.number().int(),
+  pages: z.number().int().nullable(),
+  status: z.enum(["reading", "ready", "failed"]),
+  problem: z.string().nullable(),
+  has_secret: z.boolean(),
+  kept: z.boolean(),
+  added_at: z.string(),
+});
+export type ChatFile = z.infer<typeof ChatFile>;
+
+/** A file that was not added, with the reason in one sentence (C3, C4, section 03). */
+export const RefusedFile = z.object({ name: z.string(), reason: z.string() });
+export type RefusedFile = z.infer<typeof RefusedFile>;
+
+export const AddedChatFiles = z.object({ files: z.array(ChatFile), refused: z.array(RefusedFile) });
+export type AddedChatFiles = z.infer<typeof AddedChatFiles>;
+export const AttachmentIds = z.array(z.string().min(1).max(64)).max(10).optional();
 
 /** The searches the conversation's model suggests for a question, to check before any is sent. */
 export const SearchSuggestion = z.object({
@@ -1624,6 +1664,8 @@ export interface AiosBridge {
       sendOnce?: string[],
       mode?: KnowledgeMode,
       searchId?: string,
+      /** Files in a conversation (B10): the files of this conversation that go with it. */
+      attachmentIds?: string[],
     ): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
     searchSuggest(
@@ -1718,6 +1760,19 @@ export interface AiosBridge {
     setAdmin(on: boolean): Promise<NetworkState>;
     /** Where each program connected over the last 14 days. */
     history(): Promise<NetworkHistory>;
+  };
+  /** Files in a conversation v1.0: files added straight into a conversation. The text is read on
+   * this computer by the backend (R1). The window never passes a path of its own (B3): the picker
+   * runs in Electron main, and for a drop or a paste the preload works out the path. */
+  attachments: {
+    list(conversationId: string): Promise<ChatFile[]>;
+    /** The + button's Add files: the system dialog in Electron main; null when cancelled. */
+    pick(conversationId: string): Promise<AddedChatFiles | null>;
+    /** Dropped or pasted files (File objects from the event); the preload works out each path. */
+    add(conversationId: string, files: readonly object[]): Promise<AddedChatFiles>;
+    remove(conversationId: string, fileId: string): Promise<void>;
+    /** Also keep in My secure knowledge (F10): the library's own add, into Added one by one. */
+    keep(conversationId: string, fileId: string): Promise<ChatFile>;
   };
   /** My secure knowledge: documents copied into the encrypted store and read so the AI can use them. */
   knowledge: {

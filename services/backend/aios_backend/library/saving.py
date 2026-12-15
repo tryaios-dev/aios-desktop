@@ -269,7 +269,7 @@ def plain(summary: dict[str, str]) -> str:
 
 
 def _mark(heading: str) -> str:
-    """A heading line the reader's marks use (``knowledge.reader.heading_mark``)."""
+    """A heading line the reader's marks use (``library.reader.heading_mark``)."""
     return f"[Heading: {' '.join(heading.split())[:160]}]"
 
 

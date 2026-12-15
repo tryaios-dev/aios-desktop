@@ -28,7 +28,7 @@ __all__ = ["PASSAGE_WORDS", "Hit", "Piece", "match_query", "split"]
 PASSAGE_WORDS = 200  # about 200 words a passage (spec: starting number, tuned in testing)
 PLACE_CHARS = 120  # a heading as a place is shortened to this
 
-# The marks the reader writes (``knowledge.reader``): sheets and rows, and Word headings.
+# The marks the reader writes (``library.reader``): sheets and rows, and Word headings.
 _SHEET = re.compile(r"^\[Sheet: (.*)\]$")
 _ROW = re.compile(r"^\[Row (\d+)\] ?(.*)$")
 _HEADING = re.compile(r"^\[Heading: (.*)\]$")

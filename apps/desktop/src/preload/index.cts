@@ -68,8 +68,8 @@ const bridge: AiosBridge = {
     setProvider: (id, to, confirmed, resourceId, modelId) =>
       invoke("conversations.setProvider", id, to, confirmed, resourceId, modelId),
     messages: (id) => invoke("conversations.messages", id),
-    send: (id, text, knowledgeIds, allowed, sendOnce, mode, searchId) =>
-      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId),
+    send: (id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds) =>
+      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds),
     searchSuggest: (id, input) => invoke("conversations.searchSuggest", id, input),
     searchRun: (id, searchId, words) => invoke("conversations.searchRun", id, searchId, words),
     regenerate: (id, allowed, knowledgeIds, sendOnce, mode, searchId) =>
@@ -146,6 +146,35 @@ const bridge: AiosBridge = {
         return "";
       }
     },
+  },
+  // Files in a conversation (B3): the picker runs in main; for a drop or a paste the path of each
+  // File is worked out here. The window never passes a path of its own.
+  attachments: {
+    list: (conversationId) => invoke("attachments.list", conversationId),
+    pick: (conversationId) => invoke("attachments.pick", conversationId),
+    add: async (conversationId, files) => {
+      const paths: string[] = [];
+      const refused: Array<{ name: string; reason: string }> = [];
+      for (const file of files) {
+        let path = "";
+        try {
+          path = webUtils.getPathForFile(file as File);
+        } catch {
+          path = "";
+        }
+        if (path) paths.push(path);
+        else
+          refused.push({
+            name: String((file as File).name ?? "").slice(0, 260) || "Item",
+            reason: "This is not a file on this computer, so AIOS cannot add it.",
+          });
+      }
+      if (!paths.length) return { files: [], refused };
+      const added = await invoke("attachments.addPaths", conversationId, paths.slice(0, 50));
+      return { files: added.files, refused: [...added.refused, ...refused] };
+    },
+    remove: (conversationId, fileId) => invoke("attachments.remove", conversationId, fileId),
+    keep: (conversationId, fileId) => invoke("attachments.keep", conversationId, fileId),
   },
   evidence: {
     list: (projectId) => invoke("evidence.list", projectId),

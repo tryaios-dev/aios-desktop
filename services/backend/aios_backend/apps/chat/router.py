@@ -139,6 +139,7 @@ def send(
         mode=body.knowledge_mode,
         collection=body.collection,
         search_id=body.search_id,
+        attachment_ids=body.attachment_ids,
     )
 
 
@@ -202,6 +203,7 @@ def send_stream(
         send_once=body.send_once,
         mode=body.knowledge_mode,
         collection=body.collection,
+        attachment_ids=body.attachment_ids,
     )
     return StreamingResponse(frames, media_type="text/event-stream", headers=SSE_HEADERS)
 

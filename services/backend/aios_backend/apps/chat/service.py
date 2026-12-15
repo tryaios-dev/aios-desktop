@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend import linked_config as linked
 from aios_backend import prices, privacy, retrieval
-from aios_backend.apps.chat import documents, searching, titles
+from aios_backend.apps.chat import documents, files, searching, titles
 from aios_backend.apps.chat import masking as masking_service
 from aios_backend.apps.chat import repository as repo
 from aios_backend.apps.chat.answers import AnswerSource, ModelInfo
@@ -52,6 +52,7 @@ from aios_backend.apps.chat.schemas import (
 )
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
+from aios_backend.library import answers as library_answers
 from aios_backend.library import catalogue
 from aios_backend.library import search as library_search
 from aios_backend.privacy import detect as privacy_detect
@@ -61,10 +62,12 @@ from aios_backend.websearch import client as websearch
 from aios_backend.websearch import services as search_services
 from aios_common.canonical import b64url, jcs, tagged_hash
 from aios_common.logging import get_logger, log_event
+from db.lookups import prompt_speed
 from db.models import (
     Conversation,
     KnowledgeCheck,
     Message,
+    MessageFile,
     ProviderMove,
     SavedResult,
     Summary,
@@ -436,6 +439,7 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
     web = _web_used(session, [m.id for m in messages if m.role == "assistant"])
     saved = repo.sources(session, [m.id for m in messages if m.knowledge])
     kept = repo.saved_answers(session, [m.id for m in messages if m.role == "assistant"])
+    asked = repo.message_files(session, [m.id for m in messages if m.role == "user"])
     out = []
     for m in messages:
         seq = seqs.get(m.evidence_outbox_id) if m.evidence_outbox_id else None
@@ -454,6 +458,10 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
                     "knowledge": _knowledge_of(m),
                     "sources": _sources_out(saved.get(m.id, [])),
                     "saved_doc_id": kept.get(m.id),
+                    "files": [
+                        {"file_id": f.file_id, "name": f.name, "kind": f.kind, "read": f.read}
+                        for f in asked.get(m.id, [])
+                    ],
                 }
             )
         )
@@ -834,6 +842,9 @@ def _finish(
     assistant.content = content
     assistant.status = status
     assistant.model_id = info.model_id
+    # Asked again after a move, the answer is the new model's (found in testing: a local answer
+    # asked again on Claude kept "This computer" and showed "No AI model").
+    assistant.provider = conv.current_provider
     documents.check(session, assistant)  # B10: the sources it cites, figures not in them
     if usage is not None:
         assistant.prompt_tokens, assistant.completion_tokens = usage
@@ -1358,7 +1369,7 @@ def _knowledge_note(
     return KNOWLEDGE_NOTE + "\n\n".join(parts)
 
 
-# The reader's heading lines ("[Heading: Notice]", ``knowledge.reader.heading_mark``). Found in
+# The reader's heading lines ("[Heading: Notice]", ``library.reader.heading_mark``). Found in
 # testing: a small model copied the mark into its answer, so the model reads the heading alone.
 _HEADING_LINE = re.compile(r"^\[Heading: (.*)\]$", re.M)
 
@@ -1407,6 +1418,68 @@ def _document_step(
     return (p.note if p is not None else None), p
 
 
+def _files_step(
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    question: str,
+    ids: list[str] | None,
+    results: str | None = None,
+) -> files.Step | None:
+    """The files of the conversation the question is asked with (Files in a conversation v1.0).
+    On this computer the room follows ``room_tokens`` (B8): what the engine reads in about 30
+    seconds."""
+    if not ids:
+        return None
+    room = _files_room(session, conv, info)
+    return files.step(
+        session,
+        conv.id,
+        ids,
+        question,
+        conv.current_provider,
+        room * library_answers.CHARS_PER_TOKEN,
+        taken=len(results or ""),  # C16: web results and file text share the room
+    )
+
+
+def _files_room(session: Session, conv: Conversation, info: ModelInfo) -> int:
+    """Tokens of file text for a question on this computer (B8): what the engine reads in about
+    30 seconds (``room_tokens``)."""
+    speed = prompt_speed(session, info.model_id)
+    budget = context_budget(info.context_length)
+    return library_answers.room_tokens(info.context_length, budget, speed)
+
+
+def _mark_files(message: Message, step: files.Step | None) -> None:
+    """An answer the local AI wrote from files is marked (R11): it stays behind when the
+    conversation moves to another model, unless the person adds it."""
+    if step is None or not step.used or message.provider != "local":
+        return  # R11: only an answer the local AI wrote from files is marked
+    meta = _knowledge_of(message) or {"kind": "none", "used": False}
+    meta["from_files"] = step.used
+    message.knowledge = json.dumps(meta)
+
+
+def _files_used(session: Session, conv: Conversation, step: files.Step) -> None:
+    """Activity: how many files a question was asked with and how many were read (R12)."""
+    repo.record_event(
+        session,
+        "file_used",
+        actor="app",
+        project_id=conv.project_id,
+        conversation_id=conv.id,
+        body={
+            "files": len(step.rows),
+            "read": step.used,
+            "local_only": step.local_only,
+            # R12: the question's ID; its message_files rows hold each file's ID and kind. An
+            # evidence body holds flat values only, never a list.
+            "message_id": next((r.message_id for r in step.rows if r.message_id), None),
+        },
+    )
+
+
 def _new_exchange(
     session: Session,
     answers: AnswerSource,
@@ -1418,19 +1491,28 @@ def _new_exchange(
     mode: str | None = None,
     collection: str | None = None,
     results: str | None = None,
+    attachment_ids: list[str] | None = None,
 ) -> tuple[Message, Message, list[dict[str, str]], documents.Plan | None]:
     """Add the user's message and an empty answer; returns them with the context to send and
     the document step's plan. ``results``: the web search results for this question, in front of
-    it with any documents."""
+    it with any documents. ``attachment_ids``: the files of the conversation it is asked with;
+    while there are any, Auto does not also search the library (C8)."""
     count = count or token_counter(answers, conv.current_provider, info.model_id)
     extra = "\n\n".join(n for n in (_skills_note(session), _search_off_note(session, conv)) if n)
     history = list(repo.messages(session, conv.id))
-    note, plan = _document_step(session, conv, info, text, knowledge_ids, mode, collection, history)
-    if note:
+    fstep = _files_step(session, conv, info, text, attachment_ids, results)
+    if fstep is not None and not knowledge_ids:
+        note, plan = None, None  # C8: the files answer it; the library is not searched too
+    else:
+        note, plan = _document_step(
+            session, conv, info, text, knowledge_ids, mode, collection, history
+        )
+    file_note = fstep.note if fstep is not None else None
+    if note or file_note:
         extra = _with_documents_note(extra, plan)
     elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
         extra = "\n\n".join(part for part in (plan.rules, extra) if part)
-    notes = "\n\n".join(n for n in (results, note) if n) or None
+    notes = "\n\n".join(n for n in (results, file_note, note) if n) or None
     asked = _ask_with_documents(notes, text)
     reserve = count(asked) + (count(extra) if extra else 0)
     earlier = _fit_history(session, answers, info, conv, history, reserve=reserve, count=count)
@@ -1450,6 +1532,12 @@ def _new_exchange(
     repo.add(session, user, assistant)
     if plan is not None:
         documents.save(session, assistant, conv.project_id, conv.id, plan)
+    if fstep is not None:
+        for row in fstep.rows:
+            row.message_id = user.id
+        repo.set_message_files(session, user.id, fstep.rows)
+        _files_used(session, conv, fstep)
+        _mark_files(assistant, fstep)
     if not history and conv.title == NEW_TITLE:
         # At once, by rules: the topic of the first message without "hi" or "my name is"; the
         # local model may give a better one after the answer (_title_later).
@@ -1513,6 +1601,7 @@ def send(
     mode: str | None = None,
     collection: str | None = None,
     search_id: str | None = None,
+    attachment_ids: list[str] | None = None,
 ) -> Exchange:
     conv = _conversation(session, conversation_id)
     clean = _clean(text)
@@ -1540,6 +1629,7 @@ def send(
         mode=mode,
         collection=collection,
         results=results,
+        attachment_ids=attachment_ids,
     )
     if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
         kept = []
@@ -1848,6 +1938,41 @@ def _regenerate_target(session: Session, conv: Conversation) -> tuple[Message, l
     return history[-1], history[:-1]
 
 
+def _files_again(
+    session: Session,
+    conv: Conversation,
+    info: ModelInfo,
+    asked: Message | None,
+    question: str,
+    results: str | None = None,
+) -> files.Step | None:
+    """Ask again uses the same files as the first time (F9). A file removed since is left out,
+    and its line says so (C19)."""
+    if asked is None:
+        return None
+    before = repo.message_files(session, [asked.id]).get(asked.id, [])
+    if not before:
+        return None
+    ids = [r.file_id for r in before if r.file_id is not None]
+    fstep = _files_step(session, conv, info, question, ids, results) if ids else None
+    rows = {r.file_id: r for r in (fstep.rows if fstep is not None else [])}
+    again = [
+        rows.get(r.file_id)
+        if r.file_id is not None and r.file_id in rows
+        else MessageFile(file_id=None, name=r.name, kind=r.kind, read=files.REMOVED)
+        for r in before
+    ]
+    for row in again:
+        if row is not None:
+            row.message_id = asked.id
+    kept = [r for r in again if r is not None]
+    repo.set_message_files(session, asked.id, kept)
+    result = fstep or files.Step(None)
+    result.rows = kept
+    _files_used(session, conv, result)
+    return result
+
+
 def _again_context(
     session: Session,
     answers: AnswerSource,
@@ -1869,9 +1994,16 @@ def _again_context(
     off = None if results else _search_off_note(session, conv)
     extra = "\n\n".join(n for n in (_skills_note(session), off) if n)
     history = earlier[:-1] if earlier and earlier[-1].role == "user" else earlier
-    note, plan = _document_step(
-        session, conv, info, question, knowledge_ids, mode, collection, history
-    )
+    asked = next((m for m in reversed(earlier) if m.role == "user"), None)
+    fstep = _files_again(session, conv, info, asked, question, results)
+    if fstep is not None and not knowledge_ids:
+        note, plan = None, None  # C8, as when it was first asked
+    else:
+        note, plan = _document_step(
+            session, conv, info, question, knowledge_ids, mode, collection, history
+        )
+    if fstep is not None and fstep.note:
+        note = "\n\n".join(n for n in (fstep.note, note) if n)
     if note:
         extra = _with_documents_note(extra, plan)
     elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
@@ -1881,6 +2013,7 @@ def _again_context(
         last.knowledge = None
         if plan is not None:
             documents.save(session, last, conv.project_id, conv.id, plan)
+        _mark_files(last, fstep)
     notes = "\n\n".join(n for n in (results, note) if n) or None
     reserve = (count(extra) if extra else 0) + (count(notes) if notes else 0)
     context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
@@ -2101,6 +2234,7 @@ def stream_send(
     send_once: list[str] | None = None,
     mode: str | None = None,
     collection: str | None = None,
+    attachment_ids: list[str] | None = None,
 ) -> Iterator[str]:
     """Checks run before the stream starts, so they still answer with an HTTP error. The
     ``started`` event carries what the document step found, so the sources are on screen before
@@ -2116,7 +2250,16 @@ def stream_send(
         if generations.busy():
             raise AppError("busy", 409)
         user, assistant, context, plan = _new_exchange(
-            session, answers, conv, info, clean, knowledge_ids, count, mode, collection
+            session,
+            answers,
+            conv,
+            info,
+            clean,
+            knowledge_ids,
+            count,
+            mode,
+            collection,
+            attachment_ids=attachment_ids,
         )
         producer, info = _producer(answers, info, plan)
         # Masked before anything is stored: if masking fails, nothing is kept or sent.

@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRightLeft, Cpu, FileText, Pencil } from 'lucide-react'
 import { api } from '@/lib/api'
 import { STARTERS } from '@/data/stack'
 import { selectCompanyModelName, useStore, useStoreShallow } from '@/lib/store'
-import { isChatResource, resourceForModel, type Conversation, type Message, type Project, type ProviderType } from '@/lib/types'
+import { isChatResource, resourceForModel, type Conversation, type Message, type MessageFile, type Project, type ProviderType } from '@/lib/types'
 import { useExtras } from '@/lib/extras'
 import { cn } from '@/lib/cn'
 import { dayLabel, formatTime, pluralise, relativeTime } from '@/lib/format'
@@ -30,6 +30,17 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
   const health = useStore((s) => s.health)
   // Which documents each question was asked with, by message. The stored map is selected as it is.
   const askedWith = useKnowledgeUse((s) => s.askedWith)
+  // Files in a conversation (F8): under each answer, what it was given from the files of the
+  // question it answers.
+  const filesFor = useMemo(() => {
+    const out: Record<string, MessageFile[]> = {}
+    let asked: MessageFile[] = []
+    for (const m of messages) {
+      if (m.role === 'user') asked = m.files ?? []
+      else if (asked.length) out[m.id] = asked
+    }
+    return out
+  }, [messages])
   // Asking again uses the documents chosen in the composer now.
   const chosenDocs = useKnowledgeUse((s) => s.chosen[conversation.id])
   const navigate = useNavigate()
@@ -231,6 +242,7 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
                   onContinueLocally={() => void api.conversations.continueLocally(conversation.id, { partialMessageId: m.id })}
                   onAskAgainWith={(ids) => void api.conversations.regenerate(conversation.id, ids, 'chosen')}
                   highlighted={highlightId === m.id}
+                  askedFiles={filesFor[m.id]}
                 />
               )
             })

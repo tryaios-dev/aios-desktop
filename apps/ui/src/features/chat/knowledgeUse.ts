@@ -25,6 +25,10 @@ interface KnowledgeUseState {
   toggle: (conversationId: string, id: string) => void
   /** Note what a sent message was asked with. */
   recordSent: (messageId: string, names: string[]) => void
+  /** The conversation whose document list is open from the + button's From My secure knowledge
+   * (Files in a conversation F11); null when it is not. */
+  picker: string | null
+  openPicker: (conversationId: string | null) => void
 }
 
 export const useKnowledgeUse = create<KnowledgeUseState>()((set) => ({
@@ -52,6 +56,8 @@ export const useKnowledgeUse = create<KnowledgeUseState>()((set) => ({
       return { chosen: { ...s.chosen, [conversationId]: next }, mode }
     }),
   recordSent: (messageId, names) => set((s) => (names.length ? { askedWith: { ...s.askedWith, [messageId]: names } } : s)),
+  picker: null,
+  openPicker: (conversationId) => set({ picker: conversationId }),
 }))
 
 // The prototype's reset buttons start everything again, this included.
