@@ -42,6 +42,7 @@ from aios_backend.apps.chat.schemas import (
     ProviderMoveOut,
     ProvidersStatus,
     RunOut,
+    SavedMarkOut,
     SearchResultOut,
     SourceOut,
     SuggestOut,
@@ -64,8 +65,8 @@ from db.models import (
     Conversation,
     KnowledgeCheck,
     Message,
-    MessageSource,
     ProviderMove,
+    SavedResult,
     Summary,
     WebSearch,
 )
@@ -348,15 +349,32 @@ def conversation_out(session: Session, conversations: list[Conversation]) -> lis
                 model_name=_model_name(move.model_id) if move.model_id else None,
             )
         )
+    ids = [c.id for c in conversations]
+    saved = repo.saved_conversations(session, ids)
+    counts = repo.complete_counts(session, ids) if saved else {}
     return [
         ConversationOut.model_validate(
             {
-                **{k: getattr(c, k) for k in ConversationOut.model_fields if k != "moves"},
+                **{
+                    k: getattr(c, k)
+                    for k in ConversationOut.model_fields
+                    if k not in ("moves", "saved")
+                },
                 "moves": by_conv.get(c.id, []),
+                "saved": _saved_mark(saved.get(c.id), counts.get(c.id, 0)),
             }
         )
         for c in conversations
     ]
+
+
+def _saved_mark(saved: SavedResult | None, complete: int) -> SavedMarkOut | None:
+    """Saved to my knowledge (v1.1 F22), with the messages written since (F23)."""
+    if saved is None:
+        return None
+    return SavedMarkOut(
+        doc_id=saved.doc_id, at=saved.updated_at, newer=max(0, complete - saved.covers_count)
+    )
 
 
 def _model_name(model_id: str) -> str:
@@ -417,6 +435,7 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
     hidden = masking_service.counts(session, messages)
     web = _web_used(session, [m.id for m in messages if m.role == "assistant"])
     saved = repo.sources(session, [m.id for m in messages if m.knowledge])
+    kept = repo.saved_answers(session, [m.id for m in messages if m.role == "assistant"])
     out = []
     for m in messages:
         seq = seqs.get(m.evidence_outbox_id) if m.evidence_outbox_id else None
@@ -434,6 +453,7 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
                     "web": web.get(m.id),
                     "knowledge": _knowledge_of(m),
                     "sources": _sources_out(saved.get(m.id, [])),
+                    "saved_doc_id": kept.get(m.id),
                 }
             )
         )
@@ -450,11 +470,9 @@ def _knowledge_of(m: Message) -> dict[str, object] | None:
     return meta if isinstance(meta, dict) else None
 
 
-def _sources_out(
-    rows: list[tuple[MessageSource, str, datetime | None, datetime | None]],
-) -> list[SourceOut]:
+def _sources_out(rows: list[repo.SourceRow]) -> list[SourceOut]:
     out = []
-    for s, name, doc_date, file_date in rows:
+    for s, name, doc_date, file_date, doc_kind in rows:
         # The date each source is shown with: sources that disagree are told apart (C6).
         kind, when = catalogue.date_used(doc_date, file_date)
         out.append(
@@ -465,8 +483,9 @@ def _sources_out(
                 page=s.page,
                 place=s.place,
                 text=s.text,
-                date=when.date().isoformat() if when else None,
+                date=catalogue.shown_day(when, doc_kind).isoformat() if when else None,
                 date_kind=kind if when else None,
+                kind=doc_kind,
             )
         )
     return out
@@ -1335,8 +1354,17 @@ def _knowledge_note(
         room_chars,
         [retrieval.reading(d.overview, d.notes) for d in ready],
     )
-    parts = [f"--- {name} ---\n{body}" for name, body in chosen]
+    parts = [f"--- {name} ---\n{_plain_headings(body)}" for name, body in chosen]
     return KNOWLEDGE_NOTE + "\n\n".join(parts)
+
+
+# The reader's heading lines ("[Heading: Notice]", ``knowledge.reader.heading_mark``). Found in
+# testing: a small model copied the mark into its answer, so the model reads the heading alone.
+_HEADING_LINE = re.compile(r"^\[Heading: (.*)\]$", re.M)
+
+
+def _plain_headings(text: str) -> str:
+    return _HEADING_LINE.sub(r"\1", text)
 
 
 def _search_off_note(session: Session, conv: Conversation) -> str | None:

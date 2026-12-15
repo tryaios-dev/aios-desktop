@@ -109,6 +109,8 @@ const LOOKS: Record<string, TileLook> = {
   Text: { label: 'TXT', ink: '#45514a', wash: '#efede6' },
   'Web page': { label: 'WEB', ink: '#4b5b66', wash: '#eef1f3' },
   Picture: { label: 'IMG', ink: '#6b736e', wash: '#efede6' },
+  // A saved conversation or answer (v1.1): green, the colour of what stays on this computer.
+  'Saved result': { label: 'SAVE', ink: '#2f6b4f', wash: '#e9f1ec' },
 }
 
 /** A small page with the kind written on it: PDF, DOC, XLS, PPT, TXT. The kind is also in words beside it. */

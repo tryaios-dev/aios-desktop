@@ -9,11 +9,16 @@ import {
   KnowledgeDoc,
   KnowledgePaths,
   LibraryProgress,
+  SavedDraft,
+  SavedInput,
+  SavedPatch,
+  SavedResult,
   SearchModel,
 } from "@aios/bridge-contract";
 import type { Handler } from "./index.js";
 
 const doc = (id: unknown) => `/knowledge/${encodeURIComponent(Id.parse(id))}`;
+const saved = (id: unknown) => `/knowledge/saved/${encodeURIComponent(Id.parse(id))}`;
 
 async function open(options: OpenDialogOptions): Promise<string[] | null> {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -71,4 +76,22 @@ export const knowledgeHandlers: Record<string, Handler> = {
         auto_use: z.boolean().parse(autoUse),
       }),
     ),
+  // Save to my knowledge (v1.1). The summary is written by the local AI in the backend (R13).
+  // It waits as long as the AI works: found in the T25 test, a conversation of 200 messages
+  // took about six minutes, past the 300 seconds `fetch` waits for an answer to start.
+  "knowledge.savedDraft": async (b, conversationId, messageId) =>
+    SavedDraft.parse(
+      await b.client.requestLong("POST", "/knowledge/saved/draft", {
+        conversation_id: Id.parse(conversationId),
+        message_id: messageId === undefined || messageId === null ? null : Id.parse(messageId),
+      }),
+    ),
+  "knowledge.save": async (b, input) =>
+    SavedResult.parse(await b.client.request("POST", "/knowledge/saved", SavedInput.parse(input))),
+  "knowledge.saved": async (b, id) => SavedResult.parse(await b.client.request("GET", saved(id))),
+  "knowledge.editSaved": async (b, id, patch) =>
+    SavedResult.parse(await b.client.request("PATCH", saved(id), SavedPatch.parse(patch))),
+  "knowledge.savedLinks": async (b, id) =>
+    z.object({ saved_results: z.number().int() }).parse(await b.client.request("GET", `${doc(id)}/saved-links`))
+      .saved_results,
 };

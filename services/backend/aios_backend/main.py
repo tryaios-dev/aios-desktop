@@ -58,6 +58,7 @@ from aios_common import platforms
 from aios_common.asgi_auth import LoopbackTokenMiddleware
 from aios_common.logging import file_handler, get_logger, log_event
 from aios_common.platforms.network import NetworkReader
+from aios_common.platforms.network_logs import NetworkLogs
 from db.session import Database
 from db.sqlcipher import DatabaseKeyMissing
 
@@ -177,6 +178,7 @@ def create_app(
     local: bool = False,
     media: MediaSource | None = None,
     network_reader: Callable[[], NetworkReader] | None = None,
+    network_logs: Callable[[], NetworkLogs] | None = None,
 ) -> FastAPI:
     """The seams below are None until their modules exist; the endpoints then answer 409/503.
 
@@ -189,7 +191,8 @@ def create_app(
     ``media``: what makes pictures and videos (R-7): the provider router in front of the company
     server's media service (backend.exe), or a fake in tests. None: ``media_unavailable``.
     ``network_reader``: what the Network security skill reads (tests pass a fake); by default
-    this computer, through the platform layer.
+    this computer, through the platform layer. ``network_logs``: the same for version 2
+    (administrator mode and the logs Windows writes).
     ``local``: answer with the installed model through the engine and download models from
     their origin (backend.exe, ``aios-backend serve``); seams passed explicitly still win.
     """
@@ -341,6 +344,7 @@ def create_app(
         or (lambda: platforms.current().network_reader(network_service.own_pids(desktop))),
         app.state.generations,
         lambda: app.state.answers,
+        logs=network_logs or (lambda: platforms.current().network_logs()),
     )
     register_error_handlers(app)
     app.include_router(system_router)

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, Copy } from 'lucide-react'
 import type { FolderPreview } from '@aios/bridge-contract'
 import type { KnowledgeDoc } from '@/lib/types'
@@ -10,6 +10,8 @@ import { useCopy } from '@/components/ui/layout'
 import { ConfirmDialog, Dialog, Tooltip } from '@/components/ui/overlays'
 import { FileTile } from './KnowledgeArt'
 import { Reveal } from '@/features/settings/shared'
+import { api } from '@/lib/api'
+import { SAVED_KIND } from './helpers'
 import { isPath, pagesWords, sizeWords } from './helpers'
 
 const total = (files: Array<{ size_bytes: number }>) => files.reduce((n, f) => n + f.size_bytes, 0)
@@ -160,6 +162,40 @@ export function OriginalDialog({ doc, open, onOpenChange }: { doc: KnowledgeDoc;
 /* ---------------- Remove ---------------- */
 
 export function RemoveDialog({ doc, open, onOpenChange, onConfirm }: { doc: KnowledgeDoc; open: boolean; onOpenChange: (open: boolean) => void; onConfirm: () => void }) {
+  const saved = doc.kind === SAVED_KIND
+  // C16: how many saved results name this document as a source, said before it is removed.
+  const [links, setLinks] = useState(0)
+  useEffect(() => {
+    if (!open || saved) return
+    let live = true
+    void api.knowledge.savedLinks(doc.id).then((n) => {
+      if (live) setLinks(n)
+    })
+    return () => {
+      live = false
+    }
+  }, [open, saved, doc.id])
+  if (saved) {
+    // R21: all of the saved result goes, and nothing else.
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title="Remove this saved result?"
+        description={`AIOS deletes “${doc.name}”: its summary, the answers kept in full and its links to sources. Your AI can no longer use it.`}
+        confirmLabel="Remove"
+        confirmVariant="destructive"
+        onConfirm={onConfirm}
+      >
+        <p className="rounded-lg border border-line-soft bg-paper-raised px-3.5 py-2.5 text-sm leading-5 text-ink">
+          {/* Found in testing: the conversation may already be deleted. */}
+          {doc.saved?.conversation_deleted
+            ? 'The documents it used stay in your knowledge.'
+            : 'The conversation is not changed, and the documents it used stay in your knowledge.'}
+        </p>
+      </ConfirmDialog>
+    )
+  }
   return (
     <ConfirmDialog
       open={open}
@@ -180,6 +216,12 @@ export function RemoveDialog({ doc, open, onOpenChange, onConfirm }: { doc: Know
           'It stays where you dragged it from.'
         )}
       </p>
+      {links > 0 && (
+        <p className="mt-2 flex items-start gap-2 text-sm leading-5 text-ink-soft">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-brass-text" aria-hidden />
+          {pluralise(links, 'saved result')} {links === 1 ? 'was' : 'were'} based on this document. {links === 1 ? 'It stays' : 'They stay'}, and will show that this source was removed.
+        </p>
+      )}
     </ConfirmDialog>
   )
 }

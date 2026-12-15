@@ -62,6 +62,7 @@ export const SUBJECT_ART: Record<FindingSubject, string> = {
   listening: ART.network,
   firewall: ART.settings,
   share: ART.folder,
+  sign_in: ART.lock,
 }
 
 export const PLACE: Record<NetworkPlace, string> = { internet: 'Internet', local_network: 'Your network' }
@@ -122,3 +123,32 @@ export function networkSummary({ on, snapshot, findings, checking, deleted }: { 
   if (changed > 0) return { tone: 'brass', state: `${changed} changed`, line }
   return { tone: 'green', state: 'On', line: total === 0 ? `Nothing to report. ${lastCheckWords(snapshot)}.` : line }
 }
+
+/* ---------------- Version 2: administrator mode and history ---------------- */
+
+export const ADMIN_TEXT = `Reads two logs that ${platform.os} itself writes, so Network security can also flag failed sign-ins and keep each program's history. It needs one approval from an administrator for the changes below. AIOS still sends nothing out, and nothing of AIOS's runs as administrator.`
+
+/** What the approval does not do, said next to the button. */
+export const ADMIN_PROMISE = `Switching off puts back only what AIOS changed. It clears no log of ${platform.os} or your organisation.`
+
+/** With the skill off: the OS's changes are still in place until administrator mode is switched off (found on the VM). */
+export const ADMIN_STAYS_ON = `Administrator mode stays on, so ${platform.os} keeps writing its logs. Switch it off under Administrator mode below to put ${platform.os} back as it was.`
+
+/** Why the last switch did not happen, by the backend's code. */
+export const ADMIN_PROBLEM = {
+  declined: 'The approval was not given, so nothing was changed.',
+  not_this_os: `Administrator mode needs ${platform.os}. Nothing was changed.`,
+  failed: `${platform.os} did not make the changes. What it did make is put back when you switch off.`,
+  timeout: `${platform.os} did not answer in time. Switch off and on again to try once more.`,
+} as const
+
+/** What administrator mode found for each log. */
+export const SOURCE_STATE = {
+  ready: { text: 'Being read', tone: 'green' },
+  not_available: { text: `Not in this version of ${platform.os}`, tone: 'slate' },
+  failed: { text: COULD_NOT_CHECK, tone: 'slate' },
+} as const
+
+export const HISTORY_TEXT = 'Where each program connected over the last 14 days. Press a program for its addresses.'
+export const HISTORY_FROM_CHECKS = 'From the checks every 15 minutes, so a short connection between two checks is missed. With administrator mode on, the activity log adds every connection and the site names.'
+export const HISTORY_FROM_LOG = 'From the activity log: every connection, with the site names each program looked up.'

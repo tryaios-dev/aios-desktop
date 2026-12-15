@@ -34,7 +34,9 @@ _I = re.IGNORECASE
 
 # Words that name documents, in English and Italian.
 _DOC = (
-    r"(?:documents?|docs?|files?|pdfs?|reports?|contracts?|agreements?|spreadsheets?|sheets?|"
+    # A saved result is a document of the library too (v1.1 F21): "according to my saved result".
+    r"(?:saved\s+(?:results?|answers?|conversations?)|risultat[oi]\s+salvat[oi]|"
+    r"documents?|docs?|files?|pdfs?|reports?|contracts?|agreements?|spreadsheets?|sheets?|"
     r"presentations?|slides?|decks?|notes|minutes|policies|policy|handbooks?|manuals?|invoices?|"
     r"offers?|proposals?|plans?|specs?|specifications?|requirements|records|letters?|emails?|"
     r"library|knowledge|documenti|documento|file|contratti|contratto|verbali|verbale|relazioni|"
@@ -95,7 +97,11 @@ _ANSWER = re.compile(
 # person points at their own library, whatever else they ask.
 _FILE = r"(?:pdf|docx?|documents?|files?|attachments?|spreadsheet|sheet|excel|slides?|presentation)"
 _MINE = re.compile(
-    r"\b(?:my|our|i miei|le mie|meine[nr]?|unsere[nr]?)\s+(?:secure\s+)?(?:" + _DOC + r")\b"
+    # "nei miei risultati salvati", "dei miei documenti" (found in the T21 evaluation: only
+    # "i miei" and "le mie" were known, not with "in" and "di" joined to them).
+    r"\b(?:my|our|i miei|le mie|(?:nei|dei|ai|dai|coi|sui) (?:miei|nostri)|"
+    r"(?:nelle|delle|alle|dalle|sulle) (?:mie|nostre)|i nostri|le nostre|meine[nr]?|unsere[nr]?)"
+    r"\s+(?:secure\s+)?(?:" + _DOC + r")\b"
     r"|\b(?:secure|use my)\s+knowledge\b"
     # "summarise the pdf", "read this file", "explain the document", "check the attachment"
     r"|\b(?:read|summar(?:y|ise|ize)|explain|describe|review|analy[sz]e|check|open|go through|"

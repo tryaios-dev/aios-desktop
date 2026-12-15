@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, Response, status
 
-from aios_backend.apps.knowledge import service
+from aios_backend.apps.knowledge import saved, service
 from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.schemas import (
     AddFilesIn,
@@ -13,8 +13,15 @@ from aios_backend.apps.knowledge.schemas import (
     FolderPreviewOut,
     KnowledgeDocOut,
     LibraryProgressOut,
+    SavedDraftIn,
+    SavedDraftOut,
+    SavedIn,
+    SavedLinksOut,
+    SavedPatchIn,
+    SavedResultOut,
     SearchModelOut,
 )
+from aios_backend.runtime import GenerationsDep
 from db.session import DbSession
 
 router = APIRouter(tags=["knowledge"])
@@ -111,3 +118,40 @@ def doc_text(doc_id: str, session: DbSession) -> DocTextOut:
 def remove(doc_id: str, session: DbSession) -> Response:
     service.remove(session, doc_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ------------------------------------------------------------------ Save to my knowledge (v1.1)
+@router.post(
+    "/knowledge/saved/draft",
+    summary="What the save window shows; the local AI writes the summary. Stores nothing",
+)
+def saved_draft(
+    body: SavedDraftIn, session: DbSession, request: Request, generations: GenerationsDep
+) -> SavedDraftOut:
+    answers = getattr(request.app.state, "answers", None)
+    return saved.draft(session, answers, generations.busy(), body.conversation_id, body.message_id)
+
+
+@router.post("/knowledge/saved", summary="Save a conversation or an answer, or update the save")
+def save_result(body: SavedIn, session: DbSession) -> SavedResultOut:
+    return saved.save(session, body)
+
+
+@router.get(
+    "/knowledge/saved/{doc_id}", summary="A saved result: where it came from and its sources"
+)
+def saved_result(doc_id: str, session: DbSession) -> SavedResultOut:
+    return saved.get(session, doc_id)
+
+
+@router.patch("/knowledge/saved/{doc_id}", summary="Edit a saved result's title or summary")
+def edit_saved(doc_id: str, body: SavedPatchIn, session: DbSession) -> SavedResultOut:
+    return saved.edit(session, doc_id, body)
+
+
+@router.get(
+    "/knowledge/{doc_id}/saved-links",
+    summary="How many saved results name a document as a source (asked before removing it)",
+)
+def saved_links(doc_id: str, session: DbSession) -> SavedLinksOut:
+    return SavedLinksOut(saved_results=saved.links(session, doc_id))

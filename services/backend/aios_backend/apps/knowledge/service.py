@@ -32,11 +32,12 @@ from aios_backend.apps.knowledge.schemas import (
     FolderPreviewOut,
     KnowledgeDocOut,
     LibraryProgressOut,
+    SavedOriginOut,
     SearchModelOut,
 )
 from aios_backend.errors import AppError, not_found
 from aios_backend.library import catalogue, meaning
-from db.models import KnowledgeDoc
+from db.models import KnowledgeDoc, SavedResult
 
 ONE_BY_ONE = "Added one by one"
 BATCH = 100  # files copied in one transaction (spec: "read 100 files at a time")
@@ -50,7 +51,22 @@ _PLACES_CHANGED = ("Word", "Excel", "Table", "PowerPoint")
 JUNK = {"desktop.ini", "thumbs.db", ".ds_store"}
 
 
-def _out(doc: KnowledgeDoc) -> KnowledgeDocOut:
+def _origin(saved: SavedResult | None) -> SavedOriginOut | None:
+    if saved is None:
+        return None
+    return SavedOriginOut(
+        kind="answer" if saved.kind == "answer" else "conversation",
+        project_id=saved.project_id,
+        project_name=saved.project_name,
+        conversation_id=saved.conversation_id,
+        conversation_title=saved.conversation_title,
+        message_id=saved.message_id,
+        conversation_deleted=saved.conversation_id is None,
+        covers=saved.covers_count,
+    )
+
+
+def _out(doc: KnowledgeDoc, saved: SavedResult | None = None) -> KnowledgeDocOut:
     return KnowledgeDocOut(
         id=doc.id,
         name=doc.name,
@@ -66,6 +82,7 @@ def _out(doc: KnowledgeDoc) -> KnowledgeDocOut:
         file_date=catalogue.as_utc(doc.file_date),
         doc_date=catalogue.as_utc(doc.doc_date),
         version=doc.version,
+        saved=_origin(saved),
         **_reading(doc),
     )
 
@@ -274,7 +291,8 @@ def _checked(path_text: str) -> Path:
 
 
 def list_docs(session: Session) -> list[KnowledgeDocOut]:
-    return [_out(d) for d in repo.all_docs(session)]
+    saved = repo.saved_by_doc(session)
+    return [_out(d, saved.get(d.id)) for d in repo.all_docs(session)]
 
 
 def add_files(

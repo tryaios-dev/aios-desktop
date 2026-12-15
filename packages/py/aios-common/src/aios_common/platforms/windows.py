@@ -19,6 +19,7 @@ from aios_common.platforms.smbios import Memory, parse_memory
 
 if TYPE_CHECKING:
     from aios_common.platforms.network import NetworkReader
+    from aios_common.platforms.network_logs import NetworkLogs
 
 GIB = 1024**3
 CPU_KEY = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
@@ -80,6 +81,11 @@ class WindowsPlatform(Platform):
         from aios_common.platforms.windows_network import WindowsNetworkReader
 
         return WindowsNetworkReader(own_pids)
+
+    def network_logs(self) -> "NetworkLogs":
+        from aios_common.platforms.windows_network_logs import WindowsNetworkLogs
+
+        return WindowsNetworkLogs()
 
     def hardware(self, disk: Path) -> Hardware:
         disk.mkdir(parents=True, exist_ok=True)

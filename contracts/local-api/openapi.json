@@ -91,6 +91,96 @@
         "title": "AddFolderIn",
         "type": "object"
       },
+      "AdminIn": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "AdminIn",
+        "type": "object"
+      },
+      "AdminOut": {
+        "description": "Administrator mode (version 2): one approval for a few listed Windows changes.",
+        "properties": {
+          "busy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "on",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busy"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declined",
+                  "not_this_os",
+                  "failed",
+                  "timeout"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "sources": {
+            "additionalProperties": {
+              "enum": [
+                "ready",
+                "not_available",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "default": {},
+            "propertyNames": {
+              "enum": [
+                "sign_ins",
+                "activity_log"
+              ]
+            },
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "AdminOut",
+        "type": "object"
+      },
       "AllowlistEntry": {
         "properties": {
           "enabled": {
@@ -242,6 +332,89 @@
           "run_at"
         ],
         "title": "BenchmarkOut",
+        "type": "object"
+      },
+      "BurstOut": {
+        "description": "What a finding from the logs is about: the busiest stretch seen from one place.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "logon_types": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Logon Types",
+            "type": "array"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "enum": [
+                  "internet",
+                  "local_network"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "unknown_accounts": {
+            "default": 0,
+            "title": "Unknown Accounts",
+            "type": "integer"
+          },
+          "workstation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workstation"
+          }
+        },
+        "required": [
+          "source",
+          "place",
+          "count",
+          "started_at",
+          "ended_at",
+          "minutes"
+        ],
+        "title": "BurstOut",
         "type": "object"
       },
       "CatalogueCheckIn": {
@@ -943,6 +1116,16 @@
             "title": "Provider Mode",
             "type": "string"
           },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedMarkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1071,6 +1254,67 @@
           "backups"
         ],
         "title": "DataPaths",
+        "type": "object"
+      },
+      "DestinationOut": {
+        "description": "Where one program connected, over the last 14 days (F6).",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "days": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Days",
+            "type": "object"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "night": {
+            "default": 0,
+            "title": "Night",
+            "type": "integer"
+          },
+          "place": {
+            "enum": [
+              "internet",
+              "local_network"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "port",
+          "place",
+          "first_seen",
+          "last_seen"
+        ],
+        "title": "DestinationOut",
         "type": "object"
       },
       "DeviationApproval": {
@@ -2392,6 +2636,32 @@
         "title": "Health",
         "type": "object"
       },
+      "HistoryOut": {
+        "properties": {
+          "activity_log": {
+            "title": "Activity Log",
+            "type": "boolean"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramHistoryOut"
+            },
+            "title": "Programs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "programs",
+          "activity_log",
+          "keep_days"
+        ],
+        "title": "HistoryOut",
+        "type": "object"
+      },
       "ImportOut": {
         "properties": {
           "conversations": {
@@ -2699,6 +2969,16 @@
             "default": false,
             "title": "Read In Full",
             "type": "boolean"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "size_bytes": {
             "title": "Size Bytes",
@@ -4131,6 +4411,17 @@
             "title": "Role",
             "type": "string"
           },
+          "saved_doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Doc Id"
+          },
           "sent_as_is": {
             "anyOf": [
               {
@@ -4414,6 +4705,9 @@
             "title": "Added",
             "type": "boolean"
           },
+          "admin": {
+            "$ref": "#/components/schemas/AdminOut"
+          },
           "explaining": {
             "anyOf": [
               {
@@ -4509,7 +4803,8 @@
           "failed_at",
           "recheck",
           "interval_s",
-          "keep_days"
+          "keep_days",
+          "admin"
         ],
         "title": "NetworkStateOut",
         "type": "object"
@@ -4670,6 +4965,49 @@
           "providers"
         ],
         "title": "PriceListOut",
+        "type": "object"
+      },
+      "ProgramHistoryOut": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/DestinationOut"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "more_destinations": {
+            "default": 0,
+            "title": "More Destinations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path",
+          "destinations"
+        ],
+        "title": "ProgramHistoryOut",
         "type": "object"
       },
       "ProgramOut": {
@@ -5567,7 +5905,8 @@
               "connected",
               "listening",
               "firewall",
-              "sharing"
+              "sharing",
+              "logs"
             ],
             "title": "Part",
             "type": "string"
@@ -5578,7 +5917,8 @@
                 "connected",
                 "listening",
                 "firewall",
-                "sharing"
+                "sharing",
+                "logs"
               ],
               "type": "string"
             },
@@ -5597,6 +5937,704 @@
           "parts"
         ],
         "title": "RunningOut",
+        "type": "object"
+      },
+      "SavedAnswerOut": {
+        "description": "An answer of the conversation, with its question: kept in full when ticked (F16).",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "kept": {
+            "default": true,
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "question",
+          "answer"
+        ],
+        "title": "SavedAnswerOut",
+        "type": "object"
+      },
+      "SavedBriefOut": {
+        "description": "An earlier save of this conversation or answer (F22, F23).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "newer": {
+            "default": 0,
+            "title": "Newer",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_id",
+          "at"
+        ],
+        "title": "SavedBriefOut",
+        "type": "object"
+      },
+      "SavedDraftIn": {
+        "description": "Open the save window: the whole conversation, or one answer (``message_id``, F19).",
+        "properties": {
+          "conversation_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "required": [
+          "conversation_id"
+        ],
+        "title": "SavedDraftIn",
+        "type": "object"
+      },
+      "SavedDraftOut": {
+        "description": "What the save window shows (F14). Nothing is stored until Save (R14).\n\n``summary_state``: written (by the local AI), kept (the person's earlier edit, F23),\nno_result (C13), no_local_ai (C15: the person may write it), busy (the local AI is answering;\ntry again), failed, none (a saved answer has no summary, F19). ``flagged``: figures, dates\nand names in the summary that the conversation does not hold (R15).",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/SavedAnswerOut"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "conversation_id": {
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "flagged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "conversation",
+              "answer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "messages": {
+            "default": 0,
+            "title": "Messages",
+            "type": "integer"
+          },
+          "project_name": {
+            "default": "",
+            "title": "Project Name",
+            "type": "string"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedBriefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SavedSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_state": {
+            "enum": [
+              "written",
+              "kept",
+              "no_result",
+              "no_local_ai",
+              "busy",
+              "failed",
+              "none"
+            ],
+            "title": "Summary State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "conversation_id",
+          "title",
+          "summary_state"
+        ],
+        "title": "SavedDraftOut",
+        "type": "object"
+      },
+      "SavedIn": {
+        "description": "Save (or Update, B21): what the person kept in the window. ``keep``: the answers kept in\nfull (message ids); ``sources``: the keys of the sources left ticked.",
+        "properties": {
+          "conversation_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "keep": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Keep",
+            "type": "array"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aios",
+                  "person"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary By"
+          },
+          "summary_edited": {
+            "default": false,
+            "title": "Summary Edited",
+            "type": "boolean"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "title"
+        ],
+        "title": "SavedIn",
+        "type": "object"
+      },
+      "SavedLinksOut": {
+        "description": "How many saved results link a document (C16: said before it is removed).",
+        "properties": {
+          "saved_results": {
+            "title": "Saved Results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved_results"
+        ],
+        "title": "SavedLinksOut",
+        "type": "object"
+      },
+      "SavedMarkOut": {
+        "description": "A conversation's saved result (F22): its document, when it was saved, and the messages\nwritten since, which an Update would add (F23).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "newer": {
+            "default": 0,
+            "title": "Newer",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_id",
+          "at"
+        ],
+        "title": "SavedMarkOut",
+        "type": "object"
+      },
+      "SavedOriginOut": {
+        "description": "Where a saved result came from, for its row in the library (v1.1 F20).",
+        "properties": {
+          "conversation_deleted": {
+            "default": false,
+            "title": "Conversation Deleted",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "conversation_title": {
+            "default": "",
+            "title": "Conversation Title",
+            "type": "string"
+          },
+          "covers": {
+            "default": 0,
+            "title": "Covers",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "conversation",
+              "answer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "default": "",
+            "title": "Project Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "SavedOriginOut",
+        "type": "object"
+      },
+      "SavedPatchIn": {
+        "description": "Edit a saved result in the library (F24): its title or its summary.",
+        "properties": {
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "SavedPatchIn",
+        "type": "object"
+      },
+      "SavedResultOut": {
+        "description": "A saved result (B14): where it came from, what it says and what it was based on.",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/SavedAnswerOut"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "conversation_deleted": {
+            "title": "Conversation Deleted",
+            "type": "boolean"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "conversation_title": {
+            "title": "Conversation Title",
+            "type": "string"
+          },
+          "covers": {
+            "title": "Covers",
+            "type": "integer"
+          },
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "edited": {
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "conversation",
+              "answer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "saved_at": {
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SavedSourceOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_by": {
+            "enum": [
+              "aios",
+              "person",
+              "none"
+            ],
+            "title": "Summary By",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id",
+          "kind",
+          "title",
+          "saved_at",
+          "updated_at",
+          "conversation_id",
+          "conversation_deleted",
+          "conversation_title",
+          "message_id",
+          "project_id",
+          "project_name",
+          "summary",
+          "summary_by",
+          "edited",
+          "answers",
+          "sources",
+          "covers"
+        ],
+        "title": "SavedResultOut",
+        "type": "object"
+      },
+      "SavedSourceOut": {
+        "description": "A source the result was based on (F17, F18): a document of the library (linked, never\ncopied, R18) or a web page (its title and address only, R19). ``key`` names it in a save.",
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "document",
+              "web"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "link_only": {
+            "default": false,
+            "title": "Link Only",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newer_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newer Version"
+          },
+          "passages": {
+            "default": 0,
+            "title": "Passages",
+            "type": "integer"
+          },
+          "places": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "removed": {
+            "default": false,
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "ticked": {
+            "default": true,
+            "title": "Ticked",
+            "type": "boolean"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "name"
+        ],
+        "title": "SavedSourceOut",
+        "type": "object"
+      },
+      "SavedSummary": {
+        "description": "The summary of a saved conversation under its four headings (F15).",
+        "properties": {
+          "asked": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Asked",
+            "type": "string"
+          },
+          "concluded": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Concluded",
+            "type": "string"
+          },
+          "decided": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Decided",
+            "type": "string"
+          },
+          "still_open": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Still Open",
+            "type": "string"
+          }
+        },
+        "title": "SavedSummary",
         "type": "object"
       },
       "SearchHit": {
@@ -6600,6 +7638,17 @@
             "title": "Doc Id",
             "type": "string"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "n": {
             "title": "N",
             "type": "integer"
@@ -7028,7 +8077,8 @@
               "connected",
               "listening",
               "firewall",
-              "sharing"
+              "sharing",
+              "logs"
             ],
             "title": "Part",
             "type": "string"
@@ -7039,7 +8089,8 @@
               "access_denied",
               "not_this_os",
               "timeout",
-              "failed"
+              "failed",
+              "not_on"
             ],
             "title": "Reason",
             "type": "string"
@@ -7485,6 +8536,16 @@
       },
       "aios_backend__apps__network_security__schemas__FindingOut": {
         "properties": {
+          "burst": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BurstOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "firewall": {
             "anyOf": [
               {
@@ -7516,7 +8577,8 @@
               "listening_on_network",
               "firewall_off",
               "share_new",
-              "share_unchecked"
+              "share_unchecked",
+              "failed_sign_ins"
             ],
             "title": "Kind",
             "type": "string"
@@ -9439,6 +10501,180 @@
         ]
       }
     },
+    "/knowledge/saved": {
+      "post": {
+        "operationId": "save_result_knowledge_saved_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save a conversation or an answer, or update the save",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/saved/draft": {
+      "post": {
+        "operationId": "saved_draft_knowledge_saved_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What the save window shows; the local AI writes the summary. Stores nothing",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/saved/{doc_id}": {
+      "get": {
+        "operationId": "saved_result_knowledge_saved__doc_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A saved result: where it came from and its sources",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "patch": {
+        "operationId": "edit_saved_knowledge_saved__doc_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit a saved result's title or summary",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/knowledge/search-model": {
       "get": {
         "operationId": "search_model_knowledge_search_model_get",
@@ -9553,6 +10789,48 @@
           }
         },
         "summary": "Read a document again from its encrypted copy",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/{doc_id}/saved-links": {
+      "get": {
+        "operationId": "saved_links_knowledge__doc_id__saved_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedLinksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "How many saved results name a document as a source (asked before removing it)",
         "tags": [
           "knowledge"
         ]
@@ -10397,6 +11675,47 @@
         ]
       }
     },
+    "/network-security/admin": {
+      "post": {
+        "operationId": "switch_admin_network_security_admin_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch administrator mode on or off: Windows asks for the approval (version 2)",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
     "/network-security/check": {
       "post": {
         "operationId": "check_network_security_check_post",
@@ -10489,6 +11808,27 @@
           }
         },
         "summary": "Explain a finding with the AI model on this computer; not a conversation",
+        "tags": [
+          "network-security"
+        ]
+      }
+    },
+    "/network-security/history": {
+      "get": {
+        "operationId": "history_network_security_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Where each program connected over the last 14 days (version 2)",
         "tags": [
           "network-security"
         ]

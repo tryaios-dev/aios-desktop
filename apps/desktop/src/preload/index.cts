@@ -107,6 +107,8 @@ const bridge: AiosBridge = {
     seen: () => invoke("networkSecurity.seen"),
     explain: (findingId) => invoke("networkSecurity.explain", findingId),
     deleteFindings: () => invoke("networkSecurity.deleteFindings"),
+    setAdmin: (on) => invoke("networkSecurity.setAdmin", on),
+    history: () => invoke("networkSecurity.history"),
   },
   skills: {
     list: () => invoke("skills.list"),
@@ -131,6 +133,11 @@ const bridge: AiosBridge = {
     setAutoUse: (name, autoUse) => invoke("knowledge.setAutoUse", name, autoUse),
     searchModel: () => invoke("knowledge.searchModel"),
     downloadSearchModel: () => invoke("knowledge.downloadSearchModel"),
+    savedDraft: (conversationId, messageId) => invoke("knowledge.savedDraft", conversationId, messageId),
+    save: (input) => invoke("knowledge.save", input),
+    saved: (docId) => invoke("knowledge.saved", docId),
+    editSaved: (docId, patch) => invoke("knowledge.editSaved", docId, patch),
+    savedLinks: (docId) => invoke("knowledge.savedLinks", docId),
     // A dropped file's place on disk; only the path string crosses to the backend, never the file.
     pathOf: (file) => {
       try {

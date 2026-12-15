@@ -64,6 +64,8 @@ export const EVENT_META: Record<EventType, EventMeta> = {
   knowledge_scope_changed: { label: 'Knowledge scope changed', icon: Database },
   knowledge_check_started: { label: 'Knowledge check started', icon: Database },
   knowledge_check_ended: { label: 'Knowledge check ended', icon: Database },
+  knowledge_saved: { label: 'Knowledge saved', icon: Database },
+  knowledge_saved_edited: { label: 'Saved result edited', icon: Database },
   skill_installed: { label: 'Skill installed', icon: Package },
   skill_removed: { label: 'Skill removed', icon: Trash2 },
   skill_turned_on: { label: 'Skill turned on', icon: Power },
@@ -205,6 +207,10 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       return `${str(p.status) ?? ''} · ${num(p.read) ?? 0} of ${num(p.documents) ?? 0} read · found in ${num(p.found_in) ?? 0}`
     case 'knowledge_scope_changed':
       return p.auto_use ? 'collection used automatically' : 'collection left out of automatic use'
+    case 'knowledge_saved':
+      return [str(p.kind), p.update ? 'update' : 'new', `${num(p.answers) ?? 0} answers kept`, `${num(p.documents) ?? 0} documents`, `${num(p.web_pages) ?? 0} web pages`, `summary by ${str(p.summary_by) ?? 'none'}`].filter(Boolean).join(' · ')
+    case 'knowledge_saved_edited':
+      return 'saved result edited'
     case 'knowledge_removed': {
       const n = num(p.documents) ?? 1
       return `${n} document${n === 1 ? '' : 's'} removed${str(p.collection) ? ` · ${str(p.collection)}` : ''} · originals untouched`

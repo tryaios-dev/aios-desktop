@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from aios_backend.apps.chat.answers import ModelInfo
 from aios_backend.library import answers as library_answers
-from aios_backend.library import listing, meaning, search
+from aios_backend.library import listing, meaning, saving, search
 from aios_backend.library.kinds import (
     Kind,
     asks_access,
@@ -38,7 +38,7 @@ from aios_backend.library.kinds import (
 __all__ = ["AUTO", "CHOSEN", "LIBRARY_MODEL", "OFF", "Kind", "Plan", "Written"]
 from db import outbox
 from db.lookups import prompt_speed, setting_flag
-from db.models import KnowledgeDoc, Message, MessageSource
+from db.models import KnowledgeDoc, KnowledgeScope, Message, MessageSource, SavedResult
 
 AUTO, CHOSEN, OFF = "auto", "chosen", "off"
 # Words of a request to read the library that say nothing about what to look for.
@@ -167,6 +167,8 @@ def plan(
     """The document step for a question in Auto, or None when no documents are used."""
     if mode != AUTO or not setting_flag(session, "knowledge_auto"):
         return None
+    if saving.asks_saved(question):  # "What did I save last week?": a list, by code (v1.1 B20)
+        return _saved_list(session, question, provider)
     where = search.scope(session, collection)
     previous, earlier_docs = _earlier(history)
     scored = search.named_scored(session, question, where)
@@ -371,6 +373,31 @@ def plan(
         sources=chosen,
         meta=meta,
     )
+
+
+def _saved_list(session: Session, question: str, provider: str) -> Plan:
+    """The saved results of a time, newest first: title, conversation or answer, day and project
+    (v1.1 B20). Written by code: no AI is asked, and no text of them is read."""
+    meta: dict[str, Any] = {"kind": Kind.FIND.value, "saved": True, "waiting": 0, "failed": 0}
+    if provider != "local":  # R2: the library stays with the local AI
+        return Plan(
+            Kind.FIND, meta={**meta, "searched": 0, "total": 0, "local_only": True, "used": False}
+        )
+    span = saving.period(question)
+    stmt = (
+        select(
+            KnowledgeDoc.name, SavedResult.kind, SavedResult.updated_at, SavedResult.project_name
+        )
+        .join(KnowledgeDoc, KnowledgeDoc.id == SavedResult.doc_id)
+        .order_by(SavedResult.updated_at.desc())
+    )
+    if span is not None:
+        stmt = stmt.where(SavedResult.updated_at >= span[0], SavedResult.updated_at < span[1])
+    left_out = session.get(KnowledgeScope, saving.SAVED_COLLECTION)
+    rows = [] if left_out is not None and not left_out.auto_use else session.execute(stmt).all()
+    text = saving.list_text([(r[0], r[1], r[2], r[3]) for r in rows], span[2] if span else None)
+    meta.update(searched=len(rows), total=len(rows), used=True)
+    return Plan(Kind.FIND, written=text, meta=meta)
 
 
 SUGGEST_MOST = 2  # documents offered under a normal answer

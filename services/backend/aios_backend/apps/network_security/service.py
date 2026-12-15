@@ -20,27 +20,38 @@ import threading
 from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
 import psutil
 from sqlalchemy.orm import Session
 
 from aios_backend.apps.network_security import repository as repo
-from aios_backend.apps.network_security import rules
+from aios_backend.apps.network_security import rules, watch
 from aios_backend.apps.network_security.schemas import (
+    AdminOut,
     ExplainingOut,
     ExplanationOut,
     FindingOut,
+    HistoryOut,
     Kept,
     NetworkStateOut,
     RecheckOut,
     RunningOut,
+    SignInEvent,
     SnapshotOut,
+    UncheckedOut,
 )
 from aios_backend.errors import AppError, not_found
 from aios_backend.runtime import Busy, Generation, Generations
 from aios_common.logging import get_logger, log_event
 from aios_common.platforms.network import PARTS, NetworkReader, Part, Reading, Stopped
+from aios_common.platforms.network_logs import (
+    AdminError,
+    AdminProblem,
+    AdminState,
+    LogReading,
+    NetworkLogs,
+)
 from db.session import Database
 
 log = get_logger("network_security")
@@ -121,8 +132,12 @@ class NetworkChecks:
         answers: Callable[[], Answers | None],
         interval_s: float = INTERVAL_S,
         tick_s: float = TICK_S,
+        logs: Callable[[], NetworkLogs] = NetworkLogs,
     ) -> None:
         self._db = db
+        self._logs = logs
+        # Administrator mode being switched now: Windows' prompt is open, or the changes run.
+        self._admin_busy: Literal["on", "off"] | None = None
         self._store = store
         self._reader = reader
         self._generations = generations
@@ -221,6 +236,9 @@ class NetworkChecks:
         if kept.failed_at is not None and kept.failed_at < oldest:
             kept.failed_at = None
             changed = True
+        if watch.has_old(kept.history, now):
+            kept.history = watch.add_history(kept.history, [], {}, now)
+            changed = True
         findings = [f for f in kept.findings if f.last_seen >= oldest]
         if len(findings) != len(kept.findings):
             kept.findings = findings
@@ -256,18 +274,31 @@ class NetworkChecks:
         self._explaining = None
         self._explaining_gen = None
 
+    def _admin(self) -> AdminState:
+        try:
+            return self._logs().state()
+        except Exception as exc:  # the record could not be read: counts as off
+            log_event(log, "network_admin_state_failed", error_code=type(exc).__name__)
+            return AdminState(False, {})
+
     def _begin(self, finding_id: str | None) -> None:
         self._run += 1
         run = self._run
         stop = threading.Event()
         self._stop = stop
+        logs = self._admin().on
+        parts: list[Part] = [*PARTS, "logs"] if logs else list(PARTS)
         self._running = RunningOut(
-            started_at=_now(), part=PARTS[0], parts=list(PARTS), finding_id=finding_id
+            started_at=_now(), part=PARTS[0], parts=parts, finding_id=finding_id
         )
         if finding_id is not None:
             self._recheck = None
+        cursors = dict(self._load().cursors) if logs else None
         threading.Thread(
-            target=self._check, args=(run, stop, finding_id), name="aios-network-check", daemon=True
+            target=self._check,
+            args=(run, stop, finding_id, cursors),
+            name="aios-network-check",
+            daemon=True,
         ).start()
 
     def _on_part(self, run: int, part: Part) -> None:
@@ -275,22 +306,41 @@ class NetworkChecks:
             if run == self._run and self._running is not None:
                 self._running = self._running.model_copy(update={"part": part})
 
-    def _check(self, run: int, stop: threading.Event, finding_id: str | None) -> None:
+    def _check(
+        self,
+        run: int,
+        stop: threading.Event,
+        finding_id: str | None,
+        cursors: dict[str, str] | None,
+    ) -> None:
         reading: Reading | None = None
+        logs: LogReading | None = None
         try:
             reading = self._reader().read(lambda part: self._on_part(run, part), stop)
+            if cursors is not None:  # administrator mode is on: Windows' own logs too
+                self._on_part(run, "logs")
+                if stop.is_set():
+                    raise Stopped
+                logs = self._logs().read(cursors, stop)
+                if stop.is_set():
+                    raise Stopped
         except Stopped:
             return
         except Exception as exc:
             log_event(log, "network_check_failed", error_code=type(exc).__name__)
         # The file or its key could not be written: logged, and the next check tries again.
         try:
-            self._keep(run, stop, finding_id, reading)
+            self._keep(run, stop, finding_id, reading, logs)
         except Exception as exc:
             log_event(log, "network_check_failed", error_code=type(exc).__name__)
 
     def _keep(
-        self, run: int, stop: threading.Event, finding_id: str | None, reading: Reading | None
+        self,
+        run: int,
+        stop: threading.Event,
+        finding_id: str | None,
+        reading: Reading | None,
+        logs: LogReading | None = None,
     ) -> None:
         with self._lock:
             if run != self._run or stop.is_set():
@@ -307,14 +357,23 @@ class NetworkChecks:
                     self._recheck = RecheckOut(finding_id=finding_id, result="failed", at=now)
                 self._store.save(kept)
                 return
-            self._finish(kept, reading, now, finding_id)
+            self._finish(kept, reading, now, finding_id, logs)
 
-    def _finish(self, kept: Kept, reading: Reading, now: datetime, finding_id: str | None) -> None:
+    def _finish(
+        self,
+        kept: Kept,
+        reading: Reading,
+        now: datetime,
+        finding_id: str | None,
+        logs: LogReading | None = None,
+    ) -> None:
         snapshot = snapshot_of(reading, now)
         base = kept.baseline if kept.baseline is not None else kept.snapshot
         rules.carry_first_seen(snapshot, base, now)
         before = {f.id: f.label for f in kept.findings}
         found = rules.findings(snapshot, base, kept.findings, now)
+        found += self._from_logs(kept, snapshot, logs, now)
+        found.sort(key=lambda f: (rules.ORDER[f.label], f.first_seen))
         kept.baseline, kept.read_at = rules.baseline(snapshot, base, kept.read_at, now)
         if any(before.get(f.id) != f.label for f in found):
             kept.unseen = True  # something new or changed: the dot in the menu (NS5)
@@ -330,14 +389,61 @@ class NetworkChecks:
             self._recheck = RecheckOut(finding_id=finding_id, result=result, at=now)
         self._store.save(kept)
 
+    def _from_logs(
+        self, kept: Kept, snapshot: SnapshotOut, logs: LogReading | None, now: datetime
+    ) -> list[FindingOut]:
+        """Version 2: the findings from Windows' own logs and each program's history. The
+        history takes this check's connections; with the activity log readable, that log's
+        instead (every connection, and the site names)."""
+        if logs is not None:
+            kept.cursors = dict(logs.cursors)
+            snapshot.unchecked += [
+                UncheckedOut(part="logs", reason=u.reason, item=u.source) for u in logs.unchecked
+            ]
+            sign_ins = [SignInEvent.model_validate(asdict(e)) for e in logs.sign_ins or ()]
+        old = [f for f in kept.findings if f.kind in watch.LOG_KINDS]
+        found, fresh = old, False
+        if logs is not None:
+            read = watch.keep_recent(kept.recent, sign_ins)
+            found, fresh = watch.log_findings(read, old, now)
+            kept.recent = watch.tail(read)
+        if fresh:
+            kept.unseen = True
+        if logs is not None and logs.contacts is not None:
+            seen = [
+                watch.Seen(
+                    c.at,
+                    watch.program_key(c.program_path, c.program_name),
+                    c.program_name,
+                    c.program_path,
+                    c.address,
+                    c.port,
+                    c.place,
+                )
+                for c in logs.contacts
+            ]
+            names = watch.site_names(
+                (watch.program_key(x.program_path, x.program_name), x.name, x.addresses)
+                for x in logs.lookups or ()
+            )
+        else:
+            seen, names = watch.from_checks(snapshot.connected, now), {}
+        kept.history = watch.add_history(kept.history, seen, names, now)
+        return found
+
     # ---- what the endpoints call -----------------------------------------------------------
     def state(self) -> NetworkStateOut:
         added, on = self._skill()
         with self._lock:
             self._follow(added, on)
             kept = self._load() if added else Kept()
-            if added and self._purge(kept, _now()):
+            now = _now()
+            if added and self._purge(kept, now):
                 self._store.save(kept)
+            # A check that is due starts now, not at the next tick: the screen that asked (just
+            # after the skill was added or switched on) then shows it running at once.
+            if on and self._running is None and self._due(kept, now):
+                self._begin(None)
             out = NetworkStateOut(
                 added=added,
                 on=on,
@@ -351,6 +457,7 @@ class NetworkChecks:
                 recheck=self._recheck,
                 interval_s=int(self.interval_s),
                 keep_days=KEEP_DAYS,
+                admin=self._admin_out(kept),
             )
         self.poke()  # a check due, or one to stop, starts or stops now
         return out
@@ -389,6 +496,81 @@ class NetworkChecks:
             self._store.delete()
             self._kept = Kept()
             self._recheck = None
+
+    # ---- administrator mode (version 2) ----------------------------------------------------
+    def _admin_out(self, kept: Kept) -> AdminOut:
+        state = self._admin()
+        return AdminOut(
+            on=state.on,
+            since=state.since,
+            sources=dict(state.sources),
+            busy=self._admin_busy,
+            problem=kept.admin_problem,
+        )
+
+    def switch_admin(self, on: bool) -> NetworkStateOut:
+        """Switch administrator mode on or off. Windows asks for the approval; this returns at
+        once, and the state shows it as busy until the person has answered and the changes are
+        made. Switching on needs the skill added and on; switching off never does, so the
+        changes can always be put back (R7)."""
+        added, enabled = self._skill()
+        with self._lock:
+            self._follow(added, enabled)
+            if self._admin_busy is not None:
+                raise AppError("busy", 409)
+            if on and not added:
+                raise AppError("skill_not_added", 409)
+            if on and not enabled:
+                raise AppError("skill_off", 409)
+            self._admin_busy = "on" if on else "off"
+            if added:
+                kept = self._load()
+                kept.admin_problem = None
+
+        def work() -> None:
+            problem: AdminProblem | None = None
+            try:
+                logs = self._logs()
+                if on:
+                    logs.turn_on(threading.Event())
+                else:
+                    logs.turn_off(threading.Event())
+            except AdminError as exc:
+                problem = exc.problem
+                # Where it stopped, as a code (a Windows error number, the script's exit code).
+                log_event(log, "network_admin_failed", error_code=exc.detail)
+            except Exception as exc:
+                log_event(log, "network_admin_failed", error_code=type(exc).__name__)
+                problem = "failed"
+            log_event(log, "network_admin_switched", status=0 if problem is None else 1)
+            with self._lock:
+                self._admin_busy = None
+                if self._added:
+                    kept = self._load()
+                    kept.admin_problem = problem
+                    if not on and problem is None:
+                        # Off: where the logs were read up to means nothing any more.
+                        kept.cursors = {}
+                    self._store.save(kept)
+                # On: a check at once, so the logs are read without waiting 15 minutes.
+                if on and problem is None and self._on and self._running is None:
+                    self._begin(None)
+
+        threading.Thread(target=work, name="aios-network-admin", daemon=True).start()
+        return self.state()
+
+    def history(self) -> HistoryOut:
+        added, on = self._skill()
+        with self._lock:
+            self._follow(added, on)
+            if not added:
+                raise AppError("skill_not_added", 409)
+            kept = self._load()
+            return HistoryOut(
+                programs=kept.history,
+                activity_log=self._admin().sources.get("activity_log") == "ready",
+                keep_days=KEEP_DAYS,
+            )
 
     # ---- explanations ----------------------------------------------------------------------
     def explain(self, finding_id: str) -> NetworkStateOut:
@@ -472,6 +654,9 @@ def facts(finding: FindingOut) -> str:
     if "program" in data:
         data["program"].pop("key", None)
         data["program"].pop("first_seen", None)
+    if "burst" in data:  # how long it lasted stays (minutes); when it was does not
+        data["burst"].pop("started_at", None)
+        data["burst"].pop("ended_at", None)
     return json.dumps(data, ensure_ascii=False, sort_keys=True)
 
 

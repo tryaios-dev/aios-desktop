@@ -13,6 +13,7 @@ import { Markdown } from './Markdown'
 import { KnowledgeFooter, KnowledgeProgress } from './KnowledgeAnswer'
 import { MaskShield } from './masking/MaskShield'
 import { UsedTheWeb, WebUsed, searchesWith } from './search/WebUsed'
+import { SaveAnswerButton } from './SaveToKnowledge'
 
 /* A question opens a turn, so it has more room above it than the answer that follows. */
 
@@ -54,6 +55,8 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
   const finished = !streaming
   // An answer stopped before its first word leaves nothing worth showing as "earlier".
   const earlier = [...(message.previous_versions ?? [])].reverse().find((v) => v.trim().length > 0)
+  // Only a finished answer can be saved: stopped and failed answers are left out (v1.1).
+  const canSave = message.status === 'complete' && !empty
 
   return (
     <div className={cn('group relative pt-2 pb-1', highlighted && 'rounded-lg ring-2 ring-green/40 ring-offset-4')} id={`m-${message.id}`}>
@@ -158,6 +161,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
                   {copied ? 'Copied' : 'Copy'}
                 </Button>
               )}
+              {canSave && <SaveAnswerButton message={message} />}
               <Tooltip content="Ask the same question again. The earlier answer is kept.">
                 <Button size="sm" variant="ghost" leading={<RefreshCw className="size-3.5" />} onClick={onRegenerate} disabled={generating}>
                   Ask again
@@ -171,6 +175,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
                   {copied ? <Check className="text-green" /> : <Copy />}
                 </IconButton>
               </Tooltip>
+              {canSave && <SaveAnswerButton message={message} compact />}
             </div>
           ))}
         {finished && message.provider === 'resource' && message.prompt_tokens + message.completion_tokens > 0 ? (

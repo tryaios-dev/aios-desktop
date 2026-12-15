@@ -7,6 +7,8 @@ dependencies = ["aios-common", "aios-backend", "aios-evidence-writer"]
 
 [tool.uv]
 package = false
+# Older uv rewrites uv.lock in an older format.
+required-version = ">=0.12.22"
 
 [tool.uv.workspace]
 members = ["packages/py/*", "services/*"]

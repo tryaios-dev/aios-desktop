@@ -1,0 +1,56 @@
+<!--
+  AIOS Network security (version 2): the settings Windows' built-in Sysmon is installed with when
+  administrator mode is switched on (network-admin.ps1). Only what the skill uses is logged, to
+  keep the log small:
+
+  * which program connected to which address (event 3), for each program's history (F6);
+  * which site names a program looked up (event 22), so the history can name the sites.
+
+  Sysmon makes no lookups of its own (DnsLookup off: an address is never turned back into a name
+  by asking the network) and checks no certificates online (CheckRevocation off). Nothing about
+  files, so nobody's opening of a file is recorded (R11). Loopback connections are left out.
+
+  Built from the approach of sysmon-modular (MIT, github.com/olafhartong/sysmon-modular): one
+  include or exclude block per event type, everything not listed off.
+-->
+<Sysmon schemaversion="4.90">
+  <HashAlgorithms>SHA256</HashAlgorithms>
+  <DnsLookup>False</DnsLookup>
+  <CheckRevocation>False</CheckRevocation>
+  <ArchiveDirectory></ArchiveDirectory>
+  <EventFiltering>
+    <RuleGroup name="aios-off" groupRelation="or">
+      <ProcessCreate onmatch="include" />
+      <FileCreateTime onmatch="include" />
+      <ProcessTerminate onmatch="include" />
+      <DriverLoad onmatch="include" />
+      <ImageLoad onmatch="include" />
+      <CreateRemoteThread onmatch="include" />
+      <RawAccessRead onmatch="include" />
+      <ProcessAccess onmatch="include" />
+      <FileCreate onmatch="include" />
+      <RegistryEvent onmatch="include" />
+      <FileCreateStreamHash onmatch="include" />
+      <PipeEvent onmatch="include" />
+      <WmiEvent onmatch="include" />
+      <FileDelete onmatch="include" />
+      <ClipboardChange onmatch="include" />
+      <ProcessTampering onmatch="include" />
+      <FileDeleteDetected onmatch="include" />
+      <FileBlockExecutable onmatch="include" />
+      <FileBlockShredding onmatch="include" />
+      <FileExecutableDetected onmatch="include" />
+    </RuleGroup>
+    <RuleGroup name="aios-network" groupRelation="or">
+      <NetworkConnect onmatch="exclude">
+        <DestinationIp condition="is">127.0.0.1</DestinationIp>
+        <DestinationIp condition="is">::1</DestinationIp>
+      </NetworkConnect>
+    </RuleGroup>
+    <RuleGroup name="aios-names" groupRelation="or">
+      <DnsQuery onmatch="exclude">
+        <QueryName condition="is">localhost</QueryName>
+      </DnsQuery>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

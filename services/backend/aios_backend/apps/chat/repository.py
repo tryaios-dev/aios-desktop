@@ -21,6 +21,7 @@ from db.models import (
     MessageSource,
     Project,
     ProviderMove,
+    SavedResult,
     Skill,
     Summary,
     WebSearch,
@@ -62,23 +63,67 @@ def knowledge_docs(session: Session, ids: Sequence[str]) -> list[KnowledgeDoc]:
     return [found[i] for i in ids if i in found]
 
 
-def sources(
-    session: Session, message_ids: Sequence[str]
-) -> dict[str, list[tuple[MessageSource, str, datetime | None, datetime | None]]]:
+SourceRow = tuple[MessageSource, str, datetime | None, datetime | None, str]
+
+
+def sources(session: Session, message_ids: Sequence[str]) -> dict[str, list[SourceRow]]:
     """The sources saved with each answer (whole-library spec R5), with each file's name, its own
-    date and its file date."""
+    date, its file date and its kind ("Saved result" names a saved result, v1.1 F21)."""
     if not message_ids:
         return {}
     rows = session.execute(
-        select(MessageSource, KnowledgeDoc.name, KnowledgeDoc.doc_date, KnowledgeDoc.file_date)
+        select(
+            MessageSource,
+            KnowledgeDoc.name,
+            KnowledgeDoc.doc_date,
+            KnowledgeDoc.file_date,
+            KnowledgeDoc.kind,
+        )
         .join(KnowledgeDoc, KnowledgeDoc.id == MessageSource.doc_id)
         .where(MessageSource.message_id.in_(message_ids))
         .order_by(MessageSource.message_id, MessageSource.n)
     ).all()
-    out: dict[str, list[tuple[MessageSource, str, datetime | None, datetime | None]]] = {}
-    for source, name, doc_date, file_date in rows:
-        out.setdefault(source.message_id, []).append((source, name, doc_date, file_date))
+    out: dict[str, list[SourceRow]] = {}
+    for source, name, doc_date, file_date, kind in rows:
+        out.setdefault(source.message_id, []).append((source, name, doc_date, file_date, kind))
     return out
+
+
+def saved_conversations(
+    session: Session, conversation_ids: Sequence[str]
+) -> dict[str, SavedResult]:
+    """The saved result of each conversation that has one (My secure knowledge v1.1, F22)."""
+    if not conversation_ids:
+        return {}
+    rows = session.scalars(
+        select(SavedResult).where(
+            SavedResult.conversation_id.in_(conversation_ids), SavedResult.kind == "conversation"
+        )
+    ).all()
+    return {r.conversation_id: r for r in rows if r.conversation_id is not None}
+
+
+def saved_answers(session: Session, message_ids: Sequence[str]) -> dict[str, str]:
+    """message id -> the saved result of that one answer (F19)."""
+    if not message_ids:
+        return {}
+    rows = session.execute(
+        select(SavedResult.message_id, SavedResult.doc_id).where(
+            SavedResult.message_id.in_(message_ids), SavedResult.kind == "answer"
+        )
+    ).all()
+    return {m: d for m, d in rows if m is not None}
+
+
+def complete_counts(session: Session, conversation_ids: Sequence[str]) -> dict[str, int]:
+    if not conversation_ids:
+        return {}
+    rows = session.execute(
+        select(Message.conversation_id, func.count())
+        .where(Message.conversation_id.in_(conversation_ids), Message.status == "complete")
+        .group_by(Message.conversation_id)
+    ).all()
+    return {c: int(n) for c, n in rows}
 
 
 def clear_sources(session: Session, message_id: str) -> None:

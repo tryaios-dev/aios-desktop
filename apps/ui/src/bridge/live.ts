@@ -82,6 +82,8 @@ const MESSAGES: Record<string, string> = {
   workspace_name_taken: "A workspace with that name already exists. Choose another name.",
   name_required: "Give it a name first.",
   conversation_not_found: "That conversation no longer exists.",
+  saved_result_not_found: "That saved result is no longer in My secure knowledge.",
+  nothing_to_save: "There is nothing to save yet. Write a summary or tick an answer to keep.",
   model_not_found: "That AI model is not installed.",
   catalogue_entry_not_found: "That AI model is not in the list.",
   confirmation_required: "This needs your confirmation first.",
@@ -408,6 +410,7 @@ export function toKnowledgeDoc(d: LiveKnowledgeDoc): KnowledgeDoc {
     read_in_full: d.read_in_full ?? undefined,
     parts_read: d.parts_read ?? undefined,
     parts: d.parts ?? undefined,
+    saved: d.saved ?? undefined,
   };
 }
 

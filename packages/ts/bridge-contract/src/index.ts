@@ -170,6 +170,20 @@ export const KnowledgeDoc = z.object({
   read_in_full: z.boolean().optional(),
   parts_read: z.number().int().optional(),
   parts: z.number().int().optional(),
+  /** A saved conversation or answer (v1.1 F20): where it came from. */
+  saved: z
+    .object({
+      kind: z.enum(["conversation", "answer"]),
+      project_id: z.string().nullable().optional(),
+      project_name: z.string(),
+      conversation_id: z.string().nullable().optional(),
+      conversation_title: z.string(),
+      message_id: z.string().nullable().optional(),
+      conversation_deleted: z.boolean(),
+      covers: z.number().int(),
+    })
+    .nullable()
+    .optional(),
 });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
 
@@ -217,6 +231,108 @@ export const LibraryProgress = z.object({
   failed: z.number().int(),
 });
 export type LibraryProgress = z.infer<typeof LibraryProgress>;
+
+/** Save to my knowledge (My secure knowledge v1.1): the summary under its four headings (F15). */
+const SummaryField = z.string().max(4_000);
+export const SavedSummary = z.object({
+  asked: SummaryField,
+  concluded: SummaryField,
+  decided: SummaryField,
+  still_open: SummaryField,
+});
+export type SavedSummary = z.infer<typeof SavedSummary>;
+
+/** An answer of the conversation with its question, kept in full when ticked (F16). */
+export const SavedAnswer = z.object({
+  message_id: z.string(),
+  question: z.string(),
+  answer: z.string(),
+  kept: z.boolean().optional(),
+});
+export type SavedAnswer = z.infer<typeof SavedAnswer>;
+
+/** A source of the result (F17, F18): a library document (linked, never copied) or a web page (its
+ * title and address only). ``key`` names it in a save. */
+export const SavedSource = z.object({
+  key: z.string(),
+  kind: z.enum(["document", "web"]),
+  name: z.string(),
+  doc_id: z.string().nullable().optional(),
+  places: z.array(z.string()).optional(),
+  passages: z.number().int().optional(),
+  url: z.string().nullable().optional(),
+  service: z.string().nullable().optional(),
+  date: z.string().nullable().optional(),
+  words: z.string().nullable().optional(),
+  ticked: z.boolean().optional(),
+  link_only: z.boolean().optional(),
+  /** The document was removed from the library later (C16). */
+  removed: z.boolean().optional(),
+  /** C17: a newer version is in the library (its name); the link stays on the one used. */
+  newer_version: z.string().nullable().optional(),
+});
+export type SavedSource = z.infer<typeof SavedSource>;
+
+/** What the save window shows (F14). Nothing is stored until Save (R14). */
+export const SavedDraft = z.object({
+  kind: z.enum(["conversation", "answer"]),
+  conversation_id: z.string(),
+  message_id: z.string().nullable().optional(),
+  title: z.string(),
+  summary: SavedSummary.nullable().optional(),
+  /** written (local AI), kept (the earlier save), no_result (C13), no_local_ai (C15), busy, failed, none (an answer). */
+  summary_state: z.enum(["written", "kept", "no_result", "no_local_ai", "busy", "failed", "none"]),
+  /** Figures, dates and names in the summary that the conversation does not hold (R15). */
+  flagged: z.array(z.string()),
+  answers: z.array(SavedAnswer),
+  sources: z.array(SavedSource),
+  messages: z.number().int(),
+  project_name: z.string().optional(),
+  saved: z.object({ doc_id: z.string(), at: z.string(), newer: z.number().int() }).nullable().optional(),
+});
+export type SavedDraft = z.infer<typeof SavedDraft>;
+
+/** Save or Update (B21): what the person kept in the window. */
+export const SavedInput = z
+  .object({
+    conversation_id: z.string().min(1).max(36),
+    message_id: z.string().min(1).max(36).nullable().optional(),
+    title: z.string().min(1).max(200),
+    summary: SavedSummary.nullable().optional(),
+    summary_edited: z.boolean(),
+    summary_by: z.enum(["aios", "person"]).nullable().optional(),
+    keep: z.array(z.string().min(1).max(36)).max(2_000),
+    sources: z.array(z.string().min(1).max(2_100)).max(2_000),
+  })
+  .strict();
+export type SavedInput = z.infer<typeof SavedInput>;
+
+/** Edit a saved result in the library (F24). */
+export const SavedPatch = z.object({ title: z.string().min(1).max(200), summary: SavedSummary }).partial().strict();
+export type SavedPatch = z.infer<typeof SavedPatch>;
+
+/** A saved result (B14): where it came from, what it says and what it was based on. */
+export const SavedResult = z.object({
+  doc_id: z.string(),
+  kind: z.enum(["conversation", "answer"]),
+  title: z.string(),
+  saved_at: z.string(),
+  updated_at: z.string(),
+  conversation_id: z.string().nullable(),
+  /** C18: the saved result stays when the conversation is deleted; the link back does not. */
+  conversation_deleted: z.boolean(),
+  conversation_title: z.string(),
+  message_id: z.string().nullable(),
+  project_id: z.string().nullable(),
+  project_name: z.string(),
+  summary: SavedSummary.nullable(),
+  summary_by: z.enum(["aios", "person", "none"]),
+  edited: z.boolean(),
+  answers: z.array(SavedAnswer),
+  sources: z.array(SavedSource),
+  covers: z.number().int(),
+});
+export type SavedResult = z.infer<typeof SavedResult>;
 
 /** The search model of the meaning index (B5): pinned files, downloaded on request (R10). */
 export const SearchModel = z.object({
@@ -269,7 +385,7 @@ export type SkillFileCheck = z.infer<typeof SkillFileCheck>;
  * Network security (services/backend/aios_backend/apps/network_security/schemas.py). The backend
  * sends what was read and which rule made each finding; the UI writes every sentence.
  */
-const NetworkPart = z.enum(["connected", "listening", "firewall", "sharing"]);
+const NetworkPart = z.enum(["connected", "listening", "firewall", "sharing", "logs"]);
 const NetworkPublisher = z.object({
   status: z.enum(["named", "none", "invalid", "unknown"]),
   name: z.string().nullish(),
@@ -314,12 +430,60 @@ export const NetworkSnapshot = z.object({
   unchecked: z.array(
     z.object({
       part: NetworkPart,
-      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed"]),
+      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed", "not_on"]),
       item: z.string().nullish(),
     }),
   ),
 });
 export type NetworkSnapshot = z.infer<typeof NetworkSnapshot>;
+const NetworkPlace = z.enum(["internet", "local_network"]);
+const NetworkBurst = z.object({
+  source: z.string().nullable(),
+  place: NetworkPlace.nullable(),
+  workstation: z.string().nullish(),
+  count: z.number().int(),
+  started_at: z.string(),
+  ended_at: z.string(),
+  minutes: z.number().int(),
+  logon_types: z.array(z.number().int()).optional(),
+  unknown_accounts: z.number().int().optional(),
+});
+const NetworkSource = z.enum(["sign_ins", "activity_log"]);
+/** Administrator mode (version 2): one approval for a few listed Windows changes. */
+export const NetworkAdmin = z.object({
+  on: z.boolean(),
+  since: z.string().nullish(),
+  sources: z.partialRecord(NetworkSource, z.enum(["ready", "not_available", "failed"])).optional(),
+  busy: z.enum(["on", "off"]).nullish(),
+  problem: z.enum(["declined", "not_this_os", "failed", "timeout"]).nullish(),
+});
+export type NetworkAdmin = z.infer<typeof NetworkAdmin>;
+/** Where each program connected over the last 14 days (version 2, F6). */
+export const NetworkHistory = z.object({
+  programs: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      path: z.string().nullable(),
+      destinations: z.array(
+        z.object({
+          address: z.string(),
+          port: z.number().int(),
+          place: NetworkPlace,
+          names: z.array(z.string()).optional(),
+          first_seen: z.string(),
+          last_seen: z.string(),
+          days: z.record(z.string(), z.number().int()).optional(),
+          night: z.number().int().optional(),
+        }),
+      ),
+      more_destinations: z.number().int().optional(),
+    }),
+  ),
+  activity_log: z.boolean(),
+  keep_days: z.number().int(),
+});
+export type NetworkHistory = z.infer<typeof NetworkHistory>;
 export const NetworkFinding = z.object({
   id: z.string(),
   kind: z.enum([
@@ -328,6 +492,8 @@ export const NetworkFinding = z.object({
     "firewall_off",
     "share_new",
     "share_unchecked",
+    // Version 2, from the logs Windows writes (administrator mode).
+    "failed_sign_ins",
   ]),
   label: z.enum(["new", "changed", "listening", "firewall_off", "unchecked"]),
   first_seen: z.string(),
@@ -338,6 +504,8 @@ export const NetworkFinding = z.object({
   firewall: FirewallKind.nullish(),
   others_unknown: z.boolean().optional(),
   share: NetworkShare.nullish(),
+  /** failed_sign_ins: the busiest stretch seen from one place. */
+  burst: NetworkBurst.nullish(),
 });
 export type NetworkFinding = z.infer<typeof NetworkFinding>;
 export const NetworkState = z.object({
@@ -359,11 +527,11 @@ export const NetworkState = z.object({
   explaining: z.object({ finding_id: z.string(), text: z.string() }).nullable(),
   unseen: z.boolean(),
   failed_at: z.string().nullable(),
-  recheck: z
-    .object({ finding_id: z.string(), result: z.enum(["still", "gone", "failed"]), at: z.string() })
-    .nullable(),
+  recheck: z.object({ finding_id: z.string(), result: z.enum(["still", "gone", "failed"]), at: z.string() }).nullable(),
   interval_s: z.number().int(),
   keep_days: z.number().int(),
+  /** Missing (an older backend): off. */
+  admin: NetworkAdmin.optional(),
 });
 export type NetworkState = z.infer<typeof NetworkState>;
 
@@ -668,11 +836,18 @@ export const Conversation = z.object({
   ),
   /** Search the web, on for this conversation only (F1): off in every new one. */
   web_search: z.boolean().optional(),
+  /** Saved to My secure knowledge (v1.1 F22): when, and how many messages came after (F23). */
+  saved: z.object({ doc_id: z.string(), at: z.string(), newer: z.number().int() }).nullable().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
 export const ConversationPatch = z
-  .object({ title: z.string().min(1).max(500), archived: z.boolean(), model_id: z.string().min(1).max(100), web_search: z.boolean() })
+  .object({
+    title: z.string().min(1).max(500),
+    archived: z.boolean(),
+    model_id: z.string().min(1).max(100),
+    web_search: z.boolean(),
+  })
   .partial()
   .strict();
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
@@ -688,6 +863,8 @@ export const Source = z.object({
   /** The file's own date, else its file date (C6); ``date_kind`` says which. */
   date: z.string().nullable().optional(),
   date_kind: z.string().nullable().optional(),
+  /** The document's kind: "Saved result" for a saved conversation or answer (v1.1 F21). */
+  kind: z.string().nullable().optional(),
 });
 export type Source = z.infer<typeof Source>;
 
@@ -799,6 +976,8 @@ export const Message = z.object({
   knowledge: AnswerKnowledge.nullable().optional(),
   /** The passages it was written from (F5, R5). */
   sources: z.array(Source).optional(),
+  /** This answer saved on its own to My secure knowledge (v1.1 F19): its saved result. */
+  saved_doc_id: z.string().nullable().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -920,7 +1099,6 @@ export const MaskingTerm = z.object({
   created_at: z.string(),
 });
 export type MaskingTerm = z.infer<typeof MaskingTerm>;
-
 
 export const Exchange = z.object({ user: Message.nullable(), assistant: Message });
 export type Exchange = z.infer<typeof Exchange>;
@@ -1410,7 +1588,10 @@ export interface AiosBridge {
       searchId?: string,
     ): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
-    searchSuggest(id: string, input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] }): Promise<SearchSuggestion>;
+    searchSuggest(
+      id: string,
+      input: { text: string; searchId?: string; allowed?: boolean; sendOnce?: string[]; knowledgeIds?: string[] },
+    ): Promise<SearchSuggestion>;
     /** Search the web for exactly the words the person checked. */
     searchRun(id: string, searchId: string, words: string[]): Promise<SearchRun>;
     /** ``knowledgeIds``: documents to ask it with again (those chosen in the composer).
@@ -1495,6 +1676,10 @@ export interface AiosBridge {
     explain(findingId: string): Promise<NetworkState>;
     /** Deletes every finding and explanation kept. */
     deleteFindings(): Promise<void>;
+    /** Administrator mode on or off: Windows asks for the approval; returns at once. */
+    setAdmin(on: boolean): Promise<NetworkState>;
+    /** Where each program connected over the last 14 days. */
+    history(): Promise<NetworkHistory>;
   };
   /** My secure knowledge: documents copied into the encrypted store and read so the AI can use them. */
   knowledge: {
@@ -1524,6 +1709,16 @@ export interface AiosBridge {
     downloadSearchModel(): Promise<SearchModel>;
     /** Where a file dropped on the page is on this computer ("" when it is not a file there). */
     pathOf(file: object): string;
+    /** Save to my knowledge (v1.1): what the save window shows; the local AI writes the summary.
+     * Stores nothing (R14). ``messageId``: one answer (F19). */
+    savedDraft(conversationId: string, messageId?: string): Promise<SavedDraft>;
+    /** Save, or Update the earlier save (B21). */
+    save(input: SavedInput): Promise<SavedResult>;
+    saved(docId: string): Promise<SavedResult>;
+    /** Edit a saved result's title or summary in the library (F24). */
+    editSaved(docId: string, patch: SavedPatch): Promise<SavedResult>;
+    /** How many saved results name a document as a source: said before it is removed (C16). */
+    savedLinks(docId: string): Promise<number>;
   };
   evidence: {
     list(projectId?: string): Promise<EvidenceEvent[]>;

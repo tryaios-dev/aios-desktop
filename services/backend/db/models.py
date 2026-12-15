@@ -475,3 +475,67 @@ class MaskingTerm(Timestamps, Base):
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(ENUM)  # hide | allow
     term: Mapped[str] = mapped_column(String(200))
+
+
+class SavedResult(Timestamps, Base):
+    """The record of a Saved result (My secure knowledge v1.1, B14): the result of a conversation,
+    or one answer, put into the library. The text the library searches is the knowledge document
+    itself (``doc_id``, kind "Saved result", B13); this row says where it came from and what the
+    person kept. Gone with its document (B23); kept when the conversation goes (R20, C18).
+
+    ``kind``: conversation | answer. ``summary``: JSON {asked, concluded, decided, still_open}, or
+    None for a saved answer or when nothing was concluded. ``summary_by``: aios | person | none.
+    ``answers``: JSON [{message_id, question, answer}], kept word for word (F16). ``unticked``: JSON
+    of the answers and sources the person left out, kept for Update (C19)."""
+
+    __tablename__ = "saved_results"
+
+    doc_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    project_name: Mapped[str] = mapped_column(String(200), default="")
+    conversation_title: Mapped[str] = mapped_column(String(500), default="")
+    # The last message the save covers (C19: newer messages are counted after it), and how many.
+    covers_until: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    covers_count: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_by: Mapped[str] = mapped_column(String(16), default="none")
+    edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    answers: Mapped[str] = mapped_column(Text, default="[]")
+    unticked: Mapped[str] = mapped_column(Text, default="[]")
+
+
+class SavedResultSource(Base):
+    """A source a Saved result was based on (B15, F17, F18): a document in the library, linked to
+    the copy that was used and its places (R18: never a second copy), or a web page as its title,
+    address, service, date and the words searched (R19). A removed document leaves the row with
+    no ``doc_id``: the saved result shows that a source was removed (C16, T28)."""
+
+    __tablename__ = "saved_result_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    saved_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("saved_results.doc_id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))  # document | web
+    doc_id: Mapped[str | None] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(500), default="")
+    places: Mapped[str] = mapped_column(Text, default="[]")  # JSON: ["page 4", "Decisions"]
+    passages: Mapped[int] = mapped_column(Integer, default=0)
+    group_key: Mapped[str | None] = mapped_column(String(260), nullable=True)  # C17
+    service: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    words: Mapped[str | None] = mapped_column(Text, nullable=True)
+    searched_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

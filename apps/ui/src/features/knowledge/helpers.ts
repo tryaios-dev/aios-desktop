@@ -249,3 +249,7 @@ export function useAddingRun(knowledge: KnowledgeDoc[], retried: ReadonlySet<str
     }
   }, [ids, knowledge, retried])
 }
+
+/** A saved conversation or answer (My secure knowledge v1.1, B13): its own kind and collection. */
+export const SAVED_KIND = 'Saved result'
+export const SAVED_COLLECTION = 'Saved from conversations'

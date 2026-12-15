@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
+import { useNavigate } from 'react-router'
+import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
 import { Art, ArtTile } from '@/components/ui/art'
 import { cn } from '@/lib/cn'
 import { knowledgeTotals } from '@/lib/extras'
 import type { KnowledgeDoc } from '@/lib/types'
 import { READABLE_KINDS } from '@/data/knowledge'
-import { formatDateTime, pluralise, relativeTime } from '@/lib/format'
+import { formatDate, formatDateTime, pluralise, relativeTime } from '@/lib/format'
 import { Button, IconButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/fields'
 import { EmptyState } from '@/components/ui/feedback'
@@ -15,7 +16,8 @@ import { ProgressBar } from '@/components/app/InstallProgress'
 import { Highlight } from '@/features/search/highlight'
 import { DrawnCheck, Reveal } from '@/features/settings/shared'
 import { FileTile } from './KnowledgeArt'
-import { DROPPED, LOOSE, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { DROPPED, LOOSE, SAVED_COLLECTION, SAVED_KIND, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { SavedResultDialog } from './SavedResultDialog'
 import { api } from '@/lib/api'
 import { Switch } from '@/components/ui/fields'
 
@@ -405,7 +407,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
     <section aria-label={group.name} className={cn('flex flex-col gap-2', arrived && 'animate-fade')}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1">
         <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-6 text-ink">
-          <Art src={loose ? ART.document : ART.folder} />
+          <Art src={loose || group.name === SAVED_COLLECTION ? ART.document : ART.folder} />
           <span className="truncate">{group.name}</span>
         </h3>
         <span className="text-sm leading-5 tabular text-ink-50">{narrowed ? `${group.shown.length} of ${group.all.length}` : `${pluralise(group.all.length, 'document')} · ${sizeWords(sum(group.all))}`}</span>
@@ -464,7 +466,10 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
   }, [entered])
 
   const open = entered && !leaving
-  const pages = pagesWords(doc.pages)
+  // A saved conversation or answer (v1.1): opened in its own window, with no original file.
+  const saved = doc.kind === SAVED_KIND
+  const [showSaved, setShowSaved] = useState(false)
+  const pages = saved ? null : pagesWords(doc.pages)
   const kindLine = [doc.kind, pages].filter(Boolean).join(' · ')
   const added = relativeTime(doc.added_at)
   const failed = doc.status === 'failed'
@@ -480,11 +485,21 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
             <FileTile name={doc.name} kind={doc.kind} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-base font-medium leading-5.5 text-ink" title={doc.name}>
-                <Highlight text={doc.name} query={query} />
+                {saved ? (
+                  <button type="button" className="max-w-full truncate rounded-xs text-left hover:underline" onClick={() => setShowSaved(true)}>
+                    <Highlight text={doc.name} query={query} />
+                  </button>
+                ) : (
+                  <Highlight text={doc.name} query={query} />
+                )}
               </div>
-              <div className="mt-0.5 truncate text-xs leading-4.5 tabular text-ink-50 @3xl:hidden">
-                {kindLine} · {sizeWords(doc.size_bytes)} · added {added}
-              </div>
+              {saved ? (
+                <SavedLine doc={doc} />
+              ) : (
+                <div className="mt-0.5 truncate text-xs leading-4.5 tabular text-ink-50 @3xl:hidden">
+                  {kindLine} · {sizeWords(doc.size_bytes)} · added {added}
+                </div>
+              )}
             </div>
             <div className={cn('hidden shrink-0 truncate text-sm leading-5 tabular text-ink-soft @3xl:block', COL.kind)}>{kindLine}</div>
             <div className={cn('hidden shrink-0 text-right text-sm leading-5 tabular text-ink-soft @3xl:block', COL.size)}>{sizeWords(doc.size_bytes)}</div>
@@ -500,12 +515,19 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
                 </IconButton>
               </MenuTrigger>
               <MenuContent className="min-w-60">
+                {saved && (
+                  <MenuItem icon={<BookmarkCheck />} onSelect={() => setShowSaved(true)}>
+                    Open saved result
+                  </MenuItem>
+                )}
                 <MenuItem icon={<MessageSquareText />} disabled={doc.status !== 'ready'} onSelect={() => onAsk(doc)}>
-                  Ask about this document
+                  {saved ? 'Ask about this saved result' : 'Ask about this document'}
                 </MenuItem>
-                <MenuItem icon={<MapPin />} onSelect={() => onOriginal(doc)}>
-                  Where the original is
-                </MenuItem>
+                {!saved && (
+                  <MenuItem icon={<MapPin />} onSelect={() => onOriginal(doc)}>
+                    Where the original is
+                  </MenuItem>
+                )}
                 <MenuSeparator />
                 <MenuItem destructive icon={<Trash2 />} onSelect={() => onRemove(doc)}>
                   Remove from my knowledge
@@ -514,6 +536,7 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
             </Menu>
           </div>
 
+          {saved && <SavedResultDialog docId={doc.id} open={showSaved} onOpenChange={setShowSaved} />}
           <Reveal open={failed}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 pl-[64px] pr-4">
               <p className="min-w-0 flex-1 basis-72 text-sm leading-5 text-ink-soft">{problem ?? 'AIOS could not read this document.'}</p>
@@ -530,6 +553,38 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
         </div>
       </div>
     </li>
+  )
+}
+
+/** Where a saved result came from (v1.1 F20): "Saved result · 12 Dec 2026 · project Contracts",
+ * then "From the conversation Notice periods · Open", or that the conversation was deleted (C18). */
+function SavedLine({ doc }: { doc: KnowledgeDoc }) {
+  const navigate = useNavigate()
+  const from = doc.saved
+  const when = doc.doc_date ?? doc.added_at
+  const project = from?.project_name ? `project ${from.project_name}` : null
+  const open = () => {
+    if (!from?.project_id || !from.conversation_id) return
+    navigate(`/projects/${from.project_id}/c/${from.conversation_id}${from.message_id ? `?m=${from.message_id}` : ''}`)
+  }
+  return (
+    <div className="mt-0.5 text-xs leading-4.5 tabular text-ink-50">
+      <div className="truncate">{[SAVED_KIND, formatDate(when), project].filter(Boolean).join(' · ')}</div>
+      {from && (
+        <div className="truncate">
+          {from.conversation_deleted ? (
+            `From the conversation ${from.conversation_title}, which was deleted`
+          ) : (
+            <>
+              {from.kind === 'answer' ? 'An answer from the conversation' : 'From the conversation'} {from.conversation_title} ·{' '}
+              <button type="button" onClick={open} className="rounded-xs font-medium text-green-dark underline-offset-4 hover:underline">
+                Open
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

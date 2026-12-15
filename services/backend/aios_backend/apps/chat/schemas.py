@@ -34,6 +34,17 @@ class ConversationOut(BaseModel):
     moves: list[ProviderMoveOut]
     # Search the web, on for this conversation only (F1): off in every new one.
     web_search: bool = False
+    # Saved to My secure knowledge (v1.1, F22): when, and how many messages came after.
+    saved: "SavedMarkOut | None" = None
+
+
+class SavedMarkOut(BaseModel):
+    """A conversation's saved result (F22): its document, when it was saved, and the messages
+    written since, which an Update would add (F23)."""
+
+    doc_id: str
+    at: datetime
+    newer: int = 0
 
 
 class ConversationCreate(BaseModel):
@@ -72,6 +83,8 @@ class SourceOut(BaseModel):
     # apart (C6); ``date_kind`` says which it is.
     date: str | None = None
     date_kind: str | None = None
+    # The document's kind: "Saved result" for a saved conversation or answer (v1.1 F21).
+    kind: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -108,6 +121,8 @@ class MessageOut(BaseModel):
     # files fit a name, F9), "offer_check" ({"files": n}, F11), "cited" and "unsupported" (B10).
     knowledge: dict[str, Any] | None = None
     sources: list[SourceOut] = Field(default_factory=list)
+    # This answer saved on its own to My secure knowledge (v1.1, F19): its saved result.
+    saved_doc_id: str | None = None
 
 
 class WebSourceOut(BaseModel):
