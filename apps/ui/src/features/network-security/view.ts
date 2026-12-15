@@ -405,5 +405,7 @@ export function adminFolders(admin: NetworkAdmin): string {
   const names = (admin.folders ?? []).map((f) => N.admin.folders[f])
   const unread = (admin.folders_unread ?? []).map((f) => `${N.admin.folders[f]} ${N.admin.foldersUnread}`)
   if (!names.length && !unread.length) return 'None found'
-  return [names.join(', '), ...unread].filter(Boolean).join('. ')
+  if (!unread.length) return names.join(', ')
+  // Each "not watched" line ends with its own full stop, so join with a space.
+  return [names.length ? `${names.join(', ')}.` : '', ...unread].filter(Boolean).join(' ')
 }

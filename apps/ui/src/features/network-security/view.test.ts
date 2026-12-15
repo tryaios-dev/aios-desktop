@@ -87,6 +87,10 @@ describe('Network security in words', () => {
     expect(adminFolders({ ...on, folders: ['desktop'], folders_unread: ['documents'] })).toBe(
       'Desktop. Documents not watched: Windows did not say where it is, or it is outside your user folder.',
     )
+    expect(adminFolders({ ...on, folders: ['documents'], folders_unread: ['desktop', 'pictures'] })).toBe(
+      'Documents. Desktop not watched: Windows did not say where it is, or it is outside your user folder. ' +
+        'Pictures not watched: Windows did not say where it is, or it is outside your user folder.',
+    )
     expect(adminFolders({ ...on, folders: [], folders_unread: ['pictures'] })).toBe(
       'Pictures not watched: Windows did not say where it is, or it is outside your user folder.',
     )
