@@ -132,7 +132,8 @@ class LogUnchecked:
 @dataclass(frozen=True)
 class LogReading:
     """New entries since ``cursors`` was last given. A log that could not be read is ``None``
-    with its reason in ``unchecked``; ``more``: entries left out past ``MAX_EVENTS``."""
+    with its reason in ``unchecked``; ``more``: entries left out past ``MAX_EVENTS`` (read next
+    time); ``lost``: logs that overwrote entries before AIOS read them."""
 
     sign_ins: tuple[FailedSignIn, ...] | None
     contacts: tuple[Contact, ...] | None
@@ -140,6 +141,7 @@ class LogReading:
     cursors: dict[str, str] = field(default_factory=dict)
     unchecked: tuple[LogUnchecked, ...] = ()
     more: tuple[Source, ...] = ()
+    lost: tuple[Source, ...] = ()
     # Made or deleted files in the watched folders; None: the activity log could not be read.
     file_changes: tuple[FileChange, ...] | None = None
 

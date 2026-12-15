@@ -85,10 +85,10 @@ describe('Network security in words', () => {
     const on = { on: true }
     expect(adminFolders({ ...on, folders: ['desktop', 'documents', 'pictures'] })).toBe('Desktop, Documents, Pictures')
     expect(adminFolders({ ...on, folders: ['desktop'], folders_unread: ['documents'] })).toBe(
-      'Desktop. Documents not watched: Windows did not say where it keeps it.',
+      'Desktop. Documents not watched: Windows did not say where it is, or it is outside your user folder.',
     )
     expect(adminFolders({ ...on, folders: [], folders_unread: ['pictures'] })).toBe(
-      'Pictures not watched: Windows did not say where it keeps it.',
+      'Pictures not watched: Windows did not say where it is, or it is outside your user folder.',
     )
     // Switched on before folders were watched: the way to add them, not "None found".
     expect(adminFolders({ ...on, folders: [], folders_off: 'update' })).toMatch(/off and on again/)

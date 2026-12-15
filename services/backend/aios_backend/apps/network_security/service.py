@@ -403,6 +403,10 @@ class NetworkChecks:
             snapshot.unchecked += [
                 UncheckedOut(part="logs", reason=u.reason, item=u.source) for u in logs.unchecked
             ]
+            # Entries a full log deleted before this read: what they held was never checked.
+            snapshot.unchecked += [
+                UncheckedOut(part="logs", reason="overwritten", item=source) for source in logs.lost
+            ]
             sign_ins = [SignInEvent.model_validate(asdict(e)) for e in logs.sign_ins or ()]
             changes = [FileChangeEvent.model_validate(asdict(e)) for e in logs.file_changes or ()]
         old = [f for f in kept.findings if f.kind in watch.LOG_KINDS]

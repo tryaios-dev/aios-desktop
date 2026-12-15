@@ -157,6 +157,7 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
     out_cursors = dict(cursors)
     unchecked: list[LogUnchecked] = []
     more: list[Source] = []
+    lost: list[Source] = []
 
     sign_ins: tuple[FailedSignIn, ...] | None = None
     if "sign_ins_error" in data or not isinstance(data.get("sign_ins"), list | dict | None):
@@ -184,6 +185,8 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
         _cursor(data, "sign_ins", out_cursors)
         if data.get("sign_ins_more") is True:
             more.append("sign_ins")
+        if data.get("sign_ins_lost") is True:
+            lost.append("sign_ins")
 
     contacts: tuple[Contact, ...] | None = None
     lookups: tuple[Lookup, ...] | None = None
@@ -219,8 +222,17 @@ def parse_logs(data: Mapping[str, Any], cursors: Mapping[str, str]) -> LogReadin
         _cursor(data, "activity_log", out_cursors)
         if data.get("activity_log_more") is True:
             more.append("activity_log")
+        if data.get("activity_log_lost") is True:
+            lost.append("activity_log")
     return LogReading(
-        sign_ins, contacts, lookups, out_cursors, tuple(unchecked), tuple(more), file_changes
+        sign_ins,
+        contacts,
+        lookups,
+        out_cursors,
+        tuple(unchecked),
+        tuple(more),
+        tuple(lost),
+        file_changes,
     )
 
 

@@ -8312,7 +8312,8 @@
               "not_this_os",
               "timeout",
               "failed",
-              "not_on"
+              "not_on",
+              "overwritten"
             ],
             "title": "Reason",
             "type": "string"

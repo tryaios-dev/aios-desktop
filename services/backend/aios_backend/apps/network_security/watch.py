@@ -76,11 +76,13 @@ class _Timed(Protocol):
 
 
 def _merged[T: _Timed](old: Iterable[T], new: Iterable[T]) -> list[T]:
-    """An entry read twice counts once: the same log number. Two entries alike in every field
-    but their number are two. An entry kept from before numbers were read is told apart by all
-    its fields."""
+    """An entry read twice counts once: the same log number and time. Two entries alike in every
+    field but their number are two, and so are two with one number at different times (a cleared
+    log numbers its entries from 1 again). An entry kept from before numbers were read is told
+    apart by all its fields."""
     found = {
-        str(e.record) if e.record is not None else e.model_dump_json(): e for e in [*old, *new]
+        f"{e.record}@{e.at.isoformat()}" if e.record is not None else e.model_dump_json(): e
+        for e in [*old, *new]
     }
     return sorted(found.values(), key=lambda e: e.at)
 

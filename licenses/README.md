@@ -39,6 +39,7 @@ The installer and the model download UI need to show the licence.
 |---|---|---|---|
 | `third-party/llama.cpp-LICENSE.txt` | `ggml-org/llama.cpp` @ `52e53a76df0298d2c316ae7e704eeec03b0bf478` (release b12111, `build/llama/manifest.json`) | MIT | installer: `resources/llama/` (CPU + Vulkan llama-server) |
 | `third-party/SigmaHQ-DRL-1.1.txt` | `SigmaHQ/sigma` @ `97a340da810a1dc0a0f937caf462c912a9923528` (13 rules in `tools/sigma/rules/`, made into `aios_common/platforms/windows-known-patterns.json`); licence text from `SigmaHQ/Detection-Rule-License` @ `bcbdc605172d00390572cd774ba395ec9e975dfc` | Detection Rule License 1.1: keep each rule's author with it and with every finding it makes | backend: Network security's known warning signs (ADR 0021) |
+| `third-party/sysmon-modular-LICENSE.txt` | `olafhartong/sysmon-modular` (Olaf Hartong); licence text (`license.md`) @ `a45dedb13a43c0d8ea1fc6b580a0ac396fa74457` | MIT | backend: Network security's Sysmon settings, `aios_common/platforms/network-sysmon.xml`, built from its approach (ADR 0020) |
 | `third-party/whisper.cpp-LICENSE.txt` | `ggml-org/whisper.cpp` @ `d1be6fde11ac6e0407606b4e42fe72d34add8037` (release v1.9.5, `build/whisper/manifest.json`) | MIT | installer: `resources/whisper/` (CPU + Vulkan whisper-server, ADR 0016) |
 
 The whole `licenses/` folder is copied into the installer as `resources/licenses/`

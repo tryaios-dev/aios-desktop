@@ -19,13 +19,16 @@ reviewed set of SigmaHQ rules, each finding naming the rule's author). `arbaz07`
   "User Shell Folders" key), so a folder OneDrive moved is found where it is. Names such as
   `%USERPROFILE%`, `%HOMEDRIVE%` or `%OneDrive%` are filled in with the person's own values (the
   profile list and their environment keys, by SID), never the administrator's the script runs as.
-  Each must then be a full local path with nothing Sysmon could read as more; one that is not is
-  not watched, and the record names it (`folders_unread`) so the card can say so. The record keeps
+  Each must then be a full local path with nothing Sysmon could read as more, inside the person's
+  own folder (`ProfileImagePath` in the profile list, which only administrators can change) and not
+  that folder itself. Any program the person runs can change their own settings, so a Desktop set
+  to `C:\Users` or `C:\Windows` is never watched. One that fails either check is not watched, and
+  the record names it (`folders_unread`) so the card can say so. The record keeps
   the folders (`folders`) only once AIOS's own Sysmon settings, which name them, are installed: with
   the company's Sysmon, or none, no folder is watched and the card says why. A record from before
   folders were watched (no `folders`) makes the card ask for administrator mode to be switched off
-  and on again. A record with other folders, or other paths, is refused like any other change AIOS
-  did not write.
+  and on again. A record with other folders, or paths outside the person's own folder, is refused like
+  any other change AIOS did not write.
 - **Sysmon notes file changes there, and nothing else about files.** `network-sysmon.xml` ships
   with an empty `aios-folders` group: as shipped, nothing about files is logged. The script adds
   the three folders ("begin with") to event 11 (a file made or overwritten) and event 26 (a file
@@ -35,8 +38,9 @@ reviewed set of SigmaHQ rules, each finding naming the rule's author). `arbaz07`
   company runs is read as it is: its own settings decide what it logs.
 - **The collector keeps counts, never names (R11).** `network-logs.ps1` gets the folders from the
   record and turns each file event into which folder it was in and whether the file was made or
-  deleted, with the log's record number so two changes alike in every other field still count
-  twice; the file's name never leaves the script. Sysmon's own log does name the files, as
+  deleted, with the log's record number. Two changes alike in every other field still count
+  twice, and one read twice counts once: the same number and time (a cleared log numbers from 1
+  again, so the number alone is not enough); the file's name never leaves the script. Sysmon's own log does name the files, as
   Windows keeps it; the approval screen says so.
 - **The rule (F9).** `folder_burst`: one program made, overwrote or deleted 100 or more files in
   the watched folders within 2 minutes. The finding keeps the program, the folders, how many were

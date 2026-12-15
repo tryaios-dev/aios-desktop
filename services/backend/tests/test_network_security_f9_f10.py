@@ -180,6 +180,14 @@ def test_f9_two_changes_alike_but_for_their_log_number_count_twice() -> None:
     assert len(watch.keep_recent(Recent(), pair).sign_ins) == 2
 
 
+def test_f9_a_cleared_log_numbering_again_from_1_keeps_both_entries() -> None:
+    (one,) = changes(1)
+    before = one.model_copy(update={"record": 5})
+    after_clear = one.model_copy(update={"record": 5, "at": one.at + timedelta(minutes=3)})
+    kept = watch.keep_recent(watch.keep_recent(Recent(), (), [before]), (), [after_clear])
+    assert len(kept.file_changes) == 2
+
+
 def test_f9_the_logs_give_each_entry_its_number() -> None:
     out = parse_logs(
         {
@@ -254,6 +262,25 @@ def test_f9_the_folders_are_found_with_the_persons_own_names_and_kept_only_when_
         "$r.folders = $folders.found"
     )
     assert on.count("$r.folders = ") == 1
+
+
+def test_f9_only_folders_inside_the_persons_own_folder_are_watched() -> None:
+    """Desktop, Documents and Pictures come from the person's own settings, which any program
+    they run can change: one pointing at C:\\Users or C:\\Windows is not watched. Their own
+    folder comes from the list only administrators can change."""
+    admin = ADMIN_SCRIPT.read_text(encoding="ascii")
+    inside = admin[admin.index("function InProfile") : admin.index("function UserNames")]
+    assert "[System.IO.Path]::GetFullPath($path)" in inside  # "..\\.." resolved first
+    assert "$full.StartsWith($root + '\\', [System.StringComparison]::OrdinalIgnoreCase)" in inside
+    assert "$full.Length -gt $root.Length + 1" in inside  # not the person's folder itself
+    own = admin[admin.index("function ProfileOf") : admin.index("function InProfile")]
+    assert "ProfileList\\$sid" in own and "'ProfileImagePath'" in own
+    folders = admin[admin.index("function Folders") : admin.index("function SysmonConfig")]
+    assert "$own = ProfileOf $UserSid" in folders and "if (InProfile $path $own)" in folders
+    # A record naming a folder outside the person's own folder is refused.
+    load = admin[admin.index("function LoadRecord") : admin.index("function ChannelAccess")]
+    assert "$own = ProfileOf ([string]$r.user)" in load
+    assert "($own -and -not (InProfile ([string]$p.Value) $own))" in load
 
 
 def test_f9_the_scripts_find_the_folders_once_and_never_pass_a_file_name() -> None:

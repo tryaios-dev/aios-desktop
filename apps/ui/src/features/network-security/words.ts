@@ -37,6 +37,9 @@ export const DOES_NOT_DO = [
   'It is not antivirus. It does not look for harmful programs, and they can hide from it.',
   'It is not DDoS protection. It blocks nothing. It only reads.',
   'It checks at intervals while AIOS is open, so a short connection between two checks can be missed. It reads connections a program makes, not the short messages some programs send without one.',
+  'It does not read what programs send. Most of it is encrypted, so it sees where a program connects, not what it says.',
+  'It sees only this computer, not the other devices on your network.',
+  'A harmful program running as administrator can switch off or clear the logs that administrator mode reads, and what happens while they are off is not seen.',
 ]
 
 /** The four things a check reads, in the order it reads them. */

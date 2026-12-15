@@ -53,7 +53,7 @@ export interface NetworkText {
   /** Who can open a folder, named by the account's SID (the same in every language). */
   accounts: Record<string, string>;
   /** Why something could not be read, by the backend's reason code. */
-  reasons: { needs_administrator: string; access_denied: string; not_this_os: string; timeout: string; failed: string; not_on: string };
+  reasons: { needs_administrator: string; access_denied: string; not_this_os: string; timeout: string; failed: string; not_on: string; overwritten: string };
   /** Version 2, administrator mode: the logs the OS writes, and the changes the one approval makes. */
   admin: {
     /** Each log, as the OS names it. */
@@ -127,6 +127,8 @@ const WINDOWS: PlatformText = {
       timeout: "Windows did not answer in time. The next check tries again.",
       failed: "Windows answered with an error. The next check tries again.",
       not_on: "Administrator mode is off, or Windows does not write this log here.",
+      overwritten:
+        "Windows deleted some of its oldest entries to make room before AIOS read them, so those were not checked. The next check reads on from here.",
     },
     admin: {
       logs: {
@@ -140,14 +142,14 @@ const WINDOWS: PlatformText = {
       ],
       signInPage: "Settings › Accounts › Sign-in options",
       everyProgram:
-        "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. Switching off takes it back.",
+        "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. The activity log holds the names of files made or deleted in your Desktop, Documents and Pictures folders. Switching off takes it back.",
       folders: { desktop: "Desktop", documents: "Documents", pictures: "Pictures" },
       foldersOff: {
         update: "Not yet. Switch administrator mode off and on again to watch them.",
         not_read: "None, because the activity log is not being read.",
         company: "None. Your organisation's Sysmon is read as it is, and AIOS adds no folders to it.",
       },
-      foldersUnread: "not watched: Windows did not say where it keeps it.",
+      foldersUnread: "not watched: Windows did not say where it is, or it is outside your user folder.",
       patterns: {
         remote_access: "reached a remote-access service, such as AnyDesk or TeamViewer, and is not a browser.",
         file_sharing: "reached a file-sharing site often used to take files away, such as MEGA.",

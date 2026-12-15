@@ -98,8 +98,12 @@ function LoadRecord {
   }
   if ($r.audit -and [string]$r.audit.before -notin @('No Auditing', 'Success')) { throw "record" }
   if ($r.folders) {
+    $own = ProfileOf ([string]$r.user)
     foreach ($p in $r.folders.PSObject.Properties) {
-      if ($p.Name -notin $folderKinds -or [string]$p.Value -notmatch $folderPattern) { throw "record" }
+      # Outside the person's own folder: not a record AIOS wrote. With that folder gone (the
+      # account removed), only the shape is checked, so switching off still works.
+      if ($p.Name -notin $folderKinds -or [string]$p.Value -notmatch $folderPattern -or
+          ($own -and -not (InProfile ([string]$p.Value) $own))) { throw "record" }
     }
   }
   foreach ($k in @($r.folders_unread)) {
@@ -124,6 +128,26 @@ function GrantRead($log) {
   return $log
 }
 
+# Where Windows keeps this person's own folder (C:\Users\<name>), from the list only
+# administrators can change; $null if it is not there.
+function ProfileOf($sid) {
+  $list = $hklm.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid", $false)
+  if (-not $list) { return $null }
+  try { $path = [string]$list.GetValue('ProfileImagePath') } finally { $list.Close() }
+  if ($path -notmatch $folderPattern) { return $null }
+  return $path.TrimEnd('\')
+}
+
+# Whether $path is a folder inside $root, the person's own folder (not that folder itself). The person's own settings
+# say where Desktop, Documents and Pictures are, and any program they run can change those, so a
+# folder outside their own folder (C:\Users, C:\Windows) is never watched.
+function InProfile($path, $root) {
+  if (-not $path -or -not $root -or $path -notmatch $folderPattern) { return $false }
+  try { $full = [System.IO.Path]::GetFullPath($path).TrimEnd('\') } catch { return $false }
+  return $full.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase) -and
+    $full.Length -gt $root.Length + 1
+}
+
 # This person's own environment names (%USERPROFILE%, %HOMEDRIVE%, %OneDrive%...), read from
 # their settings by SID: this script runs as an administrator, whose own values may differ.
 function UserNames {
@@ -139,8 +163,8 @@ function UserNames {
       }
     } finally { $key.Close() }
   }
-  $list = $hklm.OpenSubKey("SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$UserSid", $false)
-  if ($list) { try { $names['USERPROFILE'] = [string]$list.GetValue('ProfileImagePath') } finally { $list.Close() } }
+  $own = ProfileOf $UserSid
+  if ($own) { $names['USERPROFILE'] = $own }
   # Names that are the same for everyone on this computer.
   foreach ($n in @('SystemDrive', 'SystemRoot', 'PUBLIC')) {
     if (-not $names.ContainsKey($n)) { $names[$n] = [Environment]::GetEnvironmentVariable($n, 'Machine') }
@@ -162,12 +186,13 @@ function Expand($path, $names) {
   return $path
 }
 
-# This person's Desktop, Documents and Pictures, wherever Windows keeps them (OneDrive may have
-# moved them): from their own settings, found by SID. One whose place cannot be read is listed
-# in "unread" and not watched.
+# This person's Desktop, Documents and Pictures, wherever Windows keeps them inside their own
+# folder (OneDrive may have moved them): from their own settings, found by SID. One whose place
+# cannot be read, or is outside their own folder, is listed in "unread" and not watched.
 function Folders {
   $out = [ordered]@{ found = [ordered]@{}; unread = @() }
   $names = UserNames
+  $own = ProfileOf $UserSid
   $shell = [Microsoft.Win32.Registry]::Users.OpenSubKey(
     "$UserSid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", $false)
   try {
@@ -178,7 +203,7 @@ function Folders {
         if ($raw) { $path = Expand ([string]$raw) $names }
       }
       if ($path) { $path = $path.TrimEnd('\') }
-      if ($path -and $path -match $folderPattern) { $out.found[$pair[0]] = $path }
+      if (InProfile $path $own) { $out.found[$pair[0]] = [System.IO.Path]::GetFullPath($path).TrimEnd('\') }
       else { $out.unread += $pair[0] }
     }
   } finally { if ($shell) { $shell.Close() } }

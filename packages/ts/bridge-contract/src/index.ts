@@ -430,7 +430,7 @@ export const NetworkSnapshot = z.object({
   unchecked: z.array(
     z.object({
       part: NetworkPart,
-      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed", "not_on"]),
+      reason: z.enum(["needs_administrator", "access_denied", "not_this_os", "timeout", "failed", "not_on", "overwritten"]),
       item: z.string().nullish(),
     }),
   ),

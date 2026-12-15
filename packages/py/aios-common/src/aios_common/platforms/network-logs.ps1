@@ -42,20 +42,20 @@ function One($log, $filter, [switch]$Oldest) {
 # When a record was written, as a number that compares exactly.
 function Stamp($e) { return [string]$e.TimeCreated.ToUniversalTime().ToFileTimeUtc() }
 
-# Events after the record last read ($after, written at $at), oldest first; the first time, those
-# of the last day. A log cleared since then numbers its records from 1 again, so the last day is
-# read again when the record AIOS read last is no longer there as it was: the newest record is
-# below it, or the record with its number was written at another time (cleared, and filled past
-# it before this read). A log that filled up and overwrote records AIOS had not read yet (its
-# oldest record is past where AIOS read up to) is read from its oldest, and that is said ("more").
-function Events($name, $log, $ids, $after, $at) {
+# Events after the record last read ($after, written at $at) up to $top, the log's newest record
+# when this read began, oldest first; the first time, those of the last day. A log cleared since
+# then numbers its records from 1 again, so the last day is read again when the record AIOS read
+# last is no longer there as it was: the newest record is below it, or the record with its number
+# was written at another time (cleared, and filled past it before this read). A log that filled up
+# and overwrote records AIOS had not read yet (its oldest record is past where AIOS read up to) is
+# read from its oldest, and that is said ("lost").
+function Events($name, $log, $ids, $after, $at, $top) {
   $which = ($ids | ForEach-Object { "EventID=$_" }) -join ' or '
   $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'
   if ("$after" -match '^\d+$') {
     $since = "EventRecordID > $after"
-    $newest = One $log '*'
     $oldest = One $log '*' -Oldest
-    if ($newest.Count -and $newest[0].RecordId -lt [long]$after) {
+    if ($top.RecordId -lt [long]$after) {
       $since = 'TimeCreated[timediff(@SystemTime) <= 86400000]'  # cleared
     } elseif ($oldest.Count -and $oldest[0].RecordId -gt [long]$after + 1) {
       $out["${name}_lost"] = $true  # overwritten before it was read
@@ -66,8 +66,9 @@ function Events($name, $log, $ids, $after, $at) {
       }
     }
   }
+  $upTo = "EventRecordID <= $($top.RecordId)"
   try {
-    return @(Get-WinEvent -LogName $log -FilterXPath "*[System[($which) and $since]]" `
+    return @(Get-WinEvent -LogName $log -FilterXPath "*[System[($which) and $since and $upTo]]" `
       -MaxEvents ($max + 1) -Oldest)
   } catch [System.Exception] {
     if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return @() }
@@ -86,12 +87,24 @@ function Read($name, $log, $ids, $shape) {
       $out["${name}_error"] = 'not_on'
       return
     }
-    $found = Events $name $log $ids $in.$name $in."${name}_at"
-    $out["${name}_more"] = $found.Count -gt $max -or $out["${name}_lost"] -eq $true
+    $top = One $log '*'
+    if (-not $top.Count) {  # an empty log: nothing to read, the position stays
+      $out[$name] = @()
+      $out["${name}_last"] = [string]$in.$name
+      $out["${name}_at"] = [string]$in."${name}_at"
+      return
+    }
+    $found = Events $name $log $ids $in.$name $in."${name}_at" $top[0]
+    $cut = $found.Count -gt $max
+    $out["${name}_more"] = $cut
     $found = @($found | Select-Object -First $max)
     $out[$name] = @(foreach ($e in $found) { & $shape $e (Fields $e) })
-    $out["${name}_last"] = if ($found.Count) { [string]$found[-1].RecordId } else { [string]$in.$name }
-    $out["${name}_at"] = if ($found.Count) { Stamp $found[-1] } else { [string]$in."${name}_at" }
+    # Where the next read starts: the newest record checked, matching or not, so a log with no
+    # matching entries for a long time does not fall behind its own oldest record. When the read
+    # was cut, the last record kept, so the rest are read next time.
+    $next = if ($cut) { $found[-1] } else { $top[0] }
+    $out["${name}_last"] = [string]$next.RecordId
+    $out["${name}_at"] = Stamp $next
   } catch { $out["${name}_error"] = Why $_ }
 }
 $out = [ordered]@{}

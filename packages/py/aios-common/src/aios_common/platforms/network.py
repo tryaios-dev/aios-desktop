@@ -38,6 +38,7 @@ Reason = Literal[
     "timeout",  # Windows did not answer in time
     "failed",  # Windows answered with an error
     "not_on",  # a log administrator mode did not switch on (or it is off)
+    "overwritten",  # a full log deleted entries before AIOS read them
 ]
 
 # Enough for any real computer; a computer with more still gets a check, cut at these.
