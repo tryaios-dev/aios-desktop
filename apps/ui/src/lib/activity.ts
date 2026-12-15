@@ -227,7 +227,18 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
       return { ...base, kind: 'knowledge', what }
     }
     case 'knowledge_removed':
+      // A saved result has no original (v1.1 R21); the conversation it came from is not changed.
+      if (p.kind === 'saved-result') return { ...base, kind: 'knowledge', what: 'Removed a saved result from your secure knowledge. The conversation was not changed' }
       return { ...base, kind: 'knowledge', what: 'Removed a document from your secure knowledge. The original was not touched', about: typeof p.collection === 'string' ? p.collection : undefined }
+    case 'knowledge_saved': {
+      // Ids and counts only (R22): no title, summary or address.
+      const thing = p.kind === 'answer' ? 'an answer' : 'a conversation'
+      const sources = typeof p.sources === 'number' ? p.sources : 0
+      const what = `${p.update ? 'Updated the saved result of' : 'Saved'} ${thing} to your secure knowledge, with ${pluralise(sources, 'source')}. Written on this computer`
+      return { ...base, kind: 'knowledge', what }
+    }
+    case 'knowledge_saved_edited':
+      return { ...base, kind: 'knowledge', what: 'Edited a saved result in your secure knowledge' }
     case 'skill_installed': {
       const s = skillOf(p)
       return { ...base, kind: 'extending', what: `Added the skill ${s ? `\u201c${s.name}\u201d` : ''} to your AI. AIOS checked it first`.replace('  ', ' '), about: s?.publisher }

@@ -9,10 +9,17 @@ from sqlalchemy.orm import Session
 from aios_backend.apps.knowledge.passages import Hit, Piece
 from db import outbox
 from db.models import (
+    Conversation,
     KnowledgeCollectionSummary,
     KnowledgeDoc,
     KnowledgePassage,
     KnowledgeScope,
+    Message,
+    MessageSource,
+    Project,
+    SavedResult,
+    SavedResultSource,
+    WebSearch,
 )
 
 record_event = outbox.record
@@ -159,3 +166,121 @@ def docs_of_format_before(session: Session, text_format: int, limit: int) -> Seq
     return session.scalars(
         select(KnowledgeDoc).where(KnowledgeDoc.text_format < text_format).limit(limit)
     ).all()
+
+
+# ------------------------------------------------------------------ saved results (v1.1)
+def conversation(session: Session, conversation_id: str) -> Conversation | None:
+    return session.get(Conversation, conversation_id)
+
+
+def project_name(session: Session, project_id: str | None) -> str:
+    project = session.get(Project, project_id) if project_id else None
+    return project.name if project is not None else ""
+
+
+def messages(session: Session, conversation_id: str) -> Sequence[Message]:
+    return session.scalars(
+        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.position)
+    ).all()
+
+
+def complete_count(session: Session, conversation_id: str) -> int:
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(Message.conversation_id == conversation_id, Message.status == "complete")
+        )
+        or 0
+    )
+
+
+def answer_sources(
+    session: Session, message_ids: Sequence[str]
+) -> list[tuple[MessageSource, str, str | None]]:
+    """The passages the answers were written from, with each file's name and group, in order."""
+    if not message_ids:
+        return []
+    rows = session.execute(
+        select(MessageSource, KnowledgeDoc.name, KnowledgeDoc.group_key)
+        .join(KnowledgeDoc, KnowledgeDoc.id == MessageSource.doc_id)
+        .where(MessageSource.message_id.in_(message_ids))
+        .order_by(MessageSource.message_id, MessageSource.n)
+    ).all()
+    return [(s, name, group) for s, name, group in rows]
+
+
+def web_searches(session: Session, message_ids: Sequence[str]) -> Sequence[WebSearch]:
+    if not message_ids:
+        return []
+    return session.scalars(
+        select(WebSearch)
+        .where(WebSearch.message_id.in_(message_ids))
+        .order_by(WebSearch.created_at, WebSearch.id)
+    ).all()
+
+
+def saved_result(session: Session, doc_id: str) -> SavedResult | None:
+    return session.get(SavedResult, doc_id)
+
+
+def saved_for_conversation(session: Session, conversation_id: str) -> SavedResult | None:
+    """The one saved result of a conversation (B21: Update keeps one)."""
+    return session.scalars(
+        select(SavedResult).where(
+            SavedResult.conversation_id == conversation_id, SavedResult.kind == "conversation"
+        )
+    ).first()
+
+
+def saved_for_answer(session: Session, message_id: str) -> SavedResult | None:
+    return session.scalars(
+        select(SavedResult).where(
+            SavedResult.message_id == message_id, SavedResult.kind == "answer"
+        )
+    ).first()
+
+
+def saved_sources(session: Session, saved_id: str) -> Sequence[SavedResultSource]:
+    return session.scalars(
+        select(SavedResultSource)
+        .where(SavedResultSource.saved_id == saved_id)
+        .order_by(SavedResultSource.id)
+    ).all()
+
+
+def replace_saved_sources(session: Session, saved_id: str, rows: list[SavedResultSource]) -> None:
+    session.execute(delete_(SavedResultSource).where(SavedResultSource.saved_id == saved_id))
+    session.add_all(rows)
+    session.flush()
+
+
+def saved_links(session: Session, doc_id: str) -> int:
+    """How many saved results name this document as a source (C16)."""
+    return int(
+        session.scalar(
+            select(func.count(func.distinct(SavedResultSource.saved_id))).where(
+                SavedResultSource.doc_id == doc_id
+            )
+        )
+        or 0
+    )
+
+
+def saved_by_doc(session: Session) -> dict[str, SavedResult]:
+    """Every saved result, by its document (the library list, F20)."""
+    return {r.doc_id: r for r in session.scalars(select(SavedResult))}
+
+
+def newest_in_group(session: Session, group_key: str) -> KnowledgeDoc | None:
+    """The newest ready document of a group of copies and versions (C17)."""
+    return session.scalars(
+        select(KnowledgeDoc)
+        .where(KnowledgeDoc.group_key == group_key, KnowledgeDoc.status == "ready")
+        .order_by(
+            func.coalesce(
+                KnowledgeDoc.doc_date, KnowledgeDoc.file_date, KnowledgeDoc.created_at
+            ).desc()
+        )
+        .limit(1)
+    ).first()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileText, LibraryBig, MonitorSmartphone, X } from 'lucide-react'
+import { BookmarkCheck, FileText, LibraryBig, MonitorSmartphone, X } from 'lucide-react'
 import type { KnowledgeCheck } from '@aios/bridge-contract'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -98,22 +98,29 @@ function day(iso: string): string {
 
 function SourceChip({ source, onRemove }: { source: Source; onRemove?: () => void }) {
   const body = source.text.split('\n').slice(1).join('\n').trim() || source.text
+  // A saved conversation or answer names itself, with the day it was saved (v1.1 F21, R16).
+  const saved = source.kind === 'Saved result'
+  const Icon = saved ? BookmarkCheck : FileText
+  const where = saved ? (source.date ? day(source.date) : source.place) : source.place
   return (
     <li className="inline-flex h-6 max-w-full items-center rounded-sm border border-line-soft bg-paper-raised text-2xs leading-none text-ink-soft">
       <Popover>
         <PopoverTrigger asChild>
-          <button type="button" className="inline-flex h-full min-w-0 items-center gap-1 px-1.5 hover:text-ink" aria-label={`Source ${source.n}: ${source.name}, ${source.place}. Open the passage`}>
+          <button type="button" className="inline-flex h-full min-w-0 items-center gap-1 px-1.5 hover:text-ink" aria-label={`Source ${source.n}: ${saved ? 'saved result ' : ''}${source.name}, ${where}. Open the passage`}>
             <span className="font-mono font-semibold text-green-dark tabular">{source.n}</span>
-            <FileText className="size-3 shrink-0 text-ink-50" strokeWidth={1.75} aria-hidden />
+            <Icon className={cn('size-3 shrink-0', saved ? 'text-green' : 'text-ink-50')} strokeWidth={1.75} aria-hidden />
+            {saved && <span className="shrink-0 text-ink-50">Saved result ·</span>}
             <span className="max-w-56 truncate leading-4">{source.name}</span>
-            <span className="shrink-0 text-ink-50">· {source.place}</span>
+            <span className="shrink-0 text-ink-50">· {where}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="max-h-80 w-[min(480px,calc(100vw-2rem))] overflow-y-auto">
           <div className="label-mono mb-1">
-            [{source.n}] {source.name} · {source.place}
-            {source.date ? ` · ${day(source.date)} (${source.date_kind ?? 'date'})` : ''}
+            [{source.n}] {saved ? 'Saved result · ' : ''}
+            {source.name} · {source.place}
+            {source.date ? ` · ${day(source.date)} (${saved ? 'saved' : (source.date_kind ?? 'date')})` : ''}
           </div>
+          {saved && <p className="mb-1 text-2xs text-ink-50">Saved from an earlier conversation into your knowledge. Not a document you added.</p>}
           <p className="whitespace-pre-wrap text-sm leading-5 text-ink">{body}</p>
         </PopoverContent>
       </Popover>

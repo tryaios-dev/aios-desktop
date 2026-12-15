@@ -6,7 +6,7 @@
  *
  * Not in the backend yet, so refused with a plain message and nothing changed: resources.
  */
-import { errorCode, type FolderPreview, type MaskChoice, type MaskPreview, type MaskPreviewInput, type MaskRecord, type MaskingSettings, type MaskingTerm, type MediaCreate, type MediaItem, type PackageFile, type SkillFileCheck } from '@aios/bridge-contract'
+import { errorCode, type FolderPreview, type MaskChoice, type MaskPreview, type MaskPreviewInput, type MaskRecord, type MaskingSettings, type MaskingTerm, type MediaCreate, type MediaItem, type PackageFile, type SavedDraft, type SavedInput, type SavedPatch, type SavedResult, type SkillFileCheck } from '@aios/bridge-contract'
 import { bridge } from '@/bridge'
 import {
   applySettings,
@@ -1022,6 +1022,52 @@ export const api = {
       } catch (err) {
         reportFailure(err, 'Not changed')
         return null
+      }
+    },
+    /** Save to my knowledge (v1.1): what the save window shows. The local AI writes the summary;
+     * nothing is stored (R14). ``messageId``: one answer (F19). Throws, so the window can say why. */
+    savedDraft: (conversationId: string, messageId?: string): Promise<SavedDraft> => bridge().knowledge.savedDraft(conversationId, messageId),
+    /** Save, or Update the earlier save (B21); the conversation, its answers and the library follow. */
+    save: async (input: SavedInput): Promise<SavedResult | null> => {
+      try {
+        const out = await bridge().knowledge.save(input)
+        const conv = useStore.getState().conversations.find((c) => c.id === input.conversation_id)
+        await Promise.all([
+          refreshConversations(conv ? [conv.project_id] : undefined),
+          loadMessages(input.conversation_id),
+          refreshKnowledge(),
+          refreshEvents(),
+        ]).catch(() => undefined)
+        return out
+      } catch (err) {
+        reportFailure(err, 'Not saved to your knowledge')
+        return null
+      }
+    },
+    saved: async (docId: string): Promise<SavedResult | null> => {
+      try {
+        return await bridge().knowledge.saved(docId)
+      } catch {
+        return null
+      }
+    },
+    /** Edit a saved result's title or summary in the library (F24). */
+    editSaved: async (docId: string, patch: SavedPatch): Promise<SavedResult | null> => {
+      try {
+        const out = await bridge().knowledge.editSaved(docId, patch)
+        await Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        return out
+      } catch (err) {
+        reportFailure(err, 'Not changed')
+        return null
+      }
+    },
+    /** How many saved results name a document as a source (C16); 0 when it cannot be read. */
+    savedLinks: async (docId: string): Promise<number> => {
+      try {
+        return await bridge().knowledge.savedLinks(docId)
+      } catch {
+        return 0
       }
     },
   },

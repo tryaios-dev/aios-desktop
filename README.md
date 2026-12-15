@@ -53,7 +53,7 @@ Windows 11, PowerShell. No admin rights needed except where winget asks.
 | Git | any | |
 | Node.js | **22** (pinned in `.nvmrc`) | Node 23+ breaks Electron's install; `pnpm` refuses other versions |
 | pnpm | 9.12.0 | Comes from corepack (pinned in `package.json`) |
-| uv | latest | Installs Python 3.12 and the Python packages |
+| uv | 0.12.22 or newer (`required-version` in `pyproject.toml`) | Installs Python 3.12 and the Python packages |
 
 ```powershell
 # Git
@@ -80,6 +80,9 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 uv --version
 uv python install 3.12
 ```
+
+uv older than 0.12.22 refuses to run in this repository. Upgrade it with `uv self update`, or with
+`winget upgrade --id astral-sh.uv -e` if you installed it through WinGet.
 
 No fnm? Install Node **22** LTS from https://nodejs.org instead. Check with `node -v`.
 

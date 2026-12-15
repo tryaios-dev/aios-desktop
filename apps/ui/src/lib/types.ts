@@ -60,6 +60,8 @@ export interface Conversation {
   moves?: ProviderDivider[]
   /** Search the web, on for this conversation only (F1). Missing: off. */
   web_search?: boolean
+  /** Saved to My secure knowledge (v1.1 F22): when, and how many messages came after (F23). */
+  saved?: { doc_id: string; at: string; newer: number } | null
 }
 
 export interface ProviderDivider {
@@ -108,6 +110,8 @@ export interface Message {
   knowledge?: AnswerKnowledge | null
   /** The passages it was written from (file and place), each with its number. */
   sources?: Source[]
+  /** This answer saved on its own to My secure knowledge (v1.1 F19). */
+  saved_doc_id?: string | null
 }
 
 export interface Summary {
@@ -256,6 +260,9 @@ export type EventType =
   | 'knowledge_scope_changed'
   | 'knowledge_check_started'
   | 'knowledge_check_ended'
+  /* My secure knowledge v1.1 (Save to my knowledge). Proposed, like the ones above. */
+  | 'knowledge_saved'
+  | 'knowledge_saved_edited'
   | 'skill_installed'
   | 'skill_removed'
   | 'resource_linked'
@@ -491,6 +498,17 @@ export interface KnowledgeDoc {
   read_in_full?: boolean
   parts_read?: number
   parts?: number
+  /** A saved conversation or answer (v1.1 F20): where it came from. */
+  saved?: {
+    kind: 'conversation' | 'answer'
+    project_id?: string | null
+    project_name: string
+    conversation_id?: string | null
+    conversation_title: string
+    message_id?: string | null
+    conversation_deleted: boolean
+    covers: number
+  }
 }
 
 export interface SkillEntry {

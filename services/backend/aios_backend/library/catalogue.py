@@ -10,7 +10,7 @@ Only names and dates are read here; nothing is logged.
 """
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}$")
 _VERSION = re.compile(r"(?i)(?<![a-z])(?:v|ver|version|rev)[ ._-]?(\d+(?:\.\d+){0,2})(?![\d])")
@@ -62,6 +62,17 @@ def version_key(version: str | None) -> tuple[int, ...]:
     if not version:
         return ()
     return tuple(int(p) for p in version.split(".") if p.isdigit())
+
+
+SAVED_RESULT = "Saved result"  # the kind of a saved result (``saving.SAVED_KIND``)
+SAVED_COLLECTION = "Saved from conversations"  # where saved results are kept
+
+
+def shown_day(when: datetime, kind: str | None) -> date:
+    """The day a source is shown with. A saved result was saved at a moment, so its day is the
+    day on this computer (found in testing: saved at 02:30 on 15 Dec, the chip said 14 Dec,
+    the UTC day). A document's date stays the calendar day it is (C3)."""
+    return when.astimezone().date() if kind == SAVED_RESULT else when.date()
 
 
 def as_utc(when: datetime | None) -> datetime | None:

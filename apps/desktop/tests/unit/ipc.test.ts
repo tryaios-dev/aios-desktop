@@ -132,3 +132,38 @@ describe("backend client", () => {
     await expect(new BackendClient(1, "t").request("GET", "/settings")).rejects.toThrow(/^backend_500$/);
   });
 });
+
+describe("Save to my knowledge", () => {
+  const DRAFT = {
+    kind: "conversation",
+    conversation_id: "c1",
+    message_id: null,
+    title: "Notice periods",
+    summary: { asked: "A", concluded: "B", decided: "", still_open: "" },
+    summary_state: "written",
+    flagged: [],
+    answers: [],
+    sources: [],
+    messages: 200,
+    project_name: "Contracts",
+    saved: null,
+  };
+
+  it("waits for the summary as long as the AI works (found in T25: 200 messages, ~6 minutes)", async () => {
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const request = vi.fn();
+    const requestLong = vi.fn(async () => DRAFT);
+    const backend = { apiPort: 1, client: { request, requestLong } } as never;
+    await expect(handlers["knowledge.savedDraft"]!(backend, "c1")).resolves.toMatchObject({ messages: 200 });
+    expect(requestLong).toHaveBeenCalledWith("POST", "/knowledge/saved/draft", { conversation_id: "c1", message_id: null });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("refuses an id that could change the path before the backend", async () => {
+    const { handlers } = await import("../../src/main/ipc/index.js");
+    const requestLong = vi.fn();
+    const backend = { apiPort: 1, client: { request: vi.fn(), requestLong } } as never;
+    await expect(handlers["knowledge.savedDraft"]!(backend, "../settings")).rejects.toThrow();
+    expect(requestLong).not.toHaveBeenCalled();
+  });
+});

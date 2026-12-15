@@ -170,6 +170,20 @@ export const KnowledgeDoc = z.object({
   read_in_full: z.boolean().optional(),
   parts_read: z.number().int().optional(),
   parts: z.number().int().optional(),
+  /** A saved conversation or answer (v1.1 F20): where it came from. */
+  saved: z
+    .object({
+      kind: z.enum(["conversation", "answer"]),
+      project_id: z.string().nullable().optional(),
+      project_name: z.string(),
+      conversation_id: z.string().nullable().optional(),
+      conversation_title: z.string(),
+      message_id: z.string().nullable().optional(),
+      conversation_deleted: z.boolean(),
+      covers: z.number().int(),
+    })
+    .nullable()
+    .optional(),
 });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
 
@@ -217,6 +231,108 @@ export const LibraryProgress = z.object({
   failed: z.number().int(),
 });
 export type LibraryProgress = z.infer<typeof LibraryProgress>;
+
+/** Save to my knowledge (My secure knowledge v1.1): the summary under its four headings (F15). */
+const SummaryField = z.string().max(4_000);
+export const SavedSummary = z.object({
+  asked: SummaryField,
+  concluded: SummaryField,
+  decided: SummaryField,
+  still_open: SummaryField,
+});
+export type SavedSummary = z.infer<typeof SavedSummary>;
+
+/** An answer of the conversation with its question, kept in full when ticked (F16). */
+export const SavedAnswer = z.object({
+  message_id: z.string(),
+  question: z.string(),
+  answer: z.string(),
+  kept: z.boolean().optional(),
+});
+export type SavedAnswer = z.infer<typeof SavedAnswer>;
+
+/** A source of the result (F17, F18): a library document (linked, never copied) or a web page (its
+ * title and address only). ``key`` names it in a save. */
+export const SavedSource = z.object({
+  key: z.string(),
+  kind: z.enum(["document", "web"]),
+  name: z.string(),
+  doc_id: z.string().nullable().optional(),
+  places: z.array(z.string()).optional(),
+  passages: z.number().int().optional(),
+  url: z.string().nullable().optional(),
+  service: z.string().nullable().optional(),
+  date: z.string().nullable().optional(),
+  words: z.string().nullable().optional(),
+  ticked: z.boolean().optional(),
+  link_only: z.boolean().optional(),
+  /** The document was removed from the library later (C16). */
+  removed: z.boolean().optional(),
+  /** C17: a newer version is in the library (its name); the link stays on the one used. */
+  newer_version: z.string().nullable().optional(),
+});
+export type SavedSource = z.infer<typeof SavedSource>;
+
+/** What the save window shows (F14). Nothing is stored until Save (R14). */
+export const SavedDraft = z.object({
+  kind: z.enum(["conversation", "answer"]),
+  conversation_id: z.string(),
+  message_id: z.string().nullable().optional(),
+  title: z.string(),
+  summary: SavedSummary.nullable().optional(),
+  /** written (local AI), kept (the earlier save), no_result (C13), no_local_ai (C15), busy, failed, none (an answer). */
+  summary_state: z.enum(["written", "kept", "no_result", "no_local_ai", "busy", "failed", "none"]),
+  /** Figures, dates and names in the summary that the conversation does not hold (R15). */
+  flagged: z.array(z.string()),
+  answers: z.array(SavedAnswer),
+  sources: z.array(SavedSource),
+  messages: z.number().int(),
+  project_name: z.string().optional(),
+  saved: z.object({ doc_id: z.string(), at: z.string(), newer: z.number().int() }).nullable().optional(),
+});
+export type SavedDraft = z.infer<typeof SavedDraft>;
+
+/** Save or Update (B21): what the person kept in the window. */
+export const SavedInput = z
+  .object({
+    conversation_id: z.string().min(1).max(36),
+    message_id: z.string().min(1).max(36).nullable().optional(),
+    title: z.string().min(1).max(200),
+    summary: SavedSummary.nullable().optional(),
+    summary_edited: z.boolean(),
+    summary_by: z.enum(["aios", "person"]).nullable().optional(),
+    keep: z.array(z.string().min(1).max(36)).max(2_000),
+    sources: z.array(z.string().min(1).max(2_100)).max(2_000),
+  })
+  .strict();
+export type SavedInput = z.infer<typeof SavedInput>;
+
+/** Edit a saved result in the library (F24). */
+export const SavedPatch = z.object({ title: z.string().min(1).max(200), summary: SavedSummary }).partial().strict();
+export type SavedPatch = z.infer<typeof SavedPatch>;
+
+/** A saved result (B14): where it came from, what it says and what it was based on. */
+export const SavedResult = z.object({
+  doc_id: z.string(),
+  kind: z.enum(["conversation", "answer"]),
+  title: z.string(),
+  saved_at: z.string(),
+  updated_at: z.string(),
+  conversation_id: z.string().nullable(),
+  /** C18: the saved result stays when the conversation is deleted; the link back does not. */
+  conversation_deleted: z.boolean(),
+  conversation_title: z.string(),
+  message_id: z.string().nullable(),
+  project_id: z.string().nullable(),
+  project_name: z.string(),
+  summary: SavedSummary.nullable(),
+  summary_by: z.enum(["aios", "person", "none"]),
+  edited: z.boolean(),
+  answers: z.array(SavedAnswer),
+  sources: z.array(SavedSource),
+  covers: z.number().int(),
+});
+export type SavedResult = z.infer<typeof SavedResult>;
 
 /** The search model of the meaning index (B5): pinned files, downloaded on request (R10). */
 export const SearchModel = z.object({
@@ -754,6 +870,8 @@ export const Conversation = z.object({
   ),
   /** Search the web, on for this conversation only (F1): off in every new one. */
   web_search: z.boolean().optional(),
+  /** Saved to My secure knowledge (v1.1 F22): when, and how many messages came after (F23). */
+  saved: z.object({ doc_id: z.string(), at: z.string(), newer: z.number().int() }).nullable().optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
@@ -779,6 +897,8 @@ export const Source = z.object({
   /** The file's own date, else its file date (C6); ``date_kind`` says which. */
   date: z.string().nullable().optional(),
   date_kind: z.string().nullable().optional(),
+  /** The document's kind: "Saved result" for a saved conversation or answer (v1.1 F21). */
+  kind: z.string().nullable().optional(),
 });
 export type Source = z.infer<typeof Source>;
 
@@ -890,6 +1010,8 @@ export const Message = z.object({
   knowledge: AnswerKnowledge.nullable().optional(),
   /** The passages it was written from (F5, R5). */
   sources: z.array(Source).optional(),
+  /** This answer saved on its own to My secure knowledge (v1.1 F19): its saved result. */
+  saved_doc_id: z.string().nullable().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -1621,6 +1743,16 @@ export interface AiosBridge {
     downloadSearchModel(): Promise<SearchModel>;
     /** Where a file dropped on the page is on this computer ("" when it is not a file there). */
     pathOf(file: object): string;
+    /** Save to my knowledge (v1.1): what the save window shows; the local AI writes the summary.
+     * Stores nothing (R14). ``messageId``: one answer (F19). */
+    savedDraft(conversationId: string, messageId?: string): Promise<SavedDraft>;
+    /** Save, or Update the earlier save (B21). */
+    save(input: SavedInput): Promise<SavedResult>;
+    saved(docId: string): Promise<SavedResult>;
+    /** Edit a saved result's title or summary in the library (F24). */
+    editSaved(docId: string, patch: SavedPatch): Promise<SavedResult>;
+    /** How many saved results name a document as a source: said before it is removed (C16). */
+    savedLinks(docId: string): Promise<number>;
   };
   evidence: {
     list(projectId?: string): Promise<EvidenceEvent[]>;

@@ -20,6 +20,7 @@ import { Composer } from './Composer'
 import { StarterList } from './Starters'
 import { SearchCard } from './search/SearchCard'
 import { useKnowledgeUse } from './knowledgeUse'
+import { SaveConversationButton } from './SaveToKnowledge'
 
 export function ChatPane({ conversation, project, onBack }: { conversation: Conversation; project: Project; onBack?: () => void }) {
   const messages = useStoreShallow((s) => s.messages.filter((m) => m.conversation_id === conversation.id))
@@ -168,6 +169,8 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
               </PopoverContent>
             </Popover>
           )}
+          {/* Save to my knowledge (v1.1 F13, F22): on this computer only, whichever model answered. */}
+          <SaveConversationButton conversation={conversation} messages={messages} />
           {messages.length > 0 && <span className="tabular">{pluralise(messages.length, 'message')}</span>}
         </div>
       </div>
