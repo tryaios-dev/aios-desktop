@@ -46,5 +46,7 @@ export function cannotRunReason(entry: CatalogueEntry, hw: Hardware): string | n
   const need = spaceNeededGb(entry)
   if (f?.reason === 'disk') return `Needs ${need} GB of free space. This computer has ${hw.free_disk_gb} GB.`
   if (!f) return 'Not checked on this computer yet.'
-  return `Needs more memory than this computer has (${hw.ram_gb} GB${hw.gpu ? `, and ${hw.gpu.vram_gb} GB on the graphics card` : ''}).`
+  // A display adapter without memory of its own (a VM's, or basic graphics) is not worth naming.
+  const card = hw.gpu && hw.gpu.vram_gb > 0 ? `, and ${hw.gpu.vram_gb} GB on the graphics card` : ''
+  return `Needs more memory than this computer has (${hw.ram_gb} GB${card}).`
 }
