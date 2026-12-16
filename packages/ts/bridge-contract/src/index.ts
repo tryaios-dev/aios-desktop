@@ -1361,7 +1361,7 @@ export const ModelFit = z.object({
   fit: z.enum(["well", "slowly", "no"]),
   runs_on: z.enum(["card", "split", "processor"]).nullable(),
   /** Why it does not run well: drive or memory too small, writes slowly, or slow to start. */
-  reason: z.enum(["disk", "memory", "slow", "first_word"]).nullable(),
+  reason: z.enum(["disk", "memory", "slow", "first_word", "minimum"]).nullable(),
   tokens_per_second: z.number().nullable(),
   first_word_s: z.number().nullable(),
   /** The speed is this computer's speed test, not an estimate. */

@@ -296,7 +296,9 @@ def _suggest(
     from aios_backend.apps.models import fit
 
     gib = 1024**3
-    machine = fit.Machine(ram, int((ram - 0.5) * gib), disk, 8, None, int(card_gb * gib), card_gbs)
+    free = int(card_gb * gib)
+    total = free + gib if free else 0  # the card's memory: about 1 GB more than is free
+    machine = fit.Machine(ram, int((ram - 0.5) * gib), disk, 8, None, free, card_gbs, total)
     found = fit.pick(machine, fit.estimate(machine, catalogue.entries()), lambda e: True)
     return found.entry.id if found else None
 
@@ -377,3 +379,40 @@ def test_a_failed_reading_at_start_up_keeps_the_last_one(
     monkeypatch.setattr(hardware, "detect", unreadable)
     with _restart(settings, db) as again:
         assert again.get("/system/hardware").json()["ram_gb"] == 16
+
+
+# ------------------------------------------------------------------ catalogue minimum
+def test_a_model_below_its_minimum_runs_slowly_and_is_not_suggested(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ornith asks for 16 GB of memory (or an 8 GB card): on 12 GB it can still be chosen by
+    hand, with the reason, but it is not the suggestion."""
+    monkeypatch.setattr(hardware, "detect", lambda disk: _computer(12))
+    hw = client.get("/system/hardware", params={"refresh": True}).json()
+    medium = next(m for m in hw["models"] if m["entry_id"] == MEDIUM)
+    assert medium["runs_on"] == "processor"
+    assert (medium["fit"], medium["reason"]) == ("slowly", "minimum")
+    assert hw["recommended_entry_id"] == SMALL
+
+
+def test_the_latest_speed_test_on_each_build_is_kept(db: Database) -> None:
+    from datetime import UTC, datetime
+
+    from aios_backend.apps.models import repository as repo
+    from aios_backend.apps.models.models import Benchmark
+
+    def run(build: str, tps: float) -> Benchmark:
+        return Benchmark(
+            model_id=SMALL, engine_build=build, tokens_per_second=tps,
+            time_to_first_token_ms=500, run_at=datetime.now(UTC),
+        )  # fmt: skip
+
+    with db.session() as session:
+        for build, tps in (("cpu", 5.0), ("vulkan", 40.0), ("cpu", 6.0)):
+            repo.add(session, run(build, tps))
+        session.flush()
+        found = repo.latest_benchmark_per_build(session)
+        assert [(b.engine_build, b.tokens_per_second) for b in found] == [
+            ("vulkan", 40.0),
+            ("cpu", 6.0),
+        ]

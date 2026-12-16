@@ -219,6 +219,11 @@
           "minimum": 1,
           "maximum": 1024
         },
+        "min_vram_gb": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1024
+        },
         "context_length": {
           "type": "integer",
           "minimum": 512,

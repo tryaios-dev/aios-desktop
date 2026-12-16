@@ -235,7 +235,7 @@ export interface ModelFit {
   entry_id: string
   fit: 'well' | 'slowly' | 'no'
   runs_on: 'card' | 'split' | 'processor' | null
-  reason: 'disk' | 'memory' | 'slow' | 'first_word' | null
+  reason: 'disk' | 'memory' | 'slow' | 'first_word' | 'minimum' | null
   tokens_per_second: number | null
   first_word_s: number | null
   measured: boolean

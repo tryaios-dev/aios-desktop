@@ -9,6 +9,7 @@ from aios_backend.apps.models.engine import GpuDevice
 from aios_backend.apps.models.models import HardwareProfile
 
 GIB = 1024**3
+MIB = 1024**2
 GB = 10**9
 SMALL = "minicpm5-2b-q4_k_m-openbmb-gguf"
 MEDIUM = "ornith-1.5-9b-q4_k_m-ornith-gguf"
@@ -35,8 +36,16 @@ def entry(entry_id: str, **kw: object) -> catalogue.Entry:
     return dataclasses.replace(found, **kw)  # type: ignore[arg-type]
 
 
-def one(m: fit.Machine, e: catalogue.Entry, measured: fit.Measured | None = None) -> fit.Estimate:
+def one(m: fit.Machine, e: catalogue.Entry, *measured: fit.Measured) -> fit.Estimate:
     return next(x for x in fit.estimate(m, [e], measured) if x.entry.id == e.id)
+
+
+def profile(**kw: object) -> HardwareProfile:
+    base: dict[str, object] = {
+        "cpu": "x", "cores": 8, "ram_gb": 32, "gpu_name": None, "vram_gb": None,
+        "gpu_driver_ok": False, "free_disk_gb": 500, "os": "x", "usable_ram_bytes": 31 * GIB,
+    }  # fmt: skip
+    return HardwareProfile(**{**base, **kw})
 
 
 # ------------------------------------------------------------------ budget and fit
@@ -61,20 +70,28 @@ def test_system_memory_is_what_windows_can_use_not_what_is_installed() -> None:
 
 
 def test_built_in_graphics_count_as_system_memory() -> None:
-    row = HardwareProfile(
-        cpu="x", cores=8, ram_gb=32, gpu_name="Radeon", vram_gb=8, gpu_driver_ok=True,
-        free_disk_gb=500, os="x", usable_ram_bytes=24 * GIB, card_free_bytes=8 * GIB,
-        card_integrated=True,
-    )  # fmt: skip
+    row = profile(card_free_bytes=8 * GIB, card_total_bytes=8 * GIB, card_integrated=True)
     assert hardware.machine(row).card_free_bytes == 0
+    assert hardware.machine(row).card_bytes == 0
+
+
+def test_a_device_not_known_to_be_a_separate_card_counts_as_built_in() -> None:
+    """The 2015 laptop: the engine did not say which device was built in, so the Intel graphics
+    (7 GB of the computer's own memory) were taken for the card, and Ornith was suggested."""
+    row = profile(card_free_bytes=7 * GIB, card_total_bytes=8 * GIB, card_integrated=None)
+    assert hardware.machine(row).card_free_bytes == 0
+    unknown = GpuDevice(8889 * MIB, 7055 * MIB, integrated=None)
+    assert hardware.card([unknown]) == (7055 * MIB, 8889 * MIB, True)
 
 
 def test_the_card_is_the_separate_one_with_most_free_memory() -> None:
     built_in = GpuDevice(16 * GIB, 15 * GIB, integrated=True)
     small, big = GpuDevice(4 * GIB, 3 * GIB, False), GpuDevice(8 * GIB, 7 * GIB, False)
-    assert hardware.card([built_in, small, big]) == (7 * GIB, False)
-    assert hardware.card([built_in]) == (15 * GIB, True)
-    assert hardware.card([]) == (0, None)
+    assert hardware.card([built_in, small, big]) == (7 * GIB, 8 * GIB, False)
+    assert hardware.card([built_in]) == (15 * GIB, 16 * GIB, True)
+    assert hardware.card([]) == (0, 0, True)
+    row = profile(card_free_bytes=7 * GIB, card_total_bytes=8 * GIB, card_integrated=False)
+    assert hardware.machine(row).card_bytes == 8 * GIB
 
 
 def test_a_mixture_of_experts_model_moves_its_experts_to_system_memory_first() -> None:
@@ -115,31 +132,91 @@ def test_a_split_model_adds_the_time_on_the_card_and_in_system_memory() -> None:
     assert 1 / x.tokens_per_second == pytest.approx(x.card_bytes / card + x.memory_bytes / memory)  # type: ignore[operator]
 
 
+def test_an_unknown_memory_speed_is_an_older_computers() -> None:
+    """Linux cannot read the memory speed without administrator rights: guess low, not 51 GB/s."""
+    e = entry(SMALL)
+    x = one(machine(memory_gbs=None), e)
+    assert x.tokens_per_second == pytest.approx(25.6 * GB * fit.PROCESSOR_EFFICIENCY / e.size_bytes)
+
+
+def test_few_processor_cores_hold_the_speed_back() -> None:
+    e = entry(SMALL)
+    two, eight = one(machine(cores=2), e), one(machine(cores=8), e)
+    assert two.tokens_per_second == pytest.approx(2 * fit.WRITE_BYTES_PER_CORE / e.size_bytes)
+    assert eight.tokens_per_second == pytest.approx(
+        50 * GB * fit.PROCESSOR_EFFICIENCY / e.size_bytes
+    )
+
+
+@pytest.mark.parametrize(
+    ("card_gib", "gbs"), [(2, 15.0), (4, 60.0), (6, 150.0), (8, 150.0), (12, 250.0), (24, 250.0)]
+)
+def test_an_unknown_cards_speed_is_the_slow_end_of_cards_its_size(
+    card_gib: int, gbs: float
+) -> None:
+    """Arbaz: 200 GB/s for any card was far too high (a 2 GB Radeon R7 M340 does about 15)."""
+    e = entry(SMALL)
+    m = machine(
+        card_free_bytes=card_gib * GIB - 200 * MIB, card_total_bytes=card_gib * GIB, card_gbs=None
+    )
+    x = one(m, e)
+    if x.runs_on == "card":
+        assert x.tokens_per_second == pytest.approx(gbs * GB * fit.CARD_EFFICIENCY / x.card_bytes)
+    assert fit.unknown_card_gbs(card_gib * GIB) == gbs
+
+
+def test_a_card_whose_speed_is_known_keeps_it() -> None:
+    e = entry(SMALL)
+    x = one(machine(card_free_bytes=8 * GIB, card_total_bytes=8 * GIB, card_gbs=448.0), e)
+    assert x.tokens_per_second == pytest.approx(448 * GB * fit.CARD_EFFICIENCY / x.card_bytes)
+
+
 def test_a_speed_test_on_the_processor_predicts_the_other_processor_models() -> None:
     m = machine(usable_ram_bytes=31 * GIB)
     small, medium = entry(SMALL), entry(MEDIUM)
-    found = fit.estimate(m, [small, medium], fit.Measured(SMALL, 27.0, "cpu"))
+    found = fit.estimate(m, [small, medium], [fit.Measured(SMALL, 27.0, "cpu")])
     tested, other = found
     assert tested.measured and tested.tokens_per_second == 27.0
     assert not other.measured
     assert other.tokens_per_second == pytest.approx(27.0 * small.size_bytes / medium.size_bytes)
 
 
-def test_a_speed_test_does_not_carry_over_to_models_that_run_differently() -> None:
-    m = machine(card_free_bytes=4 * GIB)
+def test_a_split_models_speed_test_scales_the_card_and_the_memory() -> None:
+    """The 2015 laptop's 2 GB card holds only part of MiniCPM: its test still corrects."""
+    m = machine(card_free_bytes=4 * GIB, card_total_bytes=4 * GIB)
     small, medium = entry(SMALL), entry(MEDIUM)  # Light on the card, Standard split
     before = fit.estimate(m, [small, medium])
-    after = fit.estimate(m, [small, medium], fit.Measured(MEDIUM, 3.0, "vulkan"))
-    assert after == before  # a split model's test calibrates nothing
-    on_cpu_build = fit.estimate(m, [small, medium], fit.Measured(SMALL, 50.0, "cpu"))
-    assert on_cpu_build == before  # Light ran on the processor, but it would run on the card
+    assert before[1].runs_on == "split"
+    after = fit.estimate(m, [small, medium], [fit.Measured(MEDIUM, 3.0, "vulkan")])
+    assert after[1].tokens_per_second == 3.0 and after[1].measured
+    factor = 3.0 / before[1].tokens_per_second  # type: ignore[operator]
+    assert after[0].tokens_per_second == pytest.approx(before[0].tokens_per_second * factor)  # type: ignore[operator]
+
+
+def test_a_test_on_the_cpu_build_corrects_the_memory_for_the_gpu_build_too() -> None:
+    m = machine(card_free_bytes=4 * GIB, card_total_bytes=4 * GIB)
+    small, medium = entry(SMALL), entry(MEDIUM)  # Light on the card, Standard split
+    before = fit.estimate(m, [small, medium])
+    after = fit.estimate(m, [small, medium], [fit.Measured(SMALL, 5.0, "cpu")])
+    assert after[0] == before[0]  # Light ran on the processor, but would run on the card
+    assert after[1].tokens_per_second < before[1].tokens_per_second  # type: ignore[operator]  # its memory part is slower
+
+
+def test_the_latest_test_on_each_build_counts() -> None:
+    m = machine(card_free_bytes=4 * GIB, card_total_bytes=4 * GIB, usable_ram_bytes=31 * GIB)
+    small, medium = entry(SMALL), entry(MEDIUM)
+    tests = [fit.Measured(SMALL, 5.0, "cpu"), fit.Measured(SMALL, 90.0, "vulkan")]
+    found = fit.estimate(m, [small, medium], tests)
+    assert found[0].tokens_per_second == 90.0 and found[0].measured  # on the card, as tested
+    only_gpu = fit.estimate(m, [small, medium], tests[1:])
+    assert found[1].tokens_per_second < only_gpu[1].tokens_per_second  # type: ignore[operator]
 
 
 def test_a_speed_test_that_read_a_prompt_sets_the_first_word_wait() -> None:
     m = machine(usable_ram_bytes=31 * GIB)
     small, medium = entry(SMALL), entry(MEDIUM)
     guessed = fit.estimate(m, [small, medium])
-    found = fit.estimate(m, [small, medium], fit.Measured(SMALL, 27.0, "cpu", 200.0))
+    found = fit.estimate(m, [small, medium], [fit.Measured(SMALL, 27.0, "cpu", 200.0)])
     tested, other = found
     assert tested.first_word_s == pytest.approx(fit.TYPICAL_PROMPT_TOKENS / 200.0)
     assert other.first_word_s == pytest.approx(  # reads more bytes per token, so slower
@@ -167,7 +244,7 @@ def test_ac_04_the_first_word_waits_for_the_prompt_to_be_read() -> None:
 
 # ------------------------------------------------------------------ pick
 def test_the_best_model_that_is_fast_enough_is_suggested() -> None:
-    m = machine(card_free_bytes=23 * GIB, card_gbs=900.0)
+    m = machine(card_free_bytes=23 * GIB, card_total_bytes=24 * GIB, card_gbs=900.0)
     found = fit.pick(m, fit.estimate(m, catalogue.entries()), lambda e: True)
     assert found is not None and found.entry.id == QWEN27
 
@@ -184,6 +261,44 @@ def test_when_nothing_is_fast_enough_the_fastest_that_fits_is_suggested() -> Non
     found = fit.estimate(m, [entry(SMALL), entry(MEDIUM)])
     assert not any(x.fast_enough for x in found)
     assert fit.pick(m, found, lambda e: True).entry.id == SMALL  # type: ignore[union-attr]
+
+
+def test_a_model_is_not_suggested_below_its_catalogue_minimum() -> None:
+    """Ornith asks for 16 GB of memory or an 8 GB card. A fast enough estimate is not enough."""
+    m = machine(ram_gb=12, usable_ram_bytes=12 * GIB, memory_gbs=200.0, cores=16)
+    small, medium = fit.estimate(m, [entry(SMALL), entry(MEDIUM)])
+    assert medium.fast_enough and medium.below_minimum and not small.below_minimum
+    assert fit.pick(m, [small, medium], lambda e: True).entry.id == SMALL  # type: ignore[union-attr]
+    with_card = machine(ram_gb=12, card_free_bytes=7 * GIB, card_total_bytes=8 * GIB)
+    assert not one(with_card, entry(MEDIUM)).below_minimum  # or a large enough card
+
+
+def test_a_24_gb_card_meets_the_large_models_minimum() -> None:
+    m = machine(
+        ram_gb=32,
+        usable_ram_bytes=31 * GIB,
+        card_free_bytes=23 * GIB,
+        card_total_bytes=24 * GIB,
+        card_gbs=None,
+    )
+    found = fit.estimate(m, catalogue.entries())
+    assert not any(x.below_minimum for x in found)
+    assert fit.pick(m, found, lambda e: True).entry.id == QWEN27  # type: ignore[union-attr]
+
+
+def test_the_2015_laptop_is_suggested_minicpm_at_about_its_real_speed() -> None:
+    """i7-6500U (2 cores), 12 GB, Intel HD 520 built in and a 2 GB Radeon R7 M340, Linux (no
+    memory speed). Suggested Ornith before; MiniCPM picked by hand wrote 5-6 words a second."""
+    free, total, built_in = hardware.card(
+        [GpuDevice(8889 * MIB, 7055 * MIB, True), GpuDevice(2048 * MIB, 2045 * MIB, False)]
+    )
+    assert (free, built_in) == (2045 * MIB, False)
+    m = fit.Machine(12, 11 * GIB, 100, 2, None, free, None, total)
+    found = fit.estimate(m, catalogue.entries())
+    suggested = fit.pick(m, found, catalogue.installable)
+    assert suggested is not None and suggested.entry.id == SMALL
+    assert 6 <= suggested.tokens_per_second <= 10  # type: ignore[operator]  # 5-6 words a second
+    assert all(x.below_minimum for x in found if x.entry.id != SMALL)
 
 
 def test_nothing_is_suggested_below_the_minimum() -> None:

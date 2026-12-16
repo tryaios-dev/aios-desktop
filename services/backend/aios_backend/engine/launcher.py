@@ -70,7 +70,8 @@ class Device:
 
 
 def probe_devices(engine_dir: Path, temp_dir: Path) -> list[Device]:
-    """Devices this build can offload to (``--list-devices``), with their free memory.
+    """Devices this build can offload to (``--list-devices``), with their free memory and
+    whether each is built-in graphics.
 
     The CPU build lists none. Any failure counts as no GPU, so the CPU build is used. The
     output holds only device names and memory sizes and is not logged.
@@ -81,7 +82,10 @@ def probe_devices(engine_dir: Path, temp_dir: Path) -> list[Device]:
     temp_dir.mkdir(parents=True, exist_ok=True)
     try:
         out = subprocess.run(  # noqa: S603 - fixed executable and arguments
-            [str(exe), "--list-devices"],
+            # --verbose: the engine prints whether each device is built-in graphics ("uma")
+            # only at debug level (b12111); without it every device looks unknown. It must come
+            # first: the engine lists the devices and exits as soon as it reads --list-devices.
+            [str(exe), "--verbose", "--list-devices"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             env=minimal_env(engine_dir, temp_dir),
