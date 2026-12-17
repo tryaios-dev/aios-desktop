@@ -4,12 +4,14 @@ Not stored anywhere. Chat registers a generation while it produces an answer; St
 end; the models app (benchmark) and the system status read whether one is running. Only one
 generation runs at a time, like the UI expects (a second send answers ``409 busy``).
 ``Generations.background`` runs the work chat does after an answer: refreshing a conversation's
-summary (MVP 11.2), so the next request does not wait for it.
+summary (MVP 11.2), so the next request does not wait for it, and its title. A title being
+written is stopped when an answer begins: the engine has one slot, so the answer would wait for it.
 """
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -46,6 +48,35 @@ class Background:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[str, threading.Thread] = {}
+        self._stoppable: dict[int, Callable[[], None]] = {}
+
+    @contextmanager
+    def stoppable(self, stop: Callable[[], None]) -> Iterator[threading.Event]:
+        """While inside, ``stop_all`` calls ``stop`` (e.g. closing an engine request). The event
+        tells the job it was stopped."""
+        stopped = threading.Event()
+
+        def call() -> None:
+            stopped.set()
+            stop()
+
+        with self._lock:
+            self._stoppable[id(call)] = call
+        try:
+            yield stopped
+        finally:
+            with self._lock:
+                self._stoppable.pop(id(call), None)
+
+    def stop_all(self) -> None:
+        """Stop every job that said it can be stopped (an answer is beginning)."""
+        with self._lock:
+            calls = list(self._stoppable.values())
+        for call in calls:
+            try:
+                call()
+            except Exception as exc:  # the job ends on its own; the answer goes on
+                log_event(log, "background_stop_failed", error_code=type(exc).__name__)
 
     def start(self, conversation_id: str, work: Callable[[], None]) -> bool:
         """Run ``work`` unless a job for this conversation is still running. True if started."""
@@ -90,7 +121,9 @@ class Generations:
             if self._current is not None:
                 raise Busy
             self._current = Generation(conversation_id, message_id, provider)
-            return self._current
+            current = self._current
+        self.background.stop_all()  # a title being written would hold the engine's one slot
+        return current
 
     def end(self, generation: Generation, result: Any = None) -> None:
         with self._lock:

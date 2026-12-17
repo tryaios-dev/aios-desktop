@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -941,7 +941,8 @@ def _generate(
         session.commit()  # stored before the summary job reads the conversation
         sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
         _refresh_later(sessions, answers, generations, conv.id, info)
-        _title_later(sessions, answers, generations, conv.id)
+        answered = Answered(conv.current_provider, info.model_id, sent, content)
+        _title_later(sessions, answers, generations, conv.id, answered, generation)
         return result
     finally:
         generations.end(generation, result)
@@ -1097,19 +1098,40 @@ def _refresh_later(
     generations.background.start(conversation_id, work)
 
 
+@dataclass(frozen=True)
+class Answered:
+    """The request an answer was written for, as sent, and the answer: a title request can then
+    continue the conversation the local engine holds (``titles.follow_up``)."""
+
+    provider: str
+    model_id: str
+    messages: list[dict[str, str]]
+    answer: str
+
+
 def _title_later(
     sessions: Callable[[], Session],
     answers: AnswerSource,
     generations: Generations,
     conversation_id: str,
+    answered: Answered | None = None,
+    after: Generation | None = None,
 ) -> None:
     """Title the conversation in the background after an answer, with the local model only when it
     is already running: never a cloud or company model (an extra request the person did not
-    allow), never loading a model only for a title. Tried after each of the first answers until a
-    title is made; a title the person typed is never replaced. Logs hold no title."""
+    allow), never loading a model only for a title. ``after``: the answer this title follows,
+    which may still be ending when the job starts. Tried after each of the first answers until a
+    title is made; a title the person typed is never replaced. Logs hold no title.
+
+    The engine has one slot, so the person's next message would wait for a title being written:
+    no title starts while an answer is being written, and one being written is stopped when an
+    answer begins (``Background.stop_all``). It is tried again after that answer."""
     loaded = getattr(answers, "loaded_local", None)
 
     def work() -> None:
+        current = generations.current()
+        if current is not None and current is not after:
+            return  # the person is asking again: tried after this answer
         with sessions() as session:
             conv = repo.get_conversation(session, conversation_id)
             if conv is None or not conv.title_auto:
@@ -1122,11 +1144,38 @@ def _title_later(
             model_id = loaded() if callable(loaded) else None
             if not isinstance(model_id, str) or answers.model("local", model_id) is None:
                 return  # not running now: the title by rules stays; tried after the next answer
-            messages = titles.request(first.content, replies[0].content)
+            if (
+                answered is not None
+                and answered.provider == "local"
+                and answered.model_id == model_id
+            ):
+                messages = titles.follow_up(answered.messages, answered.answer)
+            else:
+                messages = titles.request(first.content, replies[0].content)
             try:
                 chunks = answers.answer("local", model_id, messages)
-                reply = _capped_to(chunks, titles.TITLE_MAX * 4)
             except Exception:
+                log_event(log, "title_failed")
+                return
+            stop = getattr(chunks, "abort", None)
+            with generations.background.stoppable(stop if callable(stop) else lambda: None) as (
+                stopped
+            ):
+                current = generations.current()
+                if current is not None and current is not after:
+                    stopped.set()  # began while this job read the conversation: nothing is sent
+                try:
+                    reply = _capped_to(_until(chunks, stopped), titles.TITLE_MAX * 4)
+                except Exception:
+                    reply = None
+                finally:  # the engine request itself, not only the reading of it
+                    close = getattr(chunks, "close", None)
+                    if callable(close):
+                        close()
+            if stopped.is_set():
+                log_event(log, "title_stopped")
+                return
+            if reply is None:
                 log_event(log, "title_failed")
                 return
             title = titles.clean(reply)
@@ -1142,6 +1191,17 @@ def _title_later(
             log_event(log, "title_made")
 
     generations.background.start(f"title:{conversation_id}", work)
+
+
+def _until(chunks: Iterator[str], stopped: threading.Event) -> Iterator[str]:
+    """``chunks`` until ``stopped`` is set (for a model whose request cannot be closed at once).
+    Already set: the request is never sent (``chunks`` is not started)."""
+    if stopped.is_set():
+        return
+    for chunk in chunks:
+        if stopped.is_set():
+            return
+        yield chunk
 
 
 def _capped_to(chunks: Iterator[str], limit: int) -> str:
@@ -2190,7 +2250,8 @@ def _stream(
                 result = message_out(session, [assistant])[0]
                 session.commit()
             _refresh_later(db.session, answers, generations, conversation_id, info)
-            _title_later(db.session, answers, generations, conversation_id)
+            answered = Answered(provider, info.model_id, sent, content)
+            _title_later(db.session, answers, generations, conversation_id, answered, generation)
             data = {"assistant": result.model_dump(mode="json")}
             if status in ("partial", "error"):
                 events.put(("error", {"error": "answer_interrupted", **data}))
