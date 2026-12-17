@@ -594,6 +594,48 @@ describe("desktop app: live answers and Stop", () => {
     }
   });
 
+  it("Ask again clears the earlier answer at once, not when the new one starts arriving", async () => {
+    vi.useFakeTimers();
+    try {
+      const conv = {
+        id: "c-1",
+        project_id: "p-1",
+        title: "Prices",
+        classification_effective: "internal" as const,
+        classification_source: "project" as const,
+        provider_mode: "local" as const,
+        current_provider: "local" as const,
+        model_id: null,
+        archived: false,
+        created_at: "2026-11-16T09:00:00Z",
+        updated_at: "2026-11-16T09:00:00Z",
+      };
+      const message = { conversation_id: "c-1", classification_effective: "internal" as const, classification_source: "project" as const, status: "complete" as const, provider: "local" as const, model_id: null, prompt_tokens: 0, completion_tokens: 0, created_at: "2026-11-16T09:00:00Z" };
+      useStore.setState({
+        conversations: [conv],
+        generation: null,
+        messages: [
+          { ...message, id: "m-q", role: "user", content: "Where is the price list?" },
+          { ...message, id: "m-a", role: "assistant", content: "The earlier answer", sources: [{ name: "prices.pdf" }] as never },
+        ],
+      });
+      let text = "";
+      fake.bridge.conversations.generation = vi.fn(async () => ({ generating: true, message_id: "m-a", phase: "preparing" as const, provider: "local" as const, text }));
+      const end = watchAnswer("c-1", null);
+      const answer = () => useStore.getState().messages.find((m) => m.id === "m-a");
+      expect(answer()).toMatchObject({ content: "", status: "streaming" });
+      expect(answer()?.sources).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(ANSWER_POLL_MS);
+      expect(answer()?.content).toBe(""); // no words yet: still not the earlier answer
+      text = "The new";
+      await vi.advanceTimersByTimeAsync(ANSWER_POLL_MS);
+      expect(answer()?.content).toBe("The new");
+      end();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Stop asks the backend to end the answer being written", async () => {
     useStore.setState({ generation: { conversation_id: "c-1", message_id: "m-live", phase: "streaming", provider: "local" } });
     api.conversations.stop();

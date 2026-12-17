@@ -928,6 +928,20 @@ export function watchAnswer(conversationId: string, question: string | null): ()
     };
     useStore.setState((s) => ({ messages: [...s.messages, pending] }));
   }
+  if (question === null) {
+    // Ask again: the earlier answer goes at once, with what came with it (sources, web, cost), so
+    // it does not look as if nothing happened until the first new word. A failure reloads it.
+    useStore.setState((s) => {
+      const last = s.messages.filter((m) => m.conversation_id === conversationId).at(-1);
+      if (!last || last.role !== "assistant") return {};
+      const { id, role, classification_effective, classification_source, provider, model_id, created_at, previous_versions, divider_before } = last;
+      const cleared: Message = {
+        id, conversation_id: conversationId, role, classification_effective, classification_source, provider, model_id, created_at,
+        previous_versions, divider_before, content: "", status: "streaming", prompt_tokens: 0, completion_tokens: 0,
+      };
+      return { messages: s.messages.map((m) => (m.id === id ? cleared : m)) };
+    });
+  }
   let done = false;
   const tick = async () => {
     if (done) return;
