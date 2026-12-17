@@ -15,7 +15,7 @@ Rules:
 
 * Only on this computer, with the local model chosen in Settings: nothing leaves the computer.
 * A person's question always comes first: a section is started only while no answer is being
-  generated, so a question waits at most for the section being read.
+  generated, and the section being read is stopped when an answer begins (read again later).
 * Each note is saved as soon as it is written, so reading carries on after a restart.
 * Logs hold event names and counts only, never a word of a document (invariant 6).
 """
@@ -31,7 +31,7 @@ from sqlalchemy import delete, func, or_, select
 from aios_backend import retrieval
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.library.answers import figures_not_in
-from aios_backend.runtime import Generations
+from aios_backend.runtime import Generations, Stopped, giving_way
 from aios_common.logging import get_logger, log_event
 from db.base import utcnow
 from db.lookups import default_model_id
@@ -254,11 +254,15 @@ class Digests:
             model_id = default_model_id(session)
         if model_id is None or answers.model("local", model_id) is None:
             return False  # no local model can answer now
-        return (
-            self._gist(answers, model_id)
-            or self._collection(answers, model_id)
-            or self._full(answers, model_id)
-        )
+        try:
+            return (
+                self._gist(answers, model_id)
+                or self._collection(answers, model_id)
+                or self._full(answers, model_id)
+            )
+        except Stopped:  # the person asked meanwhile: read again once they are done
+            log_event(log, "document_read_paused")
+            return False
 
     def _gist(self, answers: AnswerSource, model_id: str) -> bool:
         """The gist of the oldest document that has none (B11)."""
@@ -384,9 +388,10 @@ class Digests:
         """What the model wrote about ``source`` (quoted in ``prompt``), or "" when it is not a
         description of it (``described``): the rules go apart, as a system note (R6)."""
         messages = [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]
-        written = grounded(
-            _capped(iter(answers.answer("local", model_id, messages)), limit), source
-        )
+        # One engine slot: a question would wait for this section, so it gives way (``Stopped``).
+        with giving_way(self._generations, answers.answer("local", model_id, messages)) as chunks:
+            text = _capped(chunks, limit)
+        written = grounded(text, source)
         return written if described(written, source) else ""
 
     def _save(

@@ -134,3 +134,42 @@ def test_reading_again_starts_the_full_reading_again(
     _read_all(db, model)
     again = client.post(f"/knowledge/{doc_id}/retry").json()
     assert again["read_in_full"] is False and again["parts_read"] == 0
+
+
+class StoppedOnce(FakeAnswers):
+    """The first request is still being read when the person asks (an answer begins on the
+    given ``Generations``); later requests are answered at once."""
+
+    def __init__(self, generations: Generations) -> None:
+        super().__init__("This part covers planning.")
+        self.generations = generations
+        self.stopped = 0
+
+    def answer(self, provider: str, model_id: str, messages: list[dict[str, str]]) -> Iterator[str]:
+        if self.stopped == 0:
+            self.calls.append({"provider": provider, "model_id": model_id, "messages": messages})
+            return self._first()
+        return super().answer(provider, model_id, messages)
+
+    def _first(self) -> Iterator[str]:
+        self.stopped += 1
+        self.generations.end(self.generations.begin("c", "m", "local"))  # the person asks
+        yield "half a note"
+
+
+def test_reading_gives_way_to_a_question_and_keeps_nothing_from_the_stopped_request(
+    setup: tuple[TestClient, FakeAnswers, str], db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine has one slot: a section being read (about 2,000 tokens) would make the
+    person's question wait. It is stopped when an answer begins and read again later."""
+    monkeypatch.setattr(digests, "QUIET_S", 0)  # no pause after the answer, for the test
+    generations = Generations()
+    model = StoppedOnce(generations)
+    reader = Digests(db, lambda: model, generations)
+    assert reader.step() is False  # stopped: nothing done
+    with db.session() as session:
+        doc = session.scalars(select(KnowledgeDoc)).one()
+        assert doc.gist is None  # nothing of the stopped request was kept
+    assert reader.step() is True  # read again, at once this time
+    with db.session() as session:
+        assert session.scalars(select(KnowledgeDoc)).one().gist

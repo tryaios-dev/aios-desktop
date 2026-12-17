@@ -183,3 +183,34 @@ def test_found_in_testing_background_work_waits_until_the_person_stops_chatting(
     assert Checks(db, lambda: model, generations).step() is False
     assert generations.quiet_for(0) is True
     assert generations.quiet_for(checks_module.QUIET_S) is False
+
+
+def test_a_file_being_read_gives_way_to_a_question_and_is_read_again_later(
+    setup: tuple[TestClient, str, dict[str, str]],
+    db: Database,
+    model: Reader,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine has one slot: the file being read would make the person's question wait. It
+    is stopped when an answer begins, the check does not move on, and the file is read again."""
+    monkeypatch.setattr(checks_module, "QUIET_S", 0)  # no pause after the answer, for the test
+    client, conv, _ = setup
+    answer = quick(client, conv)
+    client.post(f"/conversations/{conv}/checks", json={"message_id": answer["id"]})
+    generations = Generations()
+    asked = {"done": False}
+
+    class AskedMeanwhile(Reader):
+        def answer(
+            self, provider: str, model_id: str, messages: list[dict[str, str]]
+        ) -> Iterator[str]:
+            if not asked["done"]:
+                asked["done"] = True
+                generations.end(generations.begin("c", "m", "local"))  # the person asks
+            yield from super().answer(provider, model_id, messages)
+
+    runner = Checks(db, lambda: AskedMeanwhile(), generations)
+    assert runner.step() is False  # stopped: the check stays on its first file
+    assert client.get(f"/conversations/{conv}/checks").json()[0]["done"] == 0
+    assert runner.step() is True  # read again
+    assert client.get(f"/conversations/{conv}/checks").json()[0]["done"] == 1
