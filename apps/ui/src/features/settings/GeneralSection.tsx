@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import type { Settings, UpdateNotice } from '@/lib/types'
 import { relativeTime } from '@/lib/format'
+import { platform } from '@/lib/platform'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/fields'
 import { Callout } from '@/components/ui/feedback'
@@ -27,12 +28,15 @@ export function GeneralSection() {
       <VersionPlate settings={settings} />
       <SettingGroup title="Automatic checks" description="AIOS goes online only to check for updates and to download an AI model you install.">
         <SettingPanel>
-          <SettingRow
-            htmlFor="settings-update-check"
-            label="Check for updates"
-            hint="When AIOS starts, and at most once a day. Turn off for computers that never go online."
-            control={<Switch id="settings-update-check" checked={settings.update_check} onCheckedChange={(v) => api.settings.update({ update_check: v })} />}
-          />
+          {/* Where AIOS does not update itself (P6), there is no update check to switch. */}
+          {!platform.manualUpdate && (
+            <SettingRow
+              htmlFor="settings-update-check"
+              label="Check for updates"
+              hint="When AIOS starts, and at most once a day. Turn off for computers that never go online."
+              control={<Switch id="settings-update-check" checked={settings.update_check} onCheckedChange={(v) => api.settings.update({ update_check: v })} />}
+            />
+          )}
           <SettingRow
             htmlFor="settings-catalogue-check"
             label="Check for new AI models"
@@ -105,6 +109,30 @@ function UpdateReady({ version }: { version: string }) {
 /* ---------------- This version ---------------- */
 
 function VersionPlate({ settings }: { settings: Settings }) {
+  if (platform.manualUpdate) return <ManualVersionPlate version={settings.app_version} text={platform.manualUpdate} />
+  return <CheckingVersionPlate settings={settings} />
+}
+
+/** This version, where a newer one is installed by hand (P6): no check, and how to update. */
+function ManualVersionPlate({ version, text }: { version: string; text: string }) {
+  return (
+    <section aria-labelledby="general-version" className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
+      <div className="flex items-start gap-4 p-6">
+        <ArtTile src={ART.update} size="xl" />
+        <div className="min-w-0 flex-1">
+          <div className="label-mono">This version</div>
+          <h3 id="general-version" className="mt-1.5 text-2xl font-semibold leading-8 tracking-[-0.01em] text-ink tabular">
+            AIOS {version}
+          </h3>
+          <p className="mt-1 text-sm leading-5 text-ink-soft">Pilot version.</p>
+        </div>
+      </div>
+      <p className="border-t border-line-soft bg-paper-raised px-6 py-2.5 text-xs leading-4.5 text-ink-soft">{text}</p>
+    </section>
+  )
+}
+
+function CheckingVersionPlate({ settings }: { settings: Settings }) {
   const [checking, setChecking] = useState(false)
   const [outcome, setOutcome] = useState<'idle' | 'current' | 'failed'>('idle')
 

@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/ui/overlays'
 import { NumberedList, SettingPanel } from '@/features/settings/SettingRow'
 import { SectionHeading } from '@/features/skills/shared'
 import { useSubject } from '@/features/skills/useSubject'
+import { platform } from '@/lib/platform'
 import { AdminCard } from './AdminCard'
 import { FindingPanel } from './FindingPanel'
 import { FindingsList } from './FindingsList'
@@ -210,14 +211,16 @@ export function NetworkSecurityView() {
           </section>
 
           {/* ---------------- Administrator mode (version 2) ---------------- */}
-          <section aria-labelledby="network-admin">
-            <SectionHeading id="network-admin" title="Administrator mode">
-              Optional. Off until you switch it on.
-            </SectionHeading>
-            <div className="mt-4">
-              <AdminCard skillOn={on} />
-            </div>
-          </section>
+          {platform.network.admin.changes.length > 0 && (
+            <section aria-labelledby="network-admin">
+              <SectionHeading id="network-admin" title="Administrator mode">
+                Optional. Off until you switch it on.
+              </SectionHeading>
+              <div className="mt-4">
+                <AdminCard skillOn={on} />
+              </div>
+            </section>
+          )}
 
           {/* ---------------- What this skill does not do ---------------- */}
           <section aria-labelledby="network-limits">

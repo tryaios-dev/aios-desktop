@@ -9,9 +9,10 @@ from source in CI was the alternative. Migrations also need a safe copy of the d
 they run (E-06), and that copy must stay encrypted.
 
 **Decision.**
-- **Windows (shipped):** `sqlcipher3==0.6.4`, which bundles SQLCipher 4.19.0 community. Linux
-  (CI and development only, never shipped): `sqlcipher3-binary==0.6.0`. Both are pinned in
-  `services/backend/pyproject.toml` and `build/sqlcipher/pin.json`, and are changed together.
+- **Windows and Linux:** `sqlcipher3==0.6.4`, which bundles SQLCipher 4.19.0 community (on Linux
+  its manylinux_2_28 x86_64 wheel, B11 of the Linux requirements, 2026-12-08; it replaced
+  `sqlcipher3-binary==0.6.0`, which was for CI only). It is pinned in
+  `services/backend/pyproject.toml` and `build/sqlcipher/pin.json`, and both are changed together.
   `test_database.py` fails if the installed build differs from the pin, and `tools/release/sbom.py`
   lists it.
 - Only `db/sqlcipher` imports the driver (import-linter). The key is applied as a raw hex key
@@ -36,5 +37,5 @@ Separately, the frozen `backend.exe` creates and opens the encrypted store in
 **Consequences.**
 - No native toolchain is needed to build the backend. A security fix in SQLCipher waits for a
   wheel release; if one is late, building from source is the fallback and needs a new ADR.
-- The Linux wheel is a different build, so Linux CI proves the code paths, not the shipped
-  binary. The Windows jobs test the shipped one.
+- Linux and Windows now run the same SQLCipher release, so Linux CI tests the binary the `.deb`
+  ships, and `test_database.py` checks the cipher version against the pin on both.

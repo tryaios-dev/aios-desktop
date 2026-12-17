@@ -40,9 +40,10 @@ the installer and checked like an import on first start ([build/installer/README
 `pnpm test:e2e` runs the whole chain against a real backend. The
 app shell (sidebar, project header) lives in `apps/ui/src/app/`.
 
-AIOS ships for Windows only. Everything OS-specific sits behind one platform layer per
-language (Python, Electron main, UI wording), so another OS can be added later with one new file
-per layer; see [docs/platforms.md](docs/platforms.md).
+AIOS ships for Windows. A Linux build for Ubuntu 24.04 and 26.04 (one `.deb`, `pnpm package:linux`)
+is written and waits for its security review before it ships ([ADR 0019](docs/adr/0019-linux-port.md),
+[tester guide](docs/pilot-guide/linux.md)). Everything OS-specific sits behind one platform layer
+per language (Python, Electron main, UI wording); see [docs/platforms.md](docs/platforms.md).
 
 ## 1. Install the tools (once per machine)
 

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog } from "electron";
 import { startBackend, stopBackend } from "./backend/spawn.js";
 import { registerIpc } from "./ipc/index.js";
-import { currentPlatform } from "./platform/index.js";
+import { currentPlatform, UNSUPPORTED_MESSAGE } from "./platform/index.js";
 import { onSecondInstance, runStartup, startFailureText, superviseBackend } from "./startup.js";
 import { createMainWindow, createStartupWindow } from "./window.js";
 import { initUpdater } from "./updater.js";
@@ -39,10 +39,10 @@ app.whenReady().then(async () => {
   if (!primary) return;
   const logs = currentPlatform().logsDir(app.isPackaged);
   if (logs) configureLogFile(logs);
-  // The installed app runs only on an OS AIOS ships for (Windows). Development builds may run
-  // elsewhere so the code can be worked on, but they are never shipped.
+  // The installed app runs only on an OS AIOS ships for. Development builds may run elsewhere so
+  // the code can be worked on, but they are never shipped.
   if (app.isPackaged && !currentPlatform().shipped) {
-    dialog.showErrorBox("AIOS", "This version of AIOS runs on Windows only.");
+    dialog.showErrorBox("AIOS", UNSUPPORTED_MESSAGE);
     app.quit();
     return;
   }
@@ -62,7 +62,7 @@ app.whenReady().then(async () => {
       else main.once("show", closeStartup);
     },
     askRetryOrQuit: async (code) => {
-      const { detail, canRetry } = startFailureText(code);
+      const { detail, canRetry } = startFailureText(code, currentPlatform().keyStoreUnavailable);
       const { response } = await dialog.showMessageBox(showStarting(), {
         type: "error",
         title: "AIOS",
@@ -80,7 +80,8 @@ app.whenReady().then(async () => {
   });
   if (!backend) return;
   let current = backend;
-  initUpdater(() => current); // respects the update check switch in Settings
+  // Respects the update check switch in Settings. Never on a platform without in-app updates (P6).
+  if (currentPlatform().updates) initUpdater(() => current);
   log("app.ready", { port: backend.apiPort });
   // Crash recovery: a backend that stops while AIOS is open is started again.
   void superviseBackend(backend, {

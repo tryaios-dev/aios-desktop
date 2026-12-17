@@ -123,12 +123,11 @@ def _voice_root() -> Path:
 
 
 def _models_dir() -> Path:
-    """Installed: ``<install folder>/models``, next to the program on the drive the user chose
-    in the installer (backend.exe is ``<install folder>/resources/backend/backend.exe``). The
-    installer keeps this folder on update (build/installer/installer.nsh). From source: the
-    per-user data folder."""
+    """Installed: where the platform keeps models (B10). Windows: ``<install folder>/models``,
+    next to the program on the drive the user chose in the installer. Linux: ``models`` in the
+    data folder. From source: the per-user data folder."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parents[2] / "models"
+        return platforms.current().installed_models_dir(Path(sys.executable))
     return paths.models_dir()
 
 
@@ -219,7 +218,7 @@ def load(profile: Profile | str | None = None) -> Settings:
     chosen = Profile(profile or os.environ.get(PROFILE_ENV) or Profile.DEV)
 
     if chosen is Profile.DESKTOP:
-        platforms.require_shipped()  # Windows only, until another OS is ported
+        platforms.require_shipped()  # only on an OS AIOS ships for (docs/platforms.md)
         paths.ensure_dirs()
         return with_company(
             Settings(

@@ -1,21 +1,30 @@
 """B-05: CycloneDX 1.5 SBOM for the desktop build -> build/out/sbom/aios-sbom.cdx.json
 
-Covers what ships in the installer:
-* Python runtime packages in backend.exe (from uv.lock, no dev tools)
+    uv run python tools/release/sbom.py [--target win32|linux]
+
+Covers what ships in the installer (Windows) or the .deb (Linux, P10):
+* Python runtime packages in the backend (from uv.lock, no dev tools; only those whose platform
+  marker matches the target)
 * Node production packages of the Electron app and UI (from pnpm-lock.yaml)
 * bundled binaries: Electron, SQLCipher (build/sqlcipher/pin.json), and llama.cpp and
   whisper.cpp built from the sources pinned in build/llama/ and build/whisper/manifest.json
 """
 
+import argparse
 import datetime
 import json
 import re
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
-# The OS this release is built for (sys.platform name). AIOS ships for Windows only.
-TARGET = "win32"
+from packaging.markers import Marker
+
+# The OS this release is built for (sys.platform name). Each release job runs on its target OS,
+# so the default is this machine; --target overrides it.
+TARGETS = ("win32", "linux")
+TARGET = sys.platform if sys.platform in TARGETS else "win32"
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "build" / "out" / "sbom"
 
@@ -38,12 +47,30 @@ def python_components() -> list[dict[str, object]]:
     comps = []
     for line in text.splitlines():
         m = re.match(r"^([A-Za-z0-9_.\-]+)==([^\s;]+)", line.strip())
-        if m:
+        if m and ships_on_target(line):
             name, ver = m.group(1).lower(), m.group(2)
             comps.append(
                 {"type": "library", "name": name, "version": ver, "purl": f"pkg:pypi/{name}@{ver}"}
             )
     return comps
+
+
+def ships_on_target(requirement: str) -> bool:
+    """False when the line's environment marker (``; sys_platform == 'win32'``) excludes TARGET."""
+    _, _, marker = requirement.partition(";")
+    if not marker.strip():
+        return True
+    env = {
+        "sys_platform": TARGET,
+        "platform_system": "Windows" if TARGET == "win32" else "Linux",
+        "os_name": "nt" if TARGET == "win32" else "posix",
+        "platform_machine": "AMD64" if TARGET == "win32" else "x86_64",
+        "python_version": "3.12",
+        "python_full_version": "3.12.0",
+        "implementation_name": "cpython",
+        "platform_python_implementation": "CPython",
+    }
+    return Marker(marker.strip()).evaluate(env)
 
 
 def node_components() -> list[dict[str, object]]:
@@ -131,6 +158,10 @@ def binary_components() -> list[dict[str, object]]:
 
 
 def main() -> None:
+    global TARGET
+    parser = argparse.ArgumentParser(prog="sbom")
+    parser.add_argument("--target", choices=TARGETS, default=TARGET)
+    TARGET = parser.parse_args().target
     version = json.loads((ROOT / "apps/desktop/package.json").read_text("utf-8"))["version"]
     bom = {
         "bomFormat": "CycloneDX",
@@ -140,6 +171,7 @@ def main() -> None:
         "metadata": {
             "timestamp": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
             "component": {"type": "application", "name": "AIOS", "version": version},
+            "properties": [{"name": "aios:target", "value": TARGET}],
         },
         "components": binary_components() + python_components() + node_components(),
     }

@@ -123,9 +123,11 @@ asyncio.run(main())
 """
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Job Objects are Windows only")
+# Windows: the Job Object. Linux: PR_SET_PDEATHSIG through setpriv (ADR 0019, B6, T11).
+@pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="no kill-on-close job here")
 def test_ac_09_no_engine_remains_after_the_backend_is_killed(tmp_path: Path) -> None:
-    """TerminateProcess on the backend (Task Manager "End task"): its engine dies with it."""
+    """TerminateProcess / SIGKILL on the backend (no clean-up code runs): its engine dies with
+    it."""
     models = tmp_path / "models"
     models.mkdir()
     shutil.copy(str(MODEL), models / "test.gguf")

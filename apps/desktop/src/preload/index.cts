@@ -5,11 +5,17 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AiosBridge } from "@aios/bridge-contract";
 
+// The platform id, given by main as a launch argument (window.ts). Main chooses it; the sandboxed
+// preload only passes it on. A literal here: the preload bundles nothing at run time.
+const PLATFORM_ARG = "--aios-platform=";
+const platformId = process.argv.find((a) => a.startsWith(PLATFORM_ARG))?.slice(PLATFORM_ARG.length);
+
 // Results are validated with zod in main before they arrive here.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const invoke = (method: string, ...args: unknown[]): Promise<any> => ipcRenderer.invoke("aios:invoke", method, ...args);
 
 const bridge: AiosBridge = {
+  ...(platformId ? { platform: platformId } : {}),
   system: {
     health: () => invoke("system.health"),
     status: () => invoke("system.status"),

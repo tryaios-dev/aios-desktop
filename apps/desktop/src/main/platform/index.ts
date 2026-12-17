@@ -3,13 +3,18 @@
  * `currentPlatform()`; a desktop test fails if `process.platform` is read anywhere else.
  */
 import { generic } from "./generic.js";
+import { linux } from "./linux.js";
 import type { DesktopPlatform } from "./types.js";
 import { windows } from "./windows.js";
 
 export type { BackendCommand, BackendLocation, DesktopPlatform } from "./types.js";
 
-/** process.platform -> implementation. Add "darwin" / "linux" here when those ports exist. */
-const BY_NODE_PLATFORM: Partial<Record<NodeJS.Platform, DesktopPlatform>> = { win32: windows };
+/** process.platform -> implementation. Add "darwin" here when that port exists. */
+const BY_NODE_PLATFORM: Partial<Record<NodeJS.Platform, DesktopPlatform>> = { win32: windows, linux };
+
+/** Shown by the installed app on an OS it does not ship for (or not yet: Linux before B14). */
+export const UNSUPPORTED_MESSAGE =
+  "This version of AIOS does not run on this operating system. AIOS runs on Windows 10 and 11.";
 
 export function platformFor(nodePlatform: NodeJS.Platform): DesktopPlatform {
   return BY_NODE_PLATFORM[nodePlatform] ?? generic;

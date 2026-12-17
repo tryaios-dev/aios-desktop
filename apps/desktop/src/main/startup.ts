@@ -23,9 +23,15 @@ export function errorCode(err: unknown): string {
 
 /** The backend's exit code when chats.db was written by a newer AIOS (C-04 rollback). */
 export const NEWER_DATA_CODE = "backend_exit_4";
+/** The backend's exit code when the OS key store is locked or missing (R3); nothing was written. */
+export const KEY_STORE_CODE = "backend_exit_5";
 
-/** The "could not start" dialog text for an error code. Retrying never helps with newer data. */
-export function startFailureText(code: string): { detail: string; canRetry: boolean } {
+/** The "could not start" dialog text for an error code. Retrying never helps with newer data.
+ * `keyStoreText`: the platform's words for a locked or missing key store. */
+export function startFailureText(code: string, keyStoreText = ""): { detail: string; canRetry: boolean } {
+  if (code === KEY_STORE_CODE && keyStoreText) {
+    return { detail: `${keyStoreText}\n\nCode: ${code}`, canRetry: true };
+  }
   if (code === NEWER_DATA_CODE) {
     return {
       detail:
