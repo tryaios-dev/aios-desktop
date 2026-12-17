@@ -57,7 +57,8 @@ class Background:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[str, threading.Thread] = {}
-        self._stoppable: dict[int, Callable[[], None]] = {}
+        self._stoppable: dict[int, tuple[str | None, Callable[[], None]]] = {}
+        self._job = threading.local()  # the key of the job running in this thread
 
     @contextmanager
     def stoppable(self, stop: Callable[[], None]) -> Iterator[threading.Event]:
@@ -70,17 +71,18 @@ class Background:
             stop()
 
         with self._lock:
-            self._stoppable[id(call)] = call
+            self._stoppable[id(call)] = (getattr(self._job, "key", None), call)
         try:
             yield stopped
         finally:
             with self._lock:
                 self._stoppable.pop(id(call), None)
 
-    def stop_all(self) -> None:
-        """Stop every job that said it can be stopped (an answer is beginning)."""
+    def stop_all(self, spare: str | None = None) -> None:
+        """Stop every job that said it can be stopped (an answer is beginning), except the job
+        started under ``spare``: the answer waits for that one (``join``)."""
         with self._lock:
-            calls = list(self._stoppable.values())
+            calls = [call for key, call in self._stoppable.values() if key is None or key != spare]
         for call in calls:
             try:
                 call()
@@ -100,7 +102,15 @@ class Background:
         thread.start()
         return True
 
+    def join(self, conversation_id: str) -> None:
+        """Until the job started under ``conversation_id`` has ended, if one is running."""
+        with self._lock:
+            thread = self._running.get(conversation_id)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
+
     def _run(self, conversation_id: str, work: Callable[[], None]) -> None:
+        self._job.key = conversation_id
         try:
             work()
         except Exception as exc:  # the next answer tries again
@@ -165,13 +175,17 @@ class Generations:
         self._last_end: float | None = None  # time.monotonic() when the last answer ended
         self.background = Background()
 
-    def begin(self, conversation_id: str, message_id: str, provider: str) -> Generation:
+    def begin(
+        self, conversation_id: str, message_id: str, provider: str, spare: str | None = None
+    ) -> Generation:
+        """The answer being written now. Background requests are stopped, except the job started
+        under ``spare`` (``Background.stop_all``)."""
         with self._lock:
             if self._current is not None:
                 raise Busy
             self._current = Generation(conversation_id, message_id, provider)
             current = self._current
-        self.background.stop_all()  # a title being written would hold the engine's one slot
+        self.background.stop_all(spare)  # a title being written would hold the engine's one slot
         return current
 
     def end(self, generation: Generation, result: Any = None) -> None:

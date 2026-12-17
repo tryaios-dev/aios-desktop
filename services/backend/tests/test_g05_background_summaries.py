@@ -152,25 +152,27 @@ class StoppableSummaries(SummarisingModel):
         return super().answer(provider, model_id, messages)
 
 
-def test_g05_a_message_stops_the_summary_being_written_and_it_is_made_later(
+def test_g05_a_question_in_another_conversation_stops_the_summary_and_it_is_made_later(
     settings: Settings, db: Database
 ) -> None:
     """The engine has one slot: a summary being read (about 7,500 tokens, two minutes on four
-    cores) would make the next message wait. Sending stops it, nothing of it is kept, and it is
-    made again after that answer."""
+    cores) would make a question in another conversation wait for a summary it does not need. It
+    is stopped, nothing of it is kept, and it is made later (at the latest, first thing when its
+    own conversation is asked again)."""
     model = StoppableSummaries()
     headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
     with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as api:
         conv = conversation(api)
+        other = conversation(api)
         while not model.summary_started.is_set():
             send(api, conv, QUESTION, wait=False)
             model.summary_started.wait(0.5)
         began = time.monotonic()
-        send(api, conv, QUESTION, wait=False)
+        send(api, other, QUESTION, wait=False)
         assert model.summary_aborted.is_set()
         assert time.monotonic() - began < 5
         api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
-        # Made again after the answer that stopped it, from a request of its own.
+        send(api, conv, QUESTION)  # its own conversation again: the summary is made first
         summary = api.get(f"/conversations/{conv}/summary").json()
         assert summary and FACT in summary["content"]
     assert len([c for c in model.calls if is_summary(c)]) == 2
@@ -185,3 +187,88 @@ def test_g05_a_long_summary_is_cut_at_the_cap(api: TestClient, model: Summarisin
     assert summary is not None
     assert len(summary["content"]) <= SUMMARY_MAX_TOKENS * 3.5
     assert summary["content"].endswith(".")  # ends at a full sentence
+
+
+def _without_background_summaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The background summary never gets its chance (the person always sends first)."""
+    from aios_backend.apps.chat import service
+
+    monkeypatch.setattr(service, "_refresh_later", lambda *args, **kwargs: None)
+
+
+def test_g05_when_no_summary_was_made_the_conversation_is_summarised_before_the_answer(
+    api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MVP 11.2 drops the oldest messages when they do not fit and no summary covers them. On the
+    local engine that also changes the start of the prompt on every message, so all of it is read
+    again each time. When the summary is due and was not made in the background, it is made
+    first, then the question is answered with it: no message is left out uncovered."""
+    _without_background_summaries(monkeypatch)
+    conv = conversation(api)
+    send(api, conv, f"{FACT} {QUESTION}")
+    for _ in range(20):
+        send(api, conv, QUESTION)
+    kinds = ["summary" if is_summary(c) else "answer" for c in model.calls]
+    first = kinds.index("summary")
+    assert kinds[first + 1] == "answer"  # made first, then the question answered
+    for call in model.calls:
+        if not is_summary(call):  # coherent: the first fact is always there, never dropped
+            assert any(FACT in m["content"] for m in call["messages"])
+
+
+def test_g05_the_answer_is_shown_as_preparing_while_the_summary_is_made_first(
+    api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person sees the answer start ("preparing") at once, under the id the answer keeps."""
+    _without_background_summaries(monkeypatch)
+    conv = conversation(api)
+    send(api, conv, f"{FACT} {QUESTION}")
+    model.hold = threading.Event()
+    for _ in range(20):
+        done: dict[str, Any] = {}
+        worker = threading.Thread(
+            target=lambda out=done: out.update(
+                api.post(f"/conversations/{conv}/messages", json={"text": QUESTION}).json()
+            )
+        )
+        worker.start()
+        while worker.is_alive() and not any(is_summary(c) for c in model.calls):
+            time.sleep(0.01)
+        if any(is_summary(c) for c in model.calls):
+            break
+        worker.join(5)
+    else:
+        pytest.fail("no summary was due")
+    try:
+        shown = api.get(f"/conversations/{conv}/generation").json()
+        assert shown["generating"] is True and shown["phase"] == "preparing"
+    finally:
+        model.hold.set()
+    worker.join(10)
+    assert done["assistant"]["id"] == shown["message_id"]
+
+
+def test_g05_a_background_summary_already_running_is_waited_for_not_stopped(
+    api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary being made in the background is the one the question needs: the question
+    waits for it instead of stopping it and making it again."""
+    conv = conversation(api)
+    with monkeypatch.context() as m:
+        _without_background_summaries(m)
+        send(api, conv, f"{FACT} {QUESTION}")
+        for _ in range(6):
+            send(api, conv, QUESTION)
+    model.hold = threading.Event()
+    send(api, conv, QUESTION, wait=False)  # its background summary starts and holds
+    deadline = time.monotonic() + 5
+    while not any(is_summary(c) for c in model.calls):
+        assert time.monotonic() < deadline, "no background summary"
+        time.sleep(0.01)
+    worker = threading.Thread(target=lambda: send(api, conv, QUESTION, wait=False))
+    worker.start()
+    time.sleep(0.3)
+    model.hold.set()  # the background summary finishes
+    worker.join(10)
+    assert len([c for c in model.calls if is_summary(c)]) == 1  # made once, not stopped and redone
+    assert any(FACT in m["content"] and m["role"] == "system" for m in model.calls[-1]["messages"])
