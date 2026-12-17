@@ -4,13 +4,18 @@ Not stored anywhere. Chat registers a generation while it produces an answer; St
 end; the models app (benchmark) and the system status read whether one is running. Only one
 generation runs at a time, like the UI expects (a second send answers ``409 busy``).
 ``Generations.background`` runs the work chat does after an answer: refreshing a conversation's
-summary (MVP 11.2), so the next request does not wait for it, and its title. A title being
-written is stopped when an answer begins: the engine has one slot, so the answer would wait for it.
+summary (MVP 11.2), so the next request does not wait for it, and its title.
+
+The local engine has one slot, so a background request it is working on would make the person's
+question wait for it. Every background request to the local model (titles, the conversation
+summary, document reading, checks across files) goes through ``giving_way``: it is not sent while
+an answer is being written, and it is stopped when one begins. The job keeps nothing from it and
+does it again later.
 """
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any
@@ -111,6 +116,46 @@ class Background:
             threads = list(self._running.values())
         for thread in threads:
             thread.join(timeout)
+
+
+class Stopped(Exception):
+    """An answer began: this background request was stopped and nothing from it is kept."""
+
+
+@contextmanager
+def giving_way(
+    generations: "Generations", chunks: Iterable[str], after: Generation | None = None
+) -> Iterator[Iterator[str]]:
+    """A background request's ``chunks`` that give way to the person's answer: not started when an
+    answer other than ``after`` (the one a title or summary follows) is being written, and stopped
+    when one begins (the engine request is closed). Raises ``Stopped`` at the end of the block
+    when either happened, so the job keeps nothing from it."""
+    abort = getattr(chunks, "abort", None)
+    with generations.background.stoppable(abort if callable(abort) else lambda: None) as stopped:
+        current = generations.current()
+        if current is not None and current is not after:
+            stopped.set()  # began before this request was registered: it is never sent
+        try:
+            yield _until(chunks, stopped)
+        except Exception:
+            if not stopped.is_set():
+                raise
+        finally:
+            close = getattr(chunks, "close", None)
+            if callable(close):
+                close()  # the engine request itself, not only the reading of it
+    if stopped.is_set():
+        raise Stopped
+
+
+def _until(chunks: Iterable[str], stopped: threading.Event) -> Iterator[str]:
+    """``chunks`` until ``stopped`` is set. Already set: ``chunks`` is never started."""
+    if stopped.is_set():
+        return
+    for chunk in chunks:
+        if stopped.is_set():
+            return
+        yield chunk
 
 
 class Generations:

@@ -5,7 +5,7 @@ check every matching file. When the person agrees, this background job reads the
 one with the local model: for each file it gives the model that file's passages that best match
 the question, as quoted material (R6), and keeps what the model found, with the file as its
 source. It never starts a file while an answer is being written (it pauses while the person is
-chatting), it can be stopped at any time and keeps what it found, and a document removed while
+chatting, and a file being read when an answer begins is read again later), it can be stopped at any time and keeps what it found, and a document removed while
 it runs is skipped (R8). The result is one list, put together by code (R7), with sources.
 
 Only on this computer, with the local model; logs hold counts, never a word (SR-07).
@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.library import search
-from aios_backend.runtime import Generations
+from aios_backend.runtime import Generations, Stopped, giving_way
 from aios_common.logging import get_logger, log_event
 from db import outbox
 from db.lookups import default_model_id
@@ -130,7 +130,13 @@ class Checks:
         if passages:  # a removed document is skipped (R8)
             prompt = PROMPT.format(question=question, name=name, passages=passages)
             chunks = answers.answer("local", model_id, [{"role": "user", "content": prompt}])
-            finding = _capped(iter(chunks), FINDING_CHARS)
+            # One engine slot: a question would wait for this file, so it gives way.
+            try:
+                with giving_way(self._generations, chunks) as reading:
+                    finding = _capped(reading, FINDING_CHARS)
+            except Stopped:  # the person asked meanwhile: this file is read again later
+                log_event(log, "check_paused")
+                return False
         with self._db.session() as session:
             check = session.get(KnowledgeCheck, check_id)
             if check is None or check.status != RUNNING:

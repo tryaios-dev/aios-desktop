@@ -120,6 +120,62 @@ def test_g05_the_answer_does_not_wait_for_the_summary(
     api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
 
 
+class BlockingSummary:
+    """A summary request the engine is still reading: it ends only when closed (Stop/abort)."""
+
+    def __init__(self, model: "SummarisingModel") -> None:
+        self.model = model
+
+    def __iter__(self) -> Iterator[str]:
+        self.model.summary_started.set()
+        if not self.model.summary_aborted.wait(10):
+            yield "too late"
+            return
+        raise ConnectionError("closed")
+
+    def abort(self) -> None:
+        self.model.summary_aborted.set()
+
+
+class StoppableSummaries(SummarisingModel):
+    """The first summary request blocks until it is stopped; later ones are written at once."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.summary_started = threading.Event()
+        self.summary_aborted = threading.Event()
+
+    def answer(self, provider: str, model_id: str, messages: list[dict[str, str]]) -> Iterator[str]:
+        if messages[0]["content"] == SUMMARY_INSTRUCTION and not self.summary_aborted.is_set():
+            self.calls.append({"provider": provider, "model_id": model_id, "messages": messages})
+            return BlockingSummary(self)  # type: ignore[return-value]
+        return super().answer(provider, model_id, messages)
+
+
+def test_g05_a_message_stops_the_summary_being_written_and_it_is_made_later(
+    settings: Settings, db: Database
+) -> None:
+    """The engine has one slot: a summary being read (about 7,500 tokens, two minutes on four
+    cores) would make the next message wait. Sending stops it, nothing of it is kept, and it is
+    made again after that answer."""
+    model = StoppableSummaries()
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as api:
+        conv = conversation(api)
+        while not model.summary_started.is_set():
+            send(api, conv, QUESTION, wait=False)
+            model.summary_started.wait(0.5)
+        began = time.monotonic()
+        send(api, conv, QUESTION, wait=False)
+        assert model.summary_aborted.is_set()
+        assert time.monotonic() - began < 5
+        api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
+        # Made again after the answer that stopped it, from a request of its own.
+        summary = api.get(f"/conversations/{conv}/summary").json()
+        assert summary and FACT in summary["content"]
+    assert len([c for c in model.calls if is_summary(c)]) == 2
+
+
 def test_g05_a_long_summary_is_cut_at_the_cap(api: TestClient, model: SummarisingModel) -> None:
     model.summary = "The supplier list was checked and the invoices were matched. " * 200
     conv = conversation(api)
