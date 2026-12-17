@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from aios_backend.engine import launcher
 from aios_backend.engine.job import kill_on_close_job
-from aios_backend.engine.launcher import FIXED_FLAGS, find_model, minimal_env
+from aios_backend.engine.launcher import EXE, FIXED_FLAGS, PROMPT_CACHE_MIB, find_model, minimal_env
 
 
 def test_ipc_31_fixed_flags_are_exactly_the_contract_set() -> None:
@@ -31,6 +32,31 @@ def test_ipc_31_fixed_flags_are_exactly_the_contract_set() -> None:
         "--props",
     }
     assert not forbidden & set(FIXED_FLAGS)
+
+
+def test_the_engine_runs_one_slot_with_a_capped_prompt_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pinned, not left to llama.cpp's defaults (4 slots, an 8 GiB saved-prompt cache). AIOS
+    writes one answer at a time, so one slot holds the conversation; a title or summary in
+    between saves it to the prompt cache, and the next message takes it back from there instead
+    of reading the conversation again. The cache holds the largest catalogue model's full 16k
+    conversation (544 MiB at q8_0) with room to spare, and never 8 GiB on an 8 GB computer."""
+    exe = tmp_path / EXE
+    exe.write_bytes(b"")
+    started: list[list[str]] = []
+
+    def popen(args: list[str], **_kwargs: object) -> None:
+        started.append(args)
+        raise OSError("not started in this test")
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    with pytest.raises(OSError):
+        launcher.start(tmp_path, tmp_path / "m.gguf", tmp_path / "tmp", job=None)  # type: ignore[arg-type]
+    args = started[0]
+    assert args[args.index("-np") + 1] == "1"
+    assert args[args.index("--cache-ram") + 1] == str(PROMPT_CACHE_MIB) == "1024"
+    assert args[args.index("-c") + 1] == "16384"
 
 
 def test_ipc_32_environment_is_built_from_scratch(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
