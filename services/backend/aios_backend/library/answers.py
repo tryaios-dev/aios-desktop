@@ -60,8 +60,8 @@ def _quoted(text: str) -> str:
 
 
 def rules(across: bool = False) -> str:
-    """How to answer from the passages: said to the model as a system note, apart from the
-    passages (found in testing: a small model repeated a long rule written in the question)."""
+    """How to answer from the passages: in the question, ahead of the passages (chat
+    ``_document_rules``)."""
     return NOTE + (ACROSS_NOTE if across else "")
 
 

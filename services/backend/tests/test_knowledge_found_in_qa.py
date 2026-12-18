@@ -275,9 +275,9 @@ def test_found_in_qa_when_nothing_is_found_the_model_is_told_aios_searched(
     files(app_client, tmp_path, {"Backup policy.txt": "Backups are kept for 35 days."})
     answer = ask(app_client, "According to my documents, what is the monthly price for Zorbex?")
     assert answer["knowledge"]["reason"] == "nothing_found"
-    system = model.calls[-1]["messages"][0]
-    assert system["role"] == "system" and "found nothing" in system["content"], system
-    assert "Never say you cannot access" in system["content"]
+    question = model.calls[-1]["messages"][-1]
+    assert question["role"] == "user" and "found nothing" in question["content"], question
+    assert "Never say you cannot access" in question["content"]
 
 
 # ------------------------------------------------------------------ everyday questions

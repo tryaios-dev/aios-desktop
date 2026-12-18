@@ -83,7 +83,7 @@ class Plan:
 
     kind: Kind
     note: str | None = None  # numbered passages for the local AI
-    rules: str | None = None  # how to answer from them: a system note, apart from the passages
+    rules: str | None = None  # how to answer from them: in the question, before the passages
     written: str | None = None  # an answer written by code: no AI request
     # One document read like a chosen file (its overview and notes, then its pages), for the
     # summary of that document (C9).
@@ -93,7 +93,7 @@ class Plan:
 
 
 # Found in QA: with nothing found, the model was told nothing and wrote "I don't have access to
-# your documents". It is told what AIOS did, as a system note (no document text goes with it).
+# your documents". It is told what AIOS did, in the question (no document text goes with it).
 NOTHING_FOUND = (
     "AIOS searched {searched} in the person's own library (My secure knowledge) on this "
     "computer and found nothing about this question. Start by saying so in one short sentence. "
