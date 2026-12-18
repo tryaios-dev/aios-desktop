@@ -242,6 +242,14 @@
           "exclusiveMinimum": 0,
           "maximum": 1
         },
+        "card_step_bytes": {
+          "type": "object",
+          "properties": {
+            "2048": { "type": "integer", "minimum": 0 },
+            "4096": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
         "replaces": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$"

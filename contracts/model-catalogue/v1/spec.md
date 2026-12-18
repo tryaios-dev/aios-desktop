@@ -55,9 +55,10 @@ Optional fields, used to work out where a model fits and how fast it writes on t
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `min_vram_gb` | integer ≥ 0 | Graphics card memory that meets the minimum instead of `min_ram_gb` (0 or absent: only memory counts) |
-| `context_bytes_per_token` | integer ≥ 0 | Memory one token of context takes in the engine (KV cache at the engine's cache type) |
+| `context_bytes_per_token` | integer ≥ 0 | Memory one token of context takes in the engine with a q8_0 KV cache (the GPU build's). The CPU build keeps an f16 cache: 2 ÷ 1.0625 times this |
 | `expert_bytes` | integer ≥ 0 | Mixture-of-experts only: bytes of the expert weights in the artefact |
 | `expert_share_per_token` | number in (0, 1] | Mixture-of-experts only: share of `expert_bytes` read for each token (experts used ÷ experts) |
+| `card_step_bytes` | `{"2048"?, "4096"?}`, integers ≥ 0 | Extra graphics card memory the engine's working buffers take when it reads 2048 or 4096 tokens in one step instead of 512 (`-b`/`-ub`). A step size the entry does not list is not used |
 
 Optional field for telling people a newer version of their model is out (added for the 0.9.4
 design; an entry without it replaces nothing):

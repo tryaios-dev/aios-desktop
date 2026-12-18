@@ -19,7 +19,12 @@ Pure logic, the same on every OS; the hardware comes from the platform layer and
    is a cautious guess, and few processor cores cap the speed too (an older computer is held
    back by its processor, not only its memory). Reading the prompt is limited by computing:
    the first word comes after the prompt is read.
-4. Pick. The best model that writes at least ``MIN_TOKENS_PER_SECOND`` (the app's "Slow"
+4. Step size. On the graphics card the engine can read the prompt in bigger steps (2048 or
+   4096 tokens instead of 512): much faster for a model partly in system memory, but the bigger
+   working buffers take card memory and can push part of the model off the card. The biggest
+   step the catalogue lists for the model whose estimated writing speed stays within
+   ``STEP_WRITING_LOSS`` of the speed at 512 (``step_size``).
+5. Pick. The best model that writes at least ``MIN_TOKENS_PER_SECOND`` (the app's "Slow"
    limit), shows its first word within ``FIRST_WORD_LIMIT_S`` (AC-04) and meets its catalogue
    minimum (enough installed memory, or a large enough card). Better is the higher tier, then
    the model that does more work per word. If none is fast enough, the fastest one that fits
@@ -31,7 +36,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from aios_backend.apps.models.catalogue import Entry
-from aios_backend.engine.launcher import CONTEXT_TOKENS
+from aios_backend.engine.launcher import CONTEXT_TOKENS, DEFAULT_STEP
 
 GIB = 1024**3
 GB = 10**9
@@ -42,9 +47,16 @@ CARD_MARGIN_BYTES = GIB  # llama-server --fit leaves this free on each device
 SYSTEM_RESERVE_BYTES = 4 * GIB  # Windows, other programs and AIOS itself
 ENGINE_BUFFERS_BYTES = GIB // 2  # the engine's working buffers next to the weights
 DEFAULT_CONTEXT_BYTES_PER_TOKEN = 32 * 1024  # an entry that does not say
+# The catalogue gives the context size for a q8_0 cache (34 bytes per 32 values). The CPU build
+# keeps an f16 cache (2 bytes a value, launcher.CACHE_TYPE), so on the processor it is bigger.
+PROCESSOR_CACHE_FACTOR = 2 / (34 / 32)
 
 MIN_TOKENS_PER_SECOND = 8.0  # the app shows "Slow" below this (about 6 words a second)
 FIRST_WORD_LIMIT_S = 10.0  # AC-04
+# A bigger step may cost at most this share of the writing speed. Measured on an 8 GB card at
+# b12111: Sage lost nothing at 4096 and read 3.5 times faster; Standard, nearly filling the
+# card, lost a third of its writing speed for a tenth more reading speed.
+STEP_WRITING_LOSS = 0.1
 # AC-04 times "a short answer": what the engine has not read yet when a question arrives. The
 # system prompt with the chat template (about 50 tokens), a short question (about 20) and the
 # earlier turns of a short conversation (about 80). The engine keeps what it already read, so
@@ -116,6 +128,7 @@ class Estimate:
     card_bytes: float  # bytes read per token on the card ...
     memory_bytes: float  # ... and in system memory
     below_minimum: bool = False  # less than the catalogue's minimum memory and card memory
+    step: int = DEFAULT_STEP  # tokens the engine reads in one step on the card (-b/-ub)
 
     @property
     def fast_enough(self) -> bool:
@@ -141,17 +154,18 @@ def _active(entry: Entry) -> tuple[int, float]:
 
 
 def _placement(
-    entry: Entry, m: Machine, installed: bool
+    entry: Entry, m: Machine, installed: bool, step_bytes: int = 0
 ) -> tuple[RunsOn | None, Problem | None, float, float]:
     """Where the model runs, why it cannot, and bytes read per token on the card and in system
-    memory. An installed model already has its space on the drive."""
+    memory. An installed model already has its space on the drive. ``step_bytes``: extra card
+    memory for a step size bigger than the default."""
     if not installed and m.free_disk_gb * GIB < entry.size_bytes + WORKING_SPACE_BYTES:
         return None, "disk", 0.0, 0.0
     per_token = entry.context_bytes_per_token
     if per_token is None:
         per_token = DEFAULT_CONTEXT_BYTES_PER_TOKEN
     fixed = per_token * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES  # context and buffers
-    card = max(0, m.card_free_bytes - CARD_MARGIN_BYTES)
+    card = max(0, m.card_free_bytes - CARD_MARGIN_BYTES - step_bytes)
     memory = max(0, m.usable_ram_bytes - SYSTEM_RESERVE_BYTES)
     dense, expert_read = _active(entry)
     expert = entry.size_bytes - dense
@@ -171,7 +185,8 @@ def _placement(
             return None, "memory", 0.0, 0.0
         active = dense + expert_read
         return "split", None, layers * active, (1 - layers) * active
-    if entry.size_bytes + fixed > memory:
+    on_processor = per_token * PROCESSOR_CACHE_FACTOR * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES
+    if entry.size_bytes + on_processor > memory:
         return None, "memory", 0.0, 0.0
     return "processor", None, 0.0, dense + expert_read
 
@@ -202,7 +217,25 @@ def _speeds(m: Machine) -> _Speeds:
 
 
 def _estimate(entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str]) -> Estimate:
-    runs_on, problem, card_bytes, memory_bytes = _placement(entry, m, entry.id in installed)
+    """At the biggest step size that keeps the model where it is and its writing speed within
+    ``STEP_WRITING_LOSS`` of the speed at the default step."""
+    base = _at_step(entry, m, s, installed, 0)
+    if base.runs_on not in ("card", "split") or not base.tokens_per_second:
+        return base
+    for step, step_bytes in sorted(entry.card_step_bytes, reverse=True):
+        x = _at_step(entry, m, s, installed, step_bytes)
+        speed = x.tokens_per_second or 0
+        if x.runs_on == base.runs_on and speed >= base.tokens_per_second * (1 - STEP_WRITING_LOSS):
+            return replace(x, step=step)
+    return base
+
+
+def _at_step(
+    entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str], step_bytes: int
+) -> Estimate:
+    runs_on, problem, card_bytes, memory_bytes = _placement(
+        entry, m, entry.id in installed, step_bytes
+    )
     if runs_on is None:
         return Estimate(entry, None, problem, None, None, False, 0.0, 0.0, below_minimum(entry, m))
     seconds = card_bytes / s.card + memory_bytes / s.memory
@@ -222,11 +255,13 @@ def _estimate(entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str]) -
 
 def _ran(entry: Entry, m: Machine, build: str) -> tuple[float, float] | None:
     """Bytes read per token on the card and in system memory when a speed test ran this model:
-    the CPU build runs it all on the processor; the GPU build places it as estimated."""
+    the CPU build runs it all on the processor; the GPU build places it as estimated, at the
+    step size it starts the model with."""
     if build == "cpu":
         dense, expert_read = _active(entry)
         return 0.0, dense + expert_read
-    runs_on, _, card_bytes, memory_bytes = _placement(entry, m, installed=True)
+    step_bytes = dict(entry.card_step_bytes).get(step_size(entry, m), 0)
+    runs_on, _, card_bytes, memory_bytes = _placement(entry, m, True, step_bytes)
     return None if runs_on is None else (card_bytes, memory_bytes)
 
 
@@ -275,6 +310,11 @@ def estimate(
         if test.build == "vulkan" or x.runs_on == "processor":
             found[x.entry.id] = replace(x, tokens_per_second=test.tokens_per_second, measured=True)
     return list(found.values())
+
+
+def step_size(entry: Entry, machine: Machine) -> int:
+    """Tokens the GPU build reads in one step for ``entry`` on this machine (launcher -b/-ub)."""
+    return _estimate(entry, machine, _speeds(machine), frozenset({entry.id})).step
 
 
 def _better(x: Estimate) -> tuple[int, float]:

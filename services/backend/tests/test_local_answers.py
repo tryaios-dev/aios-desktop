@@ -211,7 +211,7 @@ def test_g_02_local_models_answer_with_the_installed_model(
 
     started: list[Path] = []
 
-    def start(root: Path, model: Path, temp: Path, job: object, build: str) -> Engine:
+    def start(root: Path, model: Path, temp: Path, job: object, build: str, step: int) -> Engine:
         started.append(model)
         return fake_engine(engine_port, model)
 
@@ -303,6 +303,63 @@ def test_k06_a_removed_model_is_not_replaced_without_asking(tmp_path: Path, clie
     assert local.model("local", "kept") == kept
 
 
+def test_the_engine_step_size_comes_from_the_catalogue_and_the_hardware(
+    tmp_path: Path, client: object
+) -> None:
+    """Sage on an 8 GB card with 6.1 GiB free reads in steps of 4096 (3.5 times faster). Without
+    a hardware reading, for a file AIOS did not install, or with no room on the card: 512."""
+    from fastapi.testclient import TestClient
+
+    from aios_backend.apps.models import repository as models_repo
+    from aios_backend.apps.models.models import InstalledModel
+    from aios_backend.engine.launcher import DEFAULT_STEP
+    from db.base import utcnow
+
+    assert isinstance(client, TestClient)
+    db = client.app.state.db  # type: ignore[attr-defined]
+    sage = tmp_path / "Sage-A1.5.Q4_K_M.gguf"
+    with db.session() as session:
+        session.add(
+            InstalledModel(
+                id="sage-a1.5-q4_k_m-mradermacher-gguf",
+                name="Sage A1.5",
+                tier="large",
+                file_path=str(sage),
+                artifact_digest="0" * 64,
+                size_bytes=4,
+                context_length=32768,
+                licence="Apache-2.0",
+                source="download",
+                installed_at=utcnow(),
+            )
+        )
+        session.commit()
+    components = Components()
+    manager = EngineManager(tmp_path / "llama", tmp_path / "m", tmp_path / "t", components)
+    local = LocalModels(db, manager, components)
+    assert local.step_size(sage) == DEFAULT_STEP  # no hardware reading yet
+
+    def reading(card_free_bytes: int) -> None:
+        with db.session() as session:
+            models_repo.save_hardware(
+                session,
+                {
+                    "cpu": "x", "cores": 20, "physical_cores": 14, "ram_gb": 32,
+                    "usable_ram_bytes": 30 * 1024**3, "free_disk_gb": 500, "os": "x",
+                    "checked_at": utcnow(), "card_free_bytes": card_free_bytes,
+                    "card_integrated": False, "gpu_bandwidth_gbs": 400.0,
+                    "memory_bandwidth_gbs": 50.0,
+                },
+            )  # fmt: skip
+            session.commit()
+
+    reading(int(6.1 * 1024**3))
+    assert local.step_size(sage) == 4096
+    assert local.step_size(tmp_path / "other.gguf") == DEFAULT_STEP
+    reading(0)
+    assert local.step_size(sage) == DEFAULT_STEP
+
+
 def test_g04_the_engine_counts_tokens(engine_port: int, tmp_path: Path) -> None:
     engine = fake_engine(engine_port, tmp_path / "m.gguf")
     assert count_tokens(engine, "three words here") == 3
@@ -341,7 +398,7 @@ def test_g04_local_models_count_only_with_the_model_loaded(
         session.commit()
     started: list[Path] = []
 
-    def start(root: Path, model: Path, temp: Path, job: object, build: str) -> Engine:
+    def start(root: Path, model: Path, temp: Path, job: object, build: str, step: int) -> Engine:
         started.append(model)
         return fake_engine(engine_port, model)
 
@@ -375,7 +432,7 @@ def local_chat(
     model_file.write_bytes(b"GGUF")
     install_test_model(db, model_file, "tiny")
     app = create_app(dataclasses.replace(settings, engine_root=tmp_path / "llama"), db, local=True)
-    app.state.engine._start_fn = lambda root, model, temp, job, build: fake_engine(
+    app.state.engine._start_fn = lambda root, model, temp, job, build, step: fake_engine(
         engine_port, model
     )
     app.state.engine._probe_fn = lambda *_: []
