@@ -43,6 +43,7 @@ from aios_backend.apps.voice.service import Sessions as VoiceSessions
 from aios_backend.components import Components, ComponentState
 from aios_backend.config import Profile, Settings
 from aios_backend.engine import EngineManager
+from aios_backend.engine.launcher import DEFAULT_STEP
 from aios_backend.errors import AppError
 from aios_backend.evidence import process as writer_process
 from aios_backend.evidence import pump
@@ -217,6 +218,7 @@ def create_app(
         components,
         idle_unload_s=settings.engine_idle_unload_s,
         model_fn=(lambda: local_models.default_path() if local_models else None) if local else None,
+        step_fn=(lambda path: local_models.step_size(path) if local_models else DEFAULT_STEP),
     )
     voice = VoiceManager(
         settings.voice_root,

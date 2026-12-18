@@ -23,6 +23,8 @@ from typing import Any
 from sqlalchemy import select
 
 from aios_backend.apps.chat.answers import ModelInfo
+from aios_backend.apps.models import catalogue, fit, hardware
+from aios_backend.apps.models import repository as models_repo
 from aios_backend.apps.models.engine import (
     BenchmarkRun,
     EngineBusy,
@@ -35,7 +37,7 @@ from aios_backend.components import Components, ComponentState
 from aios_backend.engine import EngineBusy as ManagerBusy
 from aios_backend.engine import EngineManager, NoModel
 from aios_backend.engine import client as engine_client
-from aios_backend.engine.launcher import CONTEXT_TOKENS, EngineError
+from aios_backend.engine.launcher import CONTEXT_TOKENS, DEFAULT_STEP, EngineError
 from aios_backend.prompting import with_system_prompt
 from db.base import utcnow
 from db.lookups import default_model_id
@@ -106,6 +108,24 @@ class LocalModels:
         """For the process manager: the model to load when nothing else is asked for."""
         model = self._installed(None)
         return model.path if model else None
+
+    def step_size(self, path: Path) -> int:
+        """For the process manager: tokens the GPU build reads in one step for the model file at
+        ``path``, from the catalogue and the last hardware reading (``fit.step_size``). The
+        default step for a model outside the catalogue, before the first reading, or on any
+        error: the engine must start anyway."""
+        try:
+            with self._db.session() as session:
+                row = session.scalars(
+                    select(InstalledModel).where(InstalledModel.file_path == str(path))
+                ).first()
+                entry = catalogue.find(row.id) if row is not None else None
+                profile = models_repo.hardware(session)
+                if entry is None or profile is None:
+                    return DEFAULT_STEP
+                return fit.step_size(entry, hardware.machine(profile))
+        except Exception:
+            return DEFAULT_STEP
 
     # ---- AnswerSource ---------------------------------------------------------------------
 

@@ -28,12 +28,16 @@ class FakeEngines:
         self.gpus = gpus or []
         self.fail = fail or set()
         self.started: list[str] = []
+        self.steps: list[int] = []
         self.probes = 0
         self.engines: list[Engine] = []
 
-    def start(self, engine_dir: Path, model: Path, temp: Path, job: ChildJob, build: str) -> Engine:
+    def start(
+        self, engine_dir: Path, model: Path, temp: Path, job: ChildJob, build: str, step: int
+    ) -> Engine:
         assert engine_dir.name == build
         self.started.append(build)
+        self.steps.append(step)
         if build in self.fail:
             raise EngineError("engine_exit_on_start")
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
@@ -136,6 +140,27 @@ def test_gpu_build_is_used_when_a_gpu_is_found(tmp_path: Path) -> None:
         assert c.engine_build == "vulkan" and not c.engine_cpu_fallback
 
     run(fakes, m, body)
+
+
+def test_the_gpu_build_reads_in_the_step_size_chosen_for_the_model(tmp_path: Path) -> None:
+    """fit.step_size decides per model and computer (through aios_backend.local); the CPU build
+    gains nothing from bigger steps and keeps the default, even after a GPU failure."""
+    fakes = FakeEngines(gpus=["Vulkan0"], fail={"vulkan"})
+    asked: list[Path] = []
+
+    def step_fn(model: Path) -> int:
+        asked.append(model)
+        return 4096
+
+    m, _c = setup(tmp_path, fakes, vulkan=True, step_fn=step_fn)
+
+    async def body() -> None:
+        await m.ensure()
+
+    run(fakes, m, body)
+    assert fakes.started == ["vulkan", "cpu"]
+    assert fakes.steps == [4096, 512]
+    assert [p.name for p in asked] == ["Qwen3-4B-Q4_K_M.gguf"]  # asked for the GPU build only
 
 
 @pytest.mark.parametrize(("gpus", "vulkan_build"), [([], True), (["Vulkan0"], False)])

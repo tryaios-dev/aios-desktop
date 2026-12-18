@@ -39,7 +39,11 @@
       "context_length": 32768,
       "min_vram_gb": 0,
       "context_bytes_per_token": 22848,
-      "description": "Runs on 8 GB machines without a GPU: about 15 words per second on a 4-core CPU."
+      "description": "Runs on 8 GB machines without a GPU: about 15 words per second on a 4-core CPU.",
+      "card_step_bytes": {
+        "2048": 213909504,
+        "4096": 499122176
+      }
     },
     {
       "id": "ornith-1.5-9b-q4_k_m-ornith-gguf",
@@ -78,7 +82,11 @@
       "context_length": 32768,
       "min_vram_gb": 8,
       "context_bytes_per_token": 17408,
-      "description": "Good quality for drafting, summarising and reasoning. Fits fully on a GPU with 8 GB."
+      "description": "Good quality for drafting, summarising and reasoning. Fits fully on a GPU with 8 GB.",
+      "card_step_bytes": {
+        "2048": 395313152,
+        "4096": 915406848
+      }
     },
     {
       "id": "sage-a1.5-q4_k_m-mradermacher-gguf",
@@ -115,7 +123,11 @@
       "context_bytes_per_token": 10880,
       "expert_bytes": 20025704448,
       "expert_share_per_token": 0.03125,
-      "description": "35B mixture-of-experts model (3B active): its experts run from system memory, the rest on an 8 GB or larger GPU. Strong general and coding answers."
+      "description": "35B mixture-of-experts model (3B active): its experts run from system memory, the rest on an 8 GB or larger GPU. Strong general and coding answers.",
+      "card_step_bytes": {
+        "2048": 289406976,
+        "4096": 675282944
+      }
     },
     {
       "id": "qwen3.8-27b-ud-q4_k_m-unsloth-gguf",

@@ -25,6 +25,7 @@ from pathlib import Path
 from aios_backend.components import Components, ComponentState
 from aios_backend.engine.job import ChildJob, kill_on_close_job
 from aios_backend.engine.launcher import (
+    DEFAULT_STEP,
     EXE,
     Device,
     Engine,
@@ -59,7 +60,7 @@ class EngineBusy(Exception):
     """Another model is loaded and still answering; it was not cut off (D-05)."""
 
 
-StartFn = Callable[[Path, Path, Path, ChildJob, str], Engine]
+StartFn = Callable[[Path, Path, Path, ChildJob, str, int], Engine]
 ProbeFn = Callable[[Path, Path], list[str]]
 DevicesFn = Callable[[Path, Path], list[Device]]
 
@@ -79,6 +80,7 @@ class EngineManager:
         probe_fn: ProbeFn = list_gpus,
         devices_fn: DevicesFn = probe_devices,
         model_fn: Callable[[], Path | None] | None = None,
+        step_fn: Callable[[Path], int] | None = None,
     ) -> None:
         self._root = engine_root  # holds cpu/ and vulkan/
         self._models_dir = models_dir
@@ -93,6 +95,8 @@ class EngineManager:
         # Which model file to load when none is asked for: the default installed model
         # (aios_backend.local), else the first .gguf in the models folder.
         self._model_fn = model_fn or (lambda: find_model(self._models_dir))
+        # The GPU build's step size for a model file (fit.step_size, through aios_backend.local).
+        self._step_fn = step_fn or (lambda _model: DEFAULT_STEP)
 
         self._engine: Engine | None = None
         self._lock = asyncio.Lock()
@@ -252,9 +256,18 @@ class EngineManager:
             raise NoModel
         build = await self._pick_build()
         self._set(ComponentState.STARTING, build, model)
+        step = DEFAULT_STEP
+        if build is Build.VULKAN:
+            step = await asyncio.to_thread(self._step_fn, model)
         try:
             engine = await asyncio.to_thread(
-                self._start_fn, self._root / build, model, self._temp_dir, self._job, build.value
+                self._start_fn,
+                self._root / build,
+                model,
+                self._temp_dir,
+                self._job,
+                build.value,
+                step,
             )
         except EngineError as exc:
             if build is Build.CPU:
