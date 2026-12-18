@@ -216,6 +216,32 @@ def test_g05_when_no_summary_was_made_the_conversation_is_summarised_before_the_
             assert any(FACT in m["content"] for m in call["messages"])
 
 
+def test_g05_a_summary_too_long_for_the_model_reads_the_oldest_part_first(
+    api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the part to summarise is bigger than the model can read at once, the summary reads
+    the oldest messages and the rest waits for the next one, which also reads the earlier
+    summary. Cutting the start instead loses what was said first and every earlier summary
+    (seen on Windows: Light forgot the cat's name the person gave in the first message)."""
+    _without_background_summaries(monkeypatch)
+    model.summary = ""  # no summary made for a while: the part to summarise keeps growing
+    conv = conversation(api)
+    send(api, conv, f"{FACT} {QUESTION}")
+    for _ in range(20):
+        send(api, conv, QUESTION)
+    model.summary = "The person sent supplier questions."  # does not repeat the fact
+    model.calls.clear()
+    send(api, conv, QUESTION)
+    calls = [c["messages"] for c in model.calls if is_summary(c)]
+    assert len(calls) >= 2  # more than the model can read at once: several rounds
+    assert FACT in calls[0][1]["content"]  # the oldest message is read, not cut
+    room = context_budget(CONTEXT)
+    for later in calls[1:]:
+        assert later[1]["content"].startswith("Earlier summary: The person sent")
+    for call in calls:
+        assert sum(safe_estimate(m["content"]) for m in call) <= room * 1.2
+
+
 def test_g05_the_answer_is_shown_as_preparing_while_the_summary_is_made_first(
     api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:

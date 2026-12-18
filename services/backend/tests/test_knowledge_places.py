@@ -215,7 +215,7 @@ def test_c7_figures_across_files_are_listed_side_by_side_never_added(
     figures = answer["knowledge"]["figures"]
     assert {f["name"] for f in figures} == {"Report North.txt", "Report South.txt"}
     assert all(f["date"] and "Revenue" in f["line"] for f in figures)
-    assert "never add them up" in model.calls[-1]["messages"][0]["content"]  # the system note
+    assert "never add them up" in model.calls[-1]["messages"][-1]["content"]  # with the passages
     assert "795000" not in str(answer)  # nothing is added up
 
 
