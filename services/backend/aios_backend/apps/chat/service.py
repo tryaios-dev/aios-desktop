@@ -1036,6 +1036,9 @@ SUMMARY_INSTRUCTION = (
 )
 SUMMARY_NOTE = "Summary of the earlier part of this conversation:\n"
 SUMMARY_MAX_TOKENS = 400  # about 300 words: a longer summary is cut at its last full sentence
+# Summaries made one after the other when the part to summarise is bigger than the model can read
+# at once (the person kept writing while summaries gave way): each covers the oldest part left.
+SUMMARY_ROUNDS = 8
 
 
 def _summary_note(summary: Summary | None) -> list[dict[str, str]]:
@@ -1120,12 +1123,20 @@ def refresh_summary(
     """After an answer (MVP 11.2): once the messages after the latest summary take more than
     three quarters of the budget, summarise all but the newest quarter. The next request then has
     a current summary and room for the question, and the next refresh is half a budget of new
-    messages away (not after every answer). Returns the new summary, or None."""
-    due = _summary_due(session, answers, info, conv)
-    if due is None:
-        return None
-    summary, older = due
-    return _summarise(session, answers, info, conv, summary, older, gives_way, cancel)
+    messages away (not after every answer). When the part to summarise does not fit the model at
+    once, its oldest part is summarised first, then the rest with that summary, until none is
+    due. Returns the newest summary made, or None."""
+    made = None
+    for _ in range(SUMMARY_ROUNDS):
+        due = _summary_due(session, answers, info, conv)
+        if due is None:
+            break
+        summary, older = due
+        new = _summarise(session, answers, info, conv, summary, older, gives_way, cancel)
+        if new is None:
+            break
+        made = new
+    return made
 
 
 def _summary_due(
@@ -1387,13 +1398,27 @@ def _summarise(
     Returns None when the model gave nothing; the request then goes on with the newest messages.
     ``cancel``: Stop, pressed while the summary is made before an answer. The request is closed
     at once and nothing of it is kept.
+
+    The previous summary and the oldest messages are what the model reads: they hold what was
+    said first (who the person is, what they want) and everything summarised before. Messages
+    that do not fit are left for the next summary (``refresh_summary``), never cut from the start.
     """
-    lines = [f"Earlier summary: {previous.content}"] if previous else []
-    lines += [f"{'User' if m.role == 'user' else 'Assistant'}: {m.content}" for m in older]
     room = context_budget(info.context_length) - estimate_tokens(SUMMARY_INSTRUCTION)
+    lines = [f"Earlier summary: {previous.content}"] if previous else []
+    used = sum(estimate_tokens(line) + 1 for line in lines)  # + 1: the blank line between
+    taken: list[Message] = []
+    for m in older:
+        line = f"{'User' if m.role == 'user' else 'Assistant'}: {m.content}"
+        cost = estimate_tokens(line) + 1
+        if taken and used + cost > room:
+            break
+        taken.append(m)
+        lines.append(line)
+        used += cost
+    older = taken
     transcript = "\n\n".join(lines)
-    if estimate_tokens(transcript) > room:  # keep the most recent part that fits
-        transcript = transcript[-int(room * 3.5) :]
+    if estimate_tokens(transcript) > room:  # one message alone is too long: its start is kept
+        transcript = transcript[: int(room * 3.5)]
     messages = [
         {"role": "system", "content": SUMMARY_INSTRUCTION},
         {"role": "user", "content": transcript},
@@ -1507,20 +1532,25 @@ def _check_size(
         raise AppError("message_too_large", 413)
 
 
-# Said to the model when documents go with a question: small models otherwise repeat an earlier
-# "I cannot access your files" from the conversation (found in testing).
-DOCUMENTS_SYSTEM = (
-    "The person's own documents from My secure knowledge are in their latest message, as text "
-    "AIOS read on this computer. You can read them: answer from them. Never say that you cannot "
-    "access, open or read their files, even if an earlier answer in this conversation said so."
+# Said to the model when documents go with a question and the document step gave no rules of its
+# own: small models otherwise repeat an earlier "I cannot access your files" from the
+# conversation (found in testing).
+DOCUMENTS_NOTE = (
+    "The person's own documents from My secure knowledge are below, as text AIOS read on this "
+    "computer. You can read them: answer from them. Never say that you cannot access, open or "
+    "read their files, even if an earlier answer in this conversation said so."
 )
 
 
-def _with_documents_note(extra: str, plan: "documents.Plan | None") -> str:
-    """The system note when documents go with the question: that the model can read them, and
-    how to answer from them (kept apart from the passages, which go in the question)."""
-    rules = plan.rules if plan is not None and plan.rules else ""
-    return "\n\n".join(part for part in (DOCUMENTS_SYSTEM, rules, extra) if part)
+def _document_rules(plan: "documents.Plan | None", found: bool) -> str | None:
+    """How to answer from the documents that go with this question (``found``), or what AIOS
+    searched when it found nothing. They go in the question with the passages, not in the
+    system message: the start of the prompt then stays the same, so the local engine does not
+    read the whole conversation again on a document question and on the one after it. Measured
+    on Light and Standard (2026-12-18): no refusals and no rule repeated either way, and
+    Standard cited its passages 10 times in 10 here against 3 in 10 from the system message."""
+    rules = plan.rules if plan is not None and plan.rules else None
+    return (rules or DOCUMENTS_NOTE) if found else rules
 
 
 KNOWLEDGE_NOTE = (
@@ -1535,10 +1565,12 @@ KNOWLEDGE_SHARE = 2  # documents take at most 1/2 of the context budget
 LOCAL_DOCUMENT_TOKENS = 2_000
 
 
-def _ask_with_documents(note: str | None, question: str) -> str:
-    """The question as the model reads it: the document text first, then the question. Small
-    models find a document in the question far more reliably than in a system note."""
-    return f"{note}\n\n---\nQuestion: {question}" if note else question
+def _ask_with_documents(note: str | None, question: str, rules: str | None = None) -> str:
+    """The question as the model reads it: how to answer from the documents, the document text,
+    then the question. Small models find a document in the question far more reliably than in
+    a system note."""
+    head = "\n\n".join(part for part in (rules, note) if part)
+    return f"{head}\n\n---\nQuestion: {question}" if head else question
 
 
 SKILLS_NOTE = "Skills the person has turned on. Follow each one when it applies:\n"
@@ -1724,16 +1756,13 @@ def _new_exchange(
             session, conv, info, text, knowledge_ids, mode, collection, history
         )
     file_note = fstep.note if fstep is not None else None
-    if note or file_note:
-        extra = _with_documents_note(extra, plan)
-    elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
-        extra = "\n\n".join(part for part in (plan.rules, extra) if part)
+    rules = _document_rules(plan, bool(note or file_note))
     notes = "\n\n".join(n for n in (results, file_note, note) if n) or None
-    asked = _ask_with_documents(notes, text)
+    asked = _ask_with_documents(notes, text, rules)
     reserve = count(asked) + (count(extra) if extra else 0)
     earlier = _fit_history(session, answers, info, conv, history, reserve=reserve, count=count)
     if extra:
-        if earlier and earlier[0]["role"] == "system":  # one note: skills, documents, summary
+        if earlier and earlier[0]["role"] == "system":  # one note: skills, summary
             earlier[0] = {"role": "system", "content": f"{extra}\n\n{earlier[0]['content']}"}
         else:
             earlier.insert(0, {"role": "system", "content": extra})
@@ -2245,10 +2274,7 @@ def _again_context(
         )
     if fstep is not None and fstep.note:
         note = "\n\n".join(n for n in (fstep.note, note) if n)
-    if note:
-        extra = _with_documents_note(extra, plan)
-    elif plan is not None and plan.rules:  # nothing found: what AIOS searched (no text)
-        extra = "\n\n".join(part for part in (plan.rules, extra) if part)
+    rules = _document_rules(plan, bool(note))
     if last is not None:
         repo.clear_sources(session, last.id)
         last.knowledge = None
@@ -2256,12 +2282,14 @@ def _again_context(
             documents.save(session, last, conv.project_id, conv.id, plan)
         _mark_files(last, fstep)
     notes = "\n\n".join(n for n in (results, note) if n) or None
-    reserve = (count(extra) if extra else 0) + (count(notes) if notes else 0)
+    added = "\n\n".join(part for part in (rules, notes) if part)
+    reserve = (count(extra) if extra else 0) + (count(added) if added else 0)
     context = _fit_history(session, answers, info, conv, earlier, reserve=reserve, count=count)
-    if notes:
+    if added:
         for i in range(len(context) - 1, -1, -1):  # the question being asked again
             if context[i]["role"] == "user":
-                context[i] = {"role": "user", "content": _ask_with_documents(notes, question)}
+                asked_again = _ask_with_documents(notes, question, rules)
+                context[i] = {"role": "user", "content": asked_again}
                 break
     if extra:
         if context and context[0]["role"] == "system":
