@@ -139,7 +139,8 @@ Implemented once in `aios_common.asgi_auth.LoopbackTokenMiddleware`, before rout
 - **IPC-31** Start-up flags are exactly
   `-m <model.gguf> --host 127.0.0.1 --port <port> --api-key-stdin --offline --no-webui
   --no-slots --no-ui-mcp-proxy`, plus model-sizing flags (`-c`, `-ngl`, threads, the cache type
-  `-ctk`/`-ctv`, `-fa`, one slot `-np 1` and the saved-prompt cache size `--cache-ram`). Flags that
+  `-ctk`/`-ctv`, `-fa`, one slot `-np 1`, the saved-prompt cache size `--cache-ram` and the
+  step size `-b`/`-ub`). Flags that
   open files, tools, downloads, tunnels or extra endpoints (`--tools`, `--agent`,
   `--mcp-servers-*`, `--connect`, `--path`, `--media-path`, `--slot-save-path`,
   `--models-dir`, `--props`, `--metrics`, `-hf`) MUST NOT be passed. Reasons:
