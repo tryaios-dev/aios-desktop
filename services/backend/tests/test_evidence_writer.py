@@ -76,6 +76,18 @@ def writer(store: EvidenceStore) -> Iterator[FlakyWriter]:
 
 
 @pytest.fixture
+def quiet_pump(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app without its background pump, for tests that drive ``pump.drain`` themselves and
+    arm the writer to fail: the pump runs every second and would otherwise send the queued events,
+    or take the armed failure, before the test's own call (seen on slow CI runners)."""
+
+    async def idle(*_args: Any, **_kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(pump, "run", idle)
+
+
+@pytest.fixture
 def app_client(settings: Settings, db: Database, writer: FlakyWriter) -> Iterator[TestClient]:
     headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
     app = create_app(settings, db, writer=writer)  # type: ignore[arg-type]
@@ -120,6 +132,7 @@ def test_f05_queued_events_are_chained_with_their_hashes(
     assert app_client.get("/evidence/status").json() == {"writer": "ok", "pending": 0}
 
 
+@pytest.mark.usefixtures("quiet_pump")
 def test_f05_a_lost_reply_never_creates_a_second_event(
     app_client: TestClient, db: Database, writer: FlakyWriter, store: EvidenceStore
 ) -> None:
@@ -133,6 +146,7 @@ def test_f05_a_lost_reply_never_creates_a_second_event(
     assert not any(e["pending"] for e in _events(app_client))
 
 
+@pytest.mark.usefixtures("quiet_pump")
 def test_f05_a_writer_outage_keeps_events_pending_until_it_returns(
     app_client: TestClient, db: Database, writer: FlakyWriter
 ) -> None:

@@ -221,8 +221,34 @@ BENCHMARK_PROMPT = [
 ]
 
 
+# A few words nobody sees, before the speed test measures. The first answer after loading reads
+# the model file from disk as it goes, and right after setup the computer is still busy, so a
+# cold first test read Slow where a retest read Steady (2013 laptop, and the test VM).
+WARM_UP_PROMPT = [{"role": "user", "content": "Say hello."}]
+WARM_UP_TOKENS = 8
+
+
+def warm_up(engine: Engine) -> None:
+    """One short answer to warm the model up. Its own prompt, not cached, so the measured
+    answer still reads its prompt in full. A failure here never fails the speed test: the
+    measured answer reports the engine's state."""
+    body = {**_body(WARM_UP_PROMPT, WARM_UP_TOKENS), "stream": False, "cache_prompt": False}
+    body.pop("stream_options", None)
+    try:
+        with httpx.Client(timeout=httpx.Timeout(120.0, connect=5.0), trust_env=False) as client:
+            client.post(
+                f"{engine.base_url}/v1/chat/completions",
+                json=body,
+                headers={"Authorization": f"Bearer {engine.key}"},
+            )
+    except httpx.HTTPError:
+        pass
+
+
 def benchmark(engine: Engine, max_tokens: int = 64) -> Measured:
-    """One short answer: time to the first words, and generation speed from the engine."""
+    """One short answer after a warm-up: time to the first words, and generation speed from
+    the engine."""
+    warm_up(engine)
     began = time.monotonic()
     first: float | None = None
     per_second: float | None = None

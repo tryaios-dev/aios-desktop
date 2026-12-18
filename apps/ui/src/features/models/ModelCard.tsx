@@ -101,15 +101,19 @@ export function ModelCard({
                 <span className="label-mono mr-2">Good for</span>
                 {sizeExample(entry.tier)}
               </p>
-              <p className="mt-3.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm leading-5">
-                <span className={cn('inline-flex items-center gap-2', fit.fit === 'slowly' ? 'text-brass-text' : fit.fit === 'no' ? 'text-ink-soft' : 'text-ink')}>
-                  <StatusDot tone={FIT_TONE[fit.fit]} />
+              {/* The size follows the last word, so a fit line long enough to wrap does not leave
+                  "· 5.4 GB" alone on a line of its own. */}
+              <p className="mt-3.5 flex items-start gap-2 text-sm leading-5">
+                <StatusDot tone={FIT_TONE[fit.fit]} className="mt-1.5" />
+                <span className={cn(fit.fit === 'slowly' ? 'text-brass-text' : fit.fit === 'no' ? 'text-ink-soft' : 'text-ink')}>
                   {fit.line}
+                  <span className="whitespace-nowrap">
+                    <span className="mx-2.5 text-ink-30" aria-hidden>
+                      ·
+                    </span>
+                    <span className="font-mono text-xs tracking-[0.02em] tabular text-ink-soft">{formatBytes(entry.size_bytes)}</span>
+                  </span>
                 </span>
-                <span className="text-ink-30" aria-hidden>
-                  ·
-                </span>
-                <span className="font-mono text-xs tracking-[0.02em] tabular text-ink-soft">{formatBytes(entry.size_bytes)}</span>
               </p>
               {installed && newerAvailable && (
                 <p className="mt-2.5 flex max-w-xl flex-wrap items-baseline gap-x-2 text-sm leading-5 text-ink-soft">

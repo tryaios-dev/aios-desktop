@@ -327,7 +327,9 @@ def get_hardware(
         }
         found = _devices(engine) if devices else None
         if found is not None:  # None: a GPU engine holds memory now; keep the last reading
-            values["card_free_bytes"], values["card_integrated"] = hardware.card(found)
+            free, total, integrated = hardware.card(found)
+            values |= {"card_free_bytes": free, "card_total_bytes": total}
+            values["card_integrated"] = integrated
         row = repo.save_hardware(session, values)
     gpu = (
         Gpu(name=row.gpu_name, vram_gb=row.vram_gb or 0, driver_ok=row.gpu_driver_ok)
@@ -336,16 +338,10 @@ def get_hardware(
     )
     bench = repo.latest_benchmark(session)
     machine = hardware.machine(row)
-    measured = (
-        fit.Measured(
-            bench.model_id,
-            bench.tokens_per_second,
-            bench.engine_build,
-            bench.prompt_tokens_per_second,
-        )
-        if bench
-        else None
-    )
+    measured = [
+        fit.Measured(b.model_id, b.tokens_per_second, b.engine_build, b.prompt_tokens_per_second)
+        for b in repo.latest_benchmark_per_build(session)
+    ]
     installed = [m.id for m in repo.installed(session)]
     estimates = fit.estimate(machine, catalogue.entries(), measured, installed)
     suggested = fit.pick(machine, estimates, catalogue.installable)
@@ -391,9 +387,11 @@ def _fit_out(x: fit.Estimate) -> ModelFit:
     if x.runs_on is not None and not x.fast_enough:
         slow = (x.tokens_per_second or 0) < fit.MIN_TOKENS_PER_SECOND
         reason = "slow" if slow else "first_word"
+    if x.runs_on is not None and x.below_minimum:
+        reason = "minimum"
     return ModelFit(
         entry_id=x.entry.id,
-        fit="no" if x.runs_on is None else "well" if x.fast_enough else "slowly",
+        fit="no" if x.runs_on is None else "slowly" if reason else "well",
         runs_on=x.runs_on,
         reason=reason,
         tokens_per_second=round(x.tokens_per_second, 1) if x.tokens_per_second else None,

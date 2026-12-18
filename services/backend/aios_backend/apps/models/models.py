@@ -66,6 +66,7 @@ class HardwareProfile(Timestamps, Base):
     gpu_bandwidth_gbs: Mapped[float | None] = mapped_column(Float)
     # The engine's GPU device: free memory when last measured, and built-in graphics or not.
     card_free_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    card_total_bytes: Mapped[int | None] = mapped_column(BigInteger)
     card_integrated: Mapped[bool | None] = mapped_column(Boolean)
     physical_cores: Mapped[int | None] = mapped_column(Integer)
 

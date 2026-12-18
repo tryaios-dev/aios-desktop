@@ -18,7 +18,14 @@ from aios_backend.apps.chat import titles
 from aios_backend.components import Components
 from aios_backend.config import Settings
 from aios_backend.engine import EngineManager
-from aios_backend.engine.client import ThinkFilter, benchmark, count_tokens, stream_chat
+from aios_backend.engine.client import (
+    BENCHMARK_PROMPT,
+    WARM_UP_TOKENS,
+    ThinkFilter,
+    benchmark,
+    count_tokens,
+    stream_chat,
+)
 from aios_backend.engine.launcher import Engine
 from aios_backend.local import SYSTEM_PROMPT, LocalModels
 from aios_backend.main import create_app
@@ -33,6 +40,7 @@ class FakeEngine(BaseHTTPRequestHandler):
 
     requests: list[dict[str, object]] = []
     reading: dict[str, object] | None = {"prompt_n": 130, "prompt_per_second": 95.0}
+    fail_warm_up = False
 
     def do_POST(self) -> None:  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -45,7 +53,12 @@ class FakeEngine(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(out)
             return
-        if body.get("stream") is False:  # the speed test's reading pass
+        if FakeEngine.fail_warm_up and body.get("max_tokens") == WARM_UP_TOKENS:
+            self.send_response(500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if body.get("stream") is False:  # the speed test's warm-up and reading pass
             reply: dict[str, object] = {"choices": [{"message": {"content": "Bread"}}]}
             if FakeEngine.reading is not None:
                 reply["timings"] = FakeEngine.reading
@@ -89,6 +102,7 @@ class FakeProcess:
 def engine_port() -> Iterator[int]:
     FakeEngine.requests = []
     FakeEngine.reading = {"prompt_n": 130, "prompt_per_second": 95.0}
+    FakeEngine.fail_warm_up = False
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeEngine)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server.server_address[1]
@@ -133,6 +147,26 @@ def test_benchmark_reads_the_engine_speed(engine_port: int, tmp_path: Path) -> N
     assert run.prompt_tokens_per_second == 95.0
     reading = FakeEngine.requests[-1]
     assert reading["cache_prompt"] is False and reading["max_tokens"] == 1  # read in full
+
+
+def test_the_speed_test_warms_the_model_up_before_it_measures(
+    engine_port: int, tmp_path: Path
+) -> None:
+    """The first answer after loading reads the model file from disk, and right after setup the
+    computer is still busy (seen on a 2013 laptop: Slow, then Steady on a retest). A short answer
+    nobody sees goes first, with a prompt of its own so the measured one is not cached."""
+    benchmark(fake_engine(engine_port, tmp_path / "m.gguf"))
+    warm, measured = FakeEngine.requests[0], FakeEngine.requests[1]
+    assert warm["stream"] is False and warm["max_tokens"] == WARM_UP_TOKENS
+    assert warm["cache_prompt"] is False and warm["messages"] != BENCHMARK_PROMPT
+    assert measured["stream"] is True and measured["messages"] == BENCHMARK_PROMPT
+    assert len(FakeEngine.requests) == 3  # warm-up, measured answer, reading pass
+
+
+def test_a_failed_warm_up_does_not_stop_the_speed_test(engine_port: int, tmp_path: Path) -> None:
+    FakeEngine.fail_warm_up = True
+    run = benchmark(fake_engine(engine_port, tmp_path / "m.gguf"))
+    assert run.tokens_per_second == 14.5
 
 
 @pytest.mark.parametrize("timings", [None, {"prompt_n": 12, "prompt_per_second": 400.0}])

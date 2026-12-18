@@ -107,8 +107,9 @@ class ModelFit(BaseModel):
     fit: Literal["well", "slowly", "no"]
     runs_on: Literal["card", "split", "processor"] | None
     # Why it does not run well: no room on the drive or in memory, writes slower than the
-    # app's "Slow" limit, or the first word takes longer than about 10 s.
-    reason: Literal["disk", "memory", "slow", "first_word"] | None
+    # app's "Slow" limit, the first word takes longer than about 10 s, or this computer has
+    # less than the catalogue's minimum (it is not suggested, but can be chosen).
+    reason: Literal["disk", "memory", "slow", "first_word", "minimum"] | None
     tokens_per_second: float | None  # writing speed
     first_word_s: float | None  # wait for the first word of a short answer, model loaded
     measured: bool  # the speed is this computer's speed test, not an estimate

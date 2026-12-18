@@ -22,21 +22,24 @@ def detect(disk: Path) -> Hardware:
     return current().hardware(disk)
 
 
-def card(devices: list[GpuDevice]) -> tuple[int, bool | None]:
-    """(free bytes, built-in graphics) of the device the engine offloads most to: the separate
-    card with the most free memory, else built-in graphics. (0, None) with no device."""
+def card(devices: list[GpuDevice]) -> tuple[int, int, bool]:
+    """(free bytes, total bytes, built-in graphics) of the device the engine offloads most to:
+    the separate card with the most free memory, else built-in graphics. A device is a separate
+    card only when the engine says so ("uma: 0"); if it does not say, it counts as built in, so
+    an unknown device never makes a model look faster than it is. (0, 0, True) with no device."""
     if not devices:
-        return 0, None
-    separate = [d for d in devices if not d.integrated]
+        return 0, 0, True
+    separate = [d for d in devices if d.integrated is False]
     best = max(separate or devices, key=lambda d: d.free_bytes)
-    return best.free_bytes, bool(best.integrated) if best.integrated is not None else None
+    return best.free_bytes, best.total_bytes, best.integrated is not False
 
 
 def machine(row: HardwareProfile) -> Machine:
     """The saved profile as fit.py's input. Built-in graphics share system memory, so they count
-    as no card. A card the engine's GPU build did not list (no working driver, safe mode) has
-    no free memory recorded, so it counts as no card too."""
-    on_card = 0 if row.card_integrated else row.card_free_bytes or 0
+    as no card, and so does a device not known to be a separate card. A card the engine's GPU
+    build did not list (no working driver, safe mode) has no free memory recorded, so it counts
+    as no card too."""
+    card = row.card_integrated is False
     return Machine(
         ram_gb=row.ram_gb,
         usable_ram_bytes=row.usable_ram_bytes or row.ram_gb * GIB,
@@ -44,6 +47,7 @@ def machine(row: HardwareProfile) -> Machine:
         # Two threads a core when the OS does not say (most laptops); a VM often has one.
         cores=row.physical_cores or max(1, row.cores // 2),
         memory_gbs=row.memory_bandwidth_gbs,
-        card_free_bytes=on_card,
+        card_free_bytes=(row.card_free_bytes or 0) if card else 0,
         card_gbs=row.gpu_bandwidth_gbs,
+        card_total_bytes=(row.card_total_bytes or 0) if card else 0,
     )

@@ -23,6 +23,13 @@ describe('how a model runs here: the backend decides, the app words it', () => {
       'Runs on this computer, but answers take about 25 seconds to start',
     )
   })
+  it('says when the computer is below the model\'s minimum, which is why it is not suggested', () => {
+    const ornith = { ...entry, min_ram_gb: 16, min_vram_gb: 8 } as CatalogueEntry
+    expect(fitOnThisComputer(ornith, { ...hw({ fit: 'slowly', runs_on: 'processor', reason: 'minimum' }), ram_gb: 12 })).toEqual({
+      fit: 'slowly',
+      line: 'Runs on this computer, but it is made for 16 GB of memory or 8 GB on a graphics card. This computer has 12 GB.',
+    })
+  })
   it('does not fit: drive or memory', () => {
     expect(fitOnThisComputer(entry, hw({ fit: 'no', runs_on: null, reason: 'disk' }))).toEqual({ fit: 'no', line: 'Not enough free space on this computer' })
     expect(fitOnThisComputer(entry, hw({ fit: 'no', runs_on: null, reason: 'memory' })).line).toBe('Not enough memory on this computer')

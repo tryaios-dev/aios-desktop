@@ -73,6 +73,10 @@ export function fitOnThisComputer(entry: CatalogueEntry, hw: Hardware): { fit: F
   }
   const words = f.tokens_per_second ? `about ${wordsPerSecond(f.tokens_per_second)} words a second` : ''
   if (f.fit === 'well') return { fit: 'well', line: words ? `Runs well on this computer, ${words}` : 'Runs well on this computer' }
+  if (f.reason === 'minimum') {
+    const card = entry.min_vram_gb ? ` or ${entry.min_vram_gb} GB on a graphics card` : ''
+    return { fit: 'slowly', line: `Runs on this computer, but it is made for ${entry.min_ram_gb} GB of memory${card}. This computer has ${hw.ram_gb} GB.` }
+  }
   if (f.reason === 'first_word' && f.first_word_s) {
     return { fit: 'slowly', line: `Runs on this computer, but answers take about ${Math.round(f.first_word_s)} seconds to start` }
   }

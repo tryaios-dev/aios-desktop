@@ -14,15 +14,19 @@ Pure logic, the same on every OS; the hardware comes from the platform layer and
    bytes read on the card / card bandwidth + bytes read in system memory / memory bandwidth
    (the two parts run one after the other, so their times add up). After a speed test, the
    bandwidth it shows replaces the estimate for models that run the same way (fully on the
-   card, or only on the processor). Reading the prompt is limited by computing: the first word
-   comes after the prompt is read.
+   card, or only on the processor); a test of a split model scales both by the same factor.
+   The latest test on each engine build counts. Without a test, an unknown memory or card speed
+   is a cautious guess, and few processor cores cap the speed too (an older computer is held
+   back by its processor, not only its memory). Reading the prompt is limited by computing:
+   the first word comes after the prompt is read.
 4. Pick. The best model that writes at least ``MIN_TOKENS_PER_SECOND`` (the app's "Slow"
-   limit) and shows its first word within ``FIRST_WORD_LIMIT_S`` (AC-04). Better is the higher
-   tier, then the model that does more work per word. If none is fast enough, the fastest one
-   that fits.
+   limit), shows its first word within ``FIRST_WORD_LIMIT_S`` (AC-04) and meets its catalogue
+   minimum (enough installed memory, or a large enough card). Better is the higher tier, then
+   the model that does more work per word. If none is fast enough, the fastest one that fits
+   and meets its minimum. A model below its minimum can still be chosen by hand.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -50,9 +54,19 @@ TYPICAL_PROMPT_TOKENS = 150
 # Share of the peak bandwidth the engine reaches when writing.
 PROCESSOR_EFFICIENCY = 0.5
 CARD_EFFICIENCY = 0.7
-# When the hardware does not say: DDR4-3200 with two channels; a mid-range graphics card.
-DEFAULT_MEMORY_GBS = 51.2
-DEFAULT_CARD_GBS = 200.0
+# When the hardware does not say (Linux cannot read the memory speed without administrator
+# rights): DDR4-1600 with two channels, an older computer's memory. A speed test corrects it.
+DEFAULT_MEMORY_GBS = 25.6
+# Writing on the processor also needs computing: bytes of weights a physical core gets through
+# a second. Set from a 2015 laptop (i7-6500U, 2 cores): MiniCPM 2B at about 8 tokens a second.
+# With 8 or more cores the memory is the limit, as before.
+WRITE_BYTES_PER_CORE = 6.4 * GB
+# A card whose speed is not known (AIOS reads it only for NVIDIA cards on Windows): the slow
+# end of cards with that much memory. 2 GB: Radeon R7 M340, GT 730 (14-40 GB/s). 4 GB: GTX 1050
+# Ti, RX 560, MX450 (80-112). 6-8 GB: RX 6600, GTX 1060, RX 6500 XT 8 GB (144-256). Larger: RTX
+# 3060 12 GB, RX 7600 XT, RX 6700 XT (288-384). (Under so many GiB, GB/s.)
+UNKNOWN_CARD_GBS = ((3, 15.0), (5, 60.0), (10, 150.0))
+UNKNOWN_LARGE_CARD_GBS = 250.0
 # Reading the prompt: bytes of weights processed a second, per physical processor core (Light
 # read about 44 tokens a second on 4 cores of an i9-12900H, llama-server, CPU only) and on a
 # graphics card. Used until a speed test measures this computer's own reading speed.
@@ -73,6 +87,12 @@ class Machine:
     memory_gbs: float | None  # system memory peak bandwidth
     card_free_bytes: int  # free memory on the graphics card the engine uses; 0 = none
     card_gbs: float | None  # the card's peak bandwidth
+    card_total_bytes: int = 0  # the card's memory; 0 if not known (then its free memory counts)
+
+    @property
+    def card_bytes(self) -> int:
+        """The card's memory, for its minimum and its guessed speed; 0 without a card."""
+        return (self.card_total_bytes or self.card_free_bytes) if self.card_free_bytes else 0
 
 
 @dataclass(frozen=True)
@@ -95,6 +115,7 @@ class Estimate:
     measured: bool  # tokens_per_second is this computer's speed test, not an estimate
     card_bytes: float  # bytes read per token on the card ...
     memory_bytes: float  # ... and in system memory
+    below_minimum: bool = False  # less than the catalogue's minimum memory and card memory
 
     @property
     def fast_enough(self) -> bool:
@@ -155,10 +176,26 @@ def _placement(
     return "processor", None, 0.0, dense + expert_read
 
 
+def unknown_card_gbs(card_bytes: int) -> float:
+    """A cautious bandwidth for a card of this size whose speed is not known."""
+    return next(
+        (gbs for under, gbs in UNKNOWN_CARD_GBS if card_bytes < under * GIB),
+        UNKNOWN_LARGE_CARD_GBS,
+    )
+
+
+def below_minimum(entry: Entry, m: Machine) -> bool:
+    """The catalogue's minimum: enough installed memory, or a card with enough memory."""
+    if m.ram_gb >= entry.min_ram_gb:
+        return False
+    return not (entry.min_vram_gb and round(m.card_bytes / GIB) >= entry.min_vram_gb)
+
+
 def _speeds(m: Machine) -> _Speeds:
+    memory = (m.memory_gbs or DEFAULT_MEMORY_GBS) * GB * PROCESSOR_EFFICIENCY
     return _Speeds(
-        card=(m.card_gbs or DEFAULT_CARD_GBS) * GB * CARD_EFFICIENCY,
-        memory=(m.memory_gbs or DEFAULT_MEMORY_GBS) * GB * PROCESSOR_EFFICIENCY,
+        card=(m.card_gbs or unknown_card_gbs(m.card_bytes)) * GB * CARD_EFFICIENCY,
+        memory=min(memory, WRITE_BYTES_PER_CORE * max(1, m.cores)),
         card_read=CARD_READ_BYTES,
         memory_read=PROCESSOR_READ_BYTES_PER_CORE * max(1, m.cores),
     )
@@ -167,7 +204,7 @@ def _speeds(m: Machine) -> _Speeds:
 def _estimate(entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str]) -> Estimate:
     runs_on, problem, card_bytes, memory_bytes = _placement(entry, m, entry.id in installed)
     if runs_on is None:
-        return Estimate(entry, None, problem, None, None, False, 0.0, 0.0)
+        return Estimate(entry, None, problem, None, None, False, 0.0, 0.0, below_minimum(entry, m))
     seconds = card_bytes / s.card + memory_bytes / s.memory
     reading = card_bytes / s.card_read + memory_bytes / s.memory_read
     return Estimate(
@@ -179,44 +216,65 @@ def _estimate(entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str]) -
         False,
         card_bytes,
         memory_bytes,
+        below_minimum(entry, m),
     )
+
+
+def _ran(entry: Entry, m: Machine, build: str) -> tuple[float, float] | None:
+    """Bytes read per token on the card and in system memory when a speed test ran this model:
+    the CPU build runs it all on the processor; the GPU build places it as estimated."""
+    if build == "cpu":
+        dense, expert_read = _active(entry)
+        return 0.0, dense + expert_read
+    runs_on, _, card_bytes, memory_bytes = _placement(entry, m, installed=True)
+    return None if runs_on is None else (card_bytes, memory_bytes)
+
+
+def _calibrated(s: _Speeds, card_bytes: float, memory_bytes: float, test: Measured) -> _Speeds:
+    """The speeds that give the test's own result. A model fully on the card sets the card's
+    speed, one on the processor the memory's; a split one scales both by the same factor."""
+    tps, reads = test.tokens_per_second, test.prompt_tokens_per_second
+    if not memory_bytes:
+        s = replace(s, card=tps * card_bytes)
+        return replace(s, card_read=reads * card_bytes) if reads else s
+    if not card_bytes:
+        s = replace(s, memory=tps * memory_bytes)
+        return replace(s, memory_read=reads * memory_bytes) if reads else s
+    factor = tps * (card_bytes / s.card + memory_bytes / s.memory)
+    s = replace(s, card=s.card * factor, memory=s.memory * factor)
+    if reads:
+        factor = reads * (card_bytes / s.card_read + memory_bytes / s.memory_read)
+        s = replace(s, card_read=s.card_read * factor, memory_read=s.memory_read * factor)
+    return s
 
 
 def estimate(
     machine: Machine,
     entries: Iterable[Entry],
-    measured: Measured | None = None,
+    measured: Sequence[Measured] = (),
     installed: Iterable[str] = (),
 ) -> list[Estimate]:
-    """Every entry on this machine. A speed test calibrates the part it ran on (the card for a
-    model fully on the card on the GPU build, system memory for a model on the processor on the
-    CPU build): its writing speed, and its prompt reading speed when the test measured it. A
-    split model's test calibrates nothing."""
+    """Every entry on this machine. ``measured``: the latest speed test on each engine build,
+    oldest first. Each calibrates the part it ran on (see ``_calibrated``): its writing speed,
+    and its prompt reading speed when the test measured it. The tested model shows the test's
+    own speed when it would run the same way now."""
     entries = list(entries)
     have = frozenset(installed)
+    by_id = {e.id: e for e in entries}
     speeds = _speeds(machine)
-    found = [_estimate(e, machine, speeds, have) for e in entries]
-    if measured is None:
-        return found
-    tested = next((x for x in found if x.entry.id == measured.entry_id), None)
-    reads = measured.prompt_tokens_per_second
-    if tested is not None and tested.runs_on == "card" and measured.build == "vulkan":
-        speeds = replace(speeds, card=measured.tokens_per_second * tested.card_bytes)
-        if reads:
-            speeds = replace(speeds, card_read=reads * tested.card_bytes)
-    elif tested is not None and tested.runs_on == "processor" and measured.build == "cpu":
-        speeds = replace(speeds, memory=measured.tokens_per_second * tested.memory_bytes)
-        if reads:
-            speeds = replace(speeds, memory_read=reads * tested.memory_bytes)
-    else:
-        return found
-    found = [_estimate(e, machine, speeds, have) for e in entries]
-    return [
-        replace(x, tokens_per_second=measured.tokens_per_second, measured=True)
-        if x.entry.id == measured.entry_id
-        else x
-        for x in found
-    ]
+    for test in measured:
+        tested = by_id.get(test.entry_id)
+        ran = _ran(tested, machine, test.build) if tested else None
+        if ran is not None and any(ran):
+            speeds = _calibrated(speeds, *ran, test)
+    found = {e.id: _estimate(e, machine, speeds, have) for e in entries}
+    for test in measured:  # the newer test wins
+        x = found.get(test.entry_id)
+        if x is None or x.runs_on is None:
+            continue
+        if test.build == "vulkan" or x.runs_on == "processor":
+            found[x.entry.id] = replace(x, tokens_per_second=test.tokens_per_second, measured=True)
+    return list(found.values())
 
 
 def _better(x: Estimate) -> tuple[int, float]:
@@ -230,7 +288,11 @@ def pick(
     """The one model to suggest, or None below the minimum or when nothing fits."""
     if machine.ram_gb < MIN_RAM_GB or machine.free_disk_gb < MIN_FREE_DISK_GB:
         return None
-    runs = [x for x in estimates if x.runs_on is not None and installable(x.entry)]
+    runs = [
+        x
+        for x in estimates
+        if x.runs_on is not None and not x.below_minimum and installable(x.entry)
+    ]
     good = [x for x in runs if x.fast_enough]
     if good:
         return max(good, key=_better)
