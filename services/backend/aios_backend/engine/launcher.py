@@ -36,7 +36,17 @@ FIXED_FLAGS = (
 # Local Model Catalogue v3 sizes every model for a fixed 16k-token context with a q8_0 cache
 # ("Start llama-server with a fixed context and a q8_0 cache, because the sizes assume both").
 CONTEXT_TOKENS = 16384
-SIZE_FLAGS = ("-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on")
+# Set here rather than left to llama.cpp's defaults (measured at b12111: 4 slots and an 8 GiB
+# saved-prompt cache). AIOS writes one answer at a time, so one slot holds the conversation. A
+# title or summary in between saves the conversation to the prompt cache in memory, and the next
+# message takes it back from there instead of reading it again. 1 GiB holds the largest catalogue
+# model's full 16k conversation (544 MiB at q8_0) with room to spare; 8 GiB could take the
+# memory of an 8 GB computer.
+PROMPT_CACHE_MIB = 1024
+SIZE_FLAGS = (
+    "-ctk", "q8_0", "-ctv", "q8_0", "-fa", "on",
+    "-np", "1", "--cache-ram", str(PROMPT_CACHE_MIB),
+)  # fmt: skip
 START_TIMEOUT_S = 180.0  # loading a 2.5 GB model from a slow disk
 PROBE_TIMEOUT_S = 30.0
 

@@ -4,12 +4,19 @@ Not stored anywhere. Chat registers a generation while it produces an answer; St
 end; the models app (benchmark) and the system status read whether one is running. Only one
 generation runs at a time, like the UI expects (a second send answers ``409 busy``).
 ``Generations.background`` runs the work chat does after an answer: refreshing a conversation's
-summary (MVP 11.2), so the next request does not wait for it.
+summary (MVP 11.2), so the next request does not wait for it, and its title.
+
+The local engine has one slot, so a background request it is working on would make the person's
+question wait for it. Every background request to the local model (titles, the conversation
+summary, document reading, checks across files) goes through ``giving_way``: it is not sent while
+an answer is being written, and it is stopped when one begins. The job keeps nothing from it and
+does it again later.
 """
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -46,6 +53,37 @@ class Background:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._running: dict[str, threading.Thread] = {}
+        self._stoppable: dict[int, tuple[str | None, Callable[[], None]]] = {}
+        self._job = threading.local()  # the key of the job running in this thread
+
+    @contextmanager
+    def stoppable(self, stop: Callable[[], None]) -> Iterator[threading.Event]:
+        """While inside, ``stop_all`` calls ``stop`` (e.g. closing an engine request). The event
+        tells the job it was stopped."""
+        stopped = threading.Event()
+
+        def call() -> None:
+            stopped.set()
+            stop()
+
+        with self._lock:
+            self._stoppable[id(call)] = (getattr(self._job, "key", None), call)
+        try:
+            yield stopped
+        finally:
+            with self._lock:
+                self._stoppable.pop(id(call), None)
+
+    def stop_all(self, spare: str | None = None) -> None:
+        """Stop every job that said it can be stopped (an answer is beginning), except the job
+        started under ``spare``: the answer waits for that one (``join``)."""
+        with self._lock:
+            calls = [call for key, call in self._stoppable.values() if key is None or key != spare]
+        for call in calls:
+            try:
+                call()
+            except Exception as exc:  # the job ends on its own; the answer goes on
+                log_event(log, "background_stop_failed", error_code=type(exc).__name__)
 
     def start(self, conversation_id: str, work: Callable[[], None]) -> bool:
         """Run ``work`` unless a job for this conversation is still running. True if started."""
@@ -60,7 +98,15 @@ class Background:
         thread.start()
         return True
 
+    def join(self, conversation_id: str) -> None:
+        """Until the job started under ``conversation_id`` has ended, if one is running."""
+        with self._lock:
+            thread = self._running.get(conversation_id)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
+
     def _run(self, conversation_id: str, work: Callable[[], None]) -> None:
+        self._job.key = conversation_id
         try:
             work()
         except Exception as exc:  # the next answer tries again
@@ -78,6 +124,46 @@ class Background:
             thread.join(timeout)
 
 
+class Stopped(Exception):
+    """An answer began: this background request was stopped and nothing from it is kept."""
+
+
+@contextmanager
+def giving_way(
+    generations: "Generations", chunks: Iterable[str], after: Generation | None = None
+) -> Iterator[Iterator[str]]:
+    """A background request's ``chunks`` that give way to the person's answer: not started when an
+    answer other than ``after`` (the one a title or summary follows) is being written, and stopped
+    when one begins (the engine request is closed). Raises ``Stopped`` at the end of the block
+    when either happened, so the job keeps nothing from it."""
+    abort = getattr(chunks, "abort", None)
+    with generations.background.stoppable(abort if callable(abort) else lambda: None) as stopped:
+        current = generations.current()
+        if current is not None and current is not after:
+            stopped.set()  # began before this request was registered: it is never sent
+        try:
+            yield _until(chunks, stopped)
+        except Exception:
+            if not stopped.is_set():
+                raise
+        finally:
+            close = getattr(chunks, "close", None)
+            if callable(close):
+                close()  # the engine request itself, not only the reading of it
+    if stopped.is_set():
+        raise Stopped
+
+
+def _until(chunks: Iterable[str], stopped: threading.Event) -> Iterator[str]:
+    """``chunks`` until ``stopped`` is set. Already set: ``chunks`` is never started."""
+    if stopped.is_set():
+        return
+    for chunk in chunks:
+        if stopped.is_set():
+            return
+        yield chunk
+
+
 class Generations:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -85,12 +171,18 @@ class Generations:
         self._last_end: float | None = None  # time.monotonic() when the last answer ended
         self.background = Background()
 
-    def begin(self, conversation_id: str, message_id: str, provider: str) -> Generation:
+    def begin(
+        self, conversation_id: str, message_id: str, provider: str, spare: str | None = None
+    ) -> Generation:
+        """The answer being written now. Background requests are stopped, except the job started
+        under ``spare`` (``Background.stop_all``)."""
         with self._lock:
             if self._current is not None:
                 raise Busy
             self._current = Generation(conversation_id, message_id, provider)
-            return self._current
+            current = self._current
+        self.background.stop_all(spare)  # a title being written would hold the engine's one slot
+        return current
 
     def end(self, generation: Generation, result: Any = None) -> None:
         with self._lock:

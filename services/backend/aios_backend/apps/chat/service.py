@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -57,7 +57,14 @@ from aios_backend.library import catalogue
 from aios_backend.library import search as library_search
 from aios_backend.privacy import detect as privacy_detect
 from aios_backend.privacy import rules as _masking_rules
-from aios_backend.runtime import STOP_WAIT_SECONDS, Busy, Generation, Generations
+from aios_backend.runtime import (
+    STOP_WAIT_SECONDS,
+    Busy,
+    Generation,
+    Generations,
+    Stopped,
+    giving_way,
+)
 from aios_backend.websearch import client as websearch
 from aios_backend.websearch import services as search_services
 from aios_common.canonical import b64url, jcs, tagged_hash
@@ -940,8 +947,9 @@ def _generate(
         result = message_out(session, [assistant])[0]
         session.commit()  # stored before the summary job reads the conversation
         sessions = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        _refresh_later(sessions, answers, generations, conv.id, info)
-        _title_later(sessions, answers, generations, conv.id)
+        _refresh_later(sessions, answers, generations, conv.id, info, generation)
+        answered = Answered(conv.current_provider, info.model_id, sent, content)
+        _title_later(sessions, answers, generations, conv.id, answered, generation)
         return result
     finally:
         generations.end(generation, result)
@@ -1059,12 +1067,30 @@ def _newest_within(messages: list[Message], room: int, count: Count) -> list[Mes
 
 
 def refresh_summary(
-    session: Session, answers: AnswerSource, info: ModelInfo, conv: Conversation
+    session: Session,
+    answers: AnswerSource,
+    info: ModelInfo,
+    conv: Conversation,
+    gives_way: tuple[Generations, Generation | None] | None = None,
 ) -> Summary | None:
     """After an answer (MVP 11.2): once the messages after the latest summary take more than
     three quarters of the budget, summarise all but the newest quarter. The next request then has
     a current summary and room for the question, and the next refresh is half a budget of new
     messages away (not after every answer). Returns the new summary, or None."""
+    due = _summary_due(session, answers, info, conv)
+    if due is None:
+        return None
+    summary, older = due
+    return _summarise(session, answers, info, conv, summary, older, gives_way)
+
+
+def _summary_due(
+    session: Session, answers: AnswerSource, info: ModelInfo, conv: Conversation
+) -> tuple[Summary | None, list[Message]] | None:
+    """The latest summary and the messages to summarise now, or None when no summary is due:
+    the messages after the latest summary take more than three quarters of the budget."""
+    if info.model_id == documents.LIBRARY_MODEL:
+        return None  # a list or summary written by code: no model to summarise with
     count = token_counter(answers, conv.current_provider, info.model_id)
     budget = context_budget(info.context_length)
     local = conv.current_provider == "local"
@@ -1074,7 +1100,38 @@ def refresh_summary(
         return None
     keep = _newest_within(after, budget // 4, count)
     older = after[: len(after) - len(keep)]
-    return _summarise(session, answers, info, conv, summary, older) if older else None
+    return (summary, older) if older else None
+
+
+def _summary_first(
+    session: Session,
+    answers: AnswerSource,
+    generations: Generations,
+    info: ModelInfo,
+    conv: Conversation,
+    message_id: str,
+) -> None:
+    """Before an answer, when the summary is due and was not made in the background (the person
+    kept writing, and the background summary gave way): make it now, then answer with it. MVP
+    11.2 would otherwise leave the oldest messages out with nothing covering them, and on the
+    local engine a prompt whose start moves on every message is read again in full each time.
+
+    The answer is shown at once as "preparing" under ``message_id``, the id it keeps (MVP: a
+    "Preparing context" indicator while a long prompt is processed). A summary already being
+    made in the background is waited for, not stopped and made again."""
+    if _summary_due(session, answers, info, conv) is None:
+        return
+    try:
+        generation = generations.begin(conv.id, message_id, conv.current_provider, spare=conv.id)
+    except Busy as exc:
+        raise AppError("busy", 409) from exc
+    try:
+        generations.background.join(conv.id)  # the background summary, if it is being made
+        session.expire_all()  # what it stored
+        if refresh_summary(session, answers, info, conv) is not None:
+            session.commit()
+    finally:
+        generations.end(generation)
 
 
 def _refresh_later(
@@ -1083,18 +1140,38 @@ def _refresh_later(
     generations: Generations,
     conversation_id: str,
     info: ModelInfo,
+    after: Generation | None = None,
 ) -> None:
-    """Refresh the conversation's summary in the background, after the answer is stored."""
+    """Refresh the conversation's summary in the background, after the answer is stored (the
+    answer ``after``). A question in this conversation waits for it (``_summary_first``): it is
+    the summary that question needs. An answer in another conversation stops it (``giving_way``);
+    nothing of it is kept, and it is made later, first thing when this conversation is asked."""
     if info.model_id == documents.LIBRARY_MODEL:
         return  # a list or summary written by code: no model to summarise with
 
     def work() -> None:
         with sessions() as session:
             conv = repo.get_conversation(session, conversation_id)
-            if conv is not None and refresh_summary(session, answers, info, conv) is not None:
+            made = (
+                refresh_summary(session, answers, info, conv, (generations, after))
+                if conv
+                else None
+            )
+            if made is not None:
                 session.commit()
 
     generations.background.start(conversation_id, work)
+
+
+@dataclass(frozen=True)
+class Answered:
+    """The request an answer was written for, as sent, and the answer: a title request can then
+    continue the conversation the local engine holds (``titles.follow_up``)."""
+
+    provider: str
+    model_id: str
+    messages: list[dict[str, str]]
+    answer: str
 
 
 def _title_later(
@@ -1102,11 +1179,18 @@ def _title_later(
     answers: AnswerSource,
     generations: Generations,
     conversation_id: str,
+    answered: Answered | None = None,
+    after: Generation | None = None,
 ) -> None:
     """Title the conversation in the background after an answer, with the local model only when it
     is already running: never a cloud or company model (an extra request the person did not
-    allow), never loading a model only for a title. Tried after each of the first answers until a
-    title is made; a title the person typed is never replaced. Logs hold no title."""
+    allow), never loading a model only for a title. ``after``: the answer this title follows,
+    which may still be ending when the job starts. Tried after each of the first answers until a
+    title is made; a title the person typed is never replaced. Logs hold no title.
+
+    The engine has one slot, so the person's next message would wait for a title being written:
+    no title starts while another answer is being written, and one being written is stopped when
+    an answer begins (``runtime.giving_way``). It is tried again after that answer."""
     loaded = getattr(answers, "loaded_local", None)
 
     def work() -> None:
@@ -1122,11 +1206,25 @@ def _title_later(
             model_id = loaded() if callable(loaded) else None
             if not isinstance(model_id, str) or answers.model("local", model_id) is None:
                 return  # not running now: the title by rules stays; tried after the next answer
-            messages = titles.request(first.content, replies[0].content)
+            if (
+                answered is not None
+                and answered.provider == "local"
+                and answered.model_id == model_id
+            ):
+                messages = titles.follow_up(answered.messages, answered.answer)
+            else:
+                messages = titles.request(first.content, replies[0].content)
             try:
-                chunks = answers.answer("local", model_id, messages)
-                reply = _capped_to(chunks, titles.TITLE_MAX * 4)
+                with giving_way(
+                    generations, answers.answer("local", model_id, messages), after
+                ) as chunks:
+                    reply: str | None = _capped_to(chunks, titles.TITLE_MAX * 4)
+            except Stopped:
+                log_event(log, "title_stopped")
+                return
             except Exception:
+                reply = None
+            if reply is None:
                 log_event(log, "title_failed")
                 return
             title = titles.clean(reply)
@@ -1189,6 +1287,7 @@ def _summarise(
     conv: Conversation,
     previous: Summary | None,
     older: list[Message],
+    gives_way: tuple[Generations, Generation | None] | None = None,
 ) -> Summary | None:
     """Summarise ``older`` (after the previous summary) with the same model, through the router
     and the gateway like any answer. Stored, and recorded as a content-free inference event.
@@ -1208,7 +1307,15 @@ def _summarise(
         messages, masked = _outgoing(
             answers, conv.current_provider, messages, _policy(session, conv, answers)
         )
-        text = _capped(answers.answer(conv.current_provider, info.model_id, messages))
+        chunks = answers.answer(conv.current_provider, info.model_id, messages)
+        if gives_way is None:
+            text = _capped(chunks)
+        else:
+            with giving_way(gives_way[0], chunks, gives_way[1]) as reading:
+                text = _capped(reading)
+    except Stopped:
+        log_event(log, "summary_stopped")
+        return None
     except Exception:
         return None
     if masked is not None:
@@ -1492,6 +1599,7 @@ def _new_exchange(
     collection: str | None = None,
     results: str | None = None,
     attachment_ids: list[str] | None = None,
+    assistant_id: str | None = None,
 ) -> tuple[Message, Message, list[dict[str, str]], documents.Plan | None]:
     """Add the user's message and an empty answer; returns them with the context to send and
     the document step's plan. ``results``: the web search results for this question, in front of
@@ -1527,7 +1635,12 @@ def _new_exchange(
         id=_new_id(), position=position, role="user", content=text, status="complete", **common
     )
     assistant = Message(
-        id=_new_id(), position=position + 1, role="assistant", content="", status="error", **common
+        id=assistant_id or _new_id(),
+        position=position + 1,
+        role="assistant",
+        content="",
+        status="error",
+        **common,
     )
     repo.add(session, user, assistant)
     if plan is not None:
@@ -1618,6 +1731,8 @@ def send(
         if found is not None
         else (None, {})
     )
+    answer_id = _new_id()
+    _summary_first(session, answers, generations, info, conv, answer_id)
     user, assistant, context, plan = _new_exchange(
         session,
         answers,
@@ -1630,6 +1745,7 @@ def send(
         collection=collection,
         results=results,
         attachment_ids=attachment_ids,
+        assistant_id=answer_id,
     )
     if found is not None:  # the answer keeps its words and the pages the AI was given (B8)
         kept = []
@@ -2100,6 +2216,7 @@ def regenerate(
     assert answers is not None
     if generations.busy():
         raise AppError("busy", 409)
+    _summary_first(session, answers, generations, info, conv, last.id)
     results = _results_again(session, conv, info, last, search_id)
     context, plan = _again_context(
         session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
@@ -2189,8 +2306,9 @@ def _stream(
                 )
                 result = message_out(session, [assistant])[0]
                 session.commit()
-            _refresh_later(db.session, answers, generations, conversation_id, info)
-            _title_later(db.session, answers, generations, conversation_id)
+            _refresh_later(db.session, answers, generations, conversation_id, info, generation)
+            answered = Answered(provider, info.model_id, sent, content)
+            _title_later(db.session, answers, generations, conversation_id, answered, generation)
             data = {"assistant": result.model_dump(mode="json")}
             if status in ("partial", "error"):
                 events.put(("error", {"error": "answer_interrupted", **data}))
@@ -2249,6 +2367,8 @@ def stream_send(
         _check_size(session, conv, info, clean, count)
         if generations.busy():
             raise AppError("busy", 409)
+        answer_id = _new_id()
+        _summary_first(session, answers, generations, info, conv, answer_id)
         user, assistant, context, plan = _new_exchange(
             session,
             answers,
@@ -2260,6 +2380,7 @@ def stream_send(
             mode,
             collection,
             attachment_ids=attachment_ids,
+            assistant_id=answer_id,
         )
         producer, info = _producer(answers, info, plan)
         # Masked before anything is stored: if masking fails, nothing is kept or sent.
@@ -2320,6 +2441,7 @@ def stream_regenerate(
         assert answers is not None
         if generations.busy():
             raise AppError("busy", 409)
+        _summary_first(session, answers, generations, info, conv, last.id)
         results = _results_again(session, conv, info, last, search_id)
         context, plan = _again_context(
             session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results

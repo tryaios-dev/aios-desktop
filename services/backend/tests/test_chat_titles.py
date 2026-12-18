@@ -4,6 +4,8 @@ A rule-based title at once; after the first answer, the local model writes a 3 t
 the background, only when it is already running; a title the person typed is never replaced."""
 
 import logging
+import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -32,14 +34,26 @@ class TitleAnswers(FakeAnswers):
         return self.loaded
 
     def answer(self, provider: str, model_id: str, messages: list[dict[str, str]]) -> Iterator[str]:
-        if messages and messages[0]["content"] == titles.TITLE_INSTRUCTION:
+        if is_title(messages):
             self.calls.append({"provider": provider, "model_id": model_id, "messages": messages})
             yield self.title
             return
         yield from super().answer(provider, model_id, messages)
 
     def title_calls(self) -> list[dict[str, Any]]:
-        return [c for c in self.calls if c["messages"][0]["content"] == titles.TITLE_INSTRUCTION]
+        return [c for c in self.calls if is_title(c["messages"])]
+
+    def answer_calls(self) -> list[dict[str, Any]]:
+        return [c for c in self.calls if not is_title(c["messages"])]
+
+
+def is_title(messages: list[dict[str, str]]) -> bool:
+    """A title request, either shape: the instruction first (a conversation the local engine has
+    not just read), or the conversation followed by the instruction (one it has)."""
+    return bool(messages) and (
+        messages[0]["content"] == titles.TITLE_INSTRUCTION
+        or messages[-1]["content"] == titles.FOLLOW_UP_INSTRUCTION
+    )
 
 
 @pytest.fixture
@@ -111,6 +125,39 @@ def test_the_local_model_titles_the_conversation_after_the_first_answer(
     # the first message and the first answer, nothing else
     asked = call["messages"][1]["content"]
     assert "plan the budget" in asked and "A local answer." in asked
+
+
+def test_the_title_continues_the_conversation_the_engine_has_just_read(
+    settings: Settings, db: Database
+) -> None:
+    """When the answer came from the loaded local model, the title request is that request as
+    sent, the answer, and the instruction: the engine continues from the conversation it has in
+    memory instead of reading a new prompt (measured on the Light model: 0.96 s instead of 7.1 s,
+    37 tokens read instead of 388)."""
+    model = TitleAnswers(loaded=None)
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as client:
+        conv = conversation(client)
+        model.loaded = conv_model(client, conv)  # the model this conversation answers with
+        send(client, conv, "Hi! Can you help me plan the budget for next year?")
+        assert title_of(client, conv) == "Budget plan for 2026"
+    [asked] = model.answer_calls()
+    [call] = model.title_calls()
+    assert call["model_id"] == asked["model_id"]
+    assert call["messages"] == [
+        *asked["messages"],
+        {"role": "assistant", "content": "A local answer."},
+        {"role": "user", "content": titles.FOLLOW_UP_INSTRUCTION},
+    ]
+
+
+def conv_model(client: TestClient, conv: dict) -> str:
+    """The model id the conversation's answers use (the app's default local model)."""
+    model_id = client.get("/settings").json().get("default_model_id")
+    with client.app.state.db.session() as session:  # type: ignore[attr-defined]
+        row = session.get(Conversation, conv["id"])
+        assert row is not None
+        return str(row.model_id or model_id or "qwen3-8b-q4km")
 
 
 def test_the_title_is_made_once(app_client: TestClient, model: TitleAnswers) -> None:
@@ -187,6 +234,81 @@ def test_an_odd_answer_keeps_the_title_at_once(settings: Settings, db: Database)
         conv = conversation(client)
         send(client, conv, "Hi, explain the travel policy")
         assert title_of(client, conv) == "Explain the travel policy"
+
+
+class SlowTitle(TitleAnswers):
+    """The first title is still being written when the person sends again: it ends only when
+    it is stopped. Later titles come at once."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.title_started = threading.Event()
+        self.aborted = threading.Event()
+
+    def answer(self, provider: str, model_id: str, messages: list[dict[str, str]]) -> Iterator[str]:
+        if is_title(messages) and not self.aborted.is_set():
+            self.calls.append({"provider": provider, "model_id": model_id, "messages": messages})
+            return Blocking(self)
+        return super().answer(provider, model_id, messages)
+
+
+class Blocking:
+    """An engine request that writes nothing until it is closed (``Streamed.abort``)."""
+
+    def __init__(self, model: SlowTitle) -> None:
+        self.model = model
+
+    def __iter__(self) -> Iterator[str]:
+        self.model.title_started.set()
+        if not self.model.aborted.wait(10):
+            yield "Too late"
+            return
+        raise ConnectionError("closed")
+
+    def abort(self) -> None:
+        self.model.aborted.set()
+
+
+def test_sending_a_message_stops_the_title_being_written(settings: Settings, db: Database) -> None:
+    """The engine has one slot: a title being written would make the next message wait for it
+    (measured: 2.0 s became 8.1 s). Sending stops the title; it is asked again after the answer."""
+    model = SlowTitle()
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as client:
+        conv = conversation(client)
+        url = f"/conversations/{conv['id']}/messages"
+        assert client.post(url, json={"text": "Help me plan the budget"}).status_code == 200
+        assert model.title_started.wait(5)
+        began = time.monotonic()
+        assert client.post(url, json={"text": "And the travel costs?"}).status_code == 200
+        assert model.aborted.is_set()
+        assert time.monotonic() - began < 5  # did not wait for the title
+        client.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
+        assert title_of(client, conv) == "Budget plan for 2026"  # made after the second answer
+    assert len(model.title_calls()) == 2
+
+
+def test_no_title_is_started_while_the_person_is_asking(settings: Settings, db: Database) -> None:
+    """The person sent again before the title job began: it does not start (tried later)."""
+    model = TitleAnswers(loaded=None)
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as client:
+        generations = client.app.state.generations  # type: ignore[attr-defined]
+        conv = conversation(client)
+        send(client, conv, "Help me plan the budget")  # no model loaded yet: no title
+        model.loaded = "local-model"
+        held = generations.begin("other", "m", "local")  # an answer being written
+        try:
+            from aios_backend.apps.chat import service
+
+            service._title_later(client.app.state.db.session, model, generations, conv["id"])  # type: ignore[attr-defined]
+            generations.background.wait(5)
+        finally:
+            generations.end(held)
+        assert model.title_calls() == []
+        service._title_later(client.app.state.db.session, model, generations, conv["id"])  # type: ignore[attr-defined]
+        generations.background.wait(5)
+    assert len(model.title_calls()) == 1  # once nothing else is being written
 
 
 # ------------------------------------------------------------------ the person's title
