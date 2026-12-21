@@ -102,12 +102,19 @@ class Background:
         thread.start()
         return True
 
-    def join(self, conversation_id: str) -> None:
-        """Until the job started under ``conversation_id`` has ended, if one is running."""
+    def join(self, conversation_id: str, until: threading.Event | None = None) -> bool:
+        """Until the job started under ``conversation_id`` has ended, if one is running. False
+        when ``until`` was set first (Stop pressed while waiting): the job may still be running."""
         with self._lock:
             thread = self._running.get(conversation_id)
-        if thread is not None and thread is not threading.current_thread():
-            thread.join()
+        if thread is None or thread is threading.current_thread():
+            return True
+        while True:
+            thread.join(None if until is None else 0.1)
+            if not thread.is_alive():
+                return True
+            if until is not None and until.is_set():
+                return False
 
     def _run(self, conversation_id: str, work: Callable[[], None]) -> None:
         self._job.key = conversation_id
@@ -189,7 +196,10 @@ class Generations:
         return current
 
     def end(self, generation: Generation, result: Any = None) -> None:
+        """Once: a second call (the caller's own clean-up after it was ended) changes nothing."""
         with self._lock:
+            if generation.finished.is_set():
+                return
             generation.result = result
             if self._current is generation:
                 self._current = None
