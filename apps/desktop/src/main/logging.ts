@@ -52,10 +52,10 @@ export function pruneLogs(dir: string, now = Date.now()): void {
   }
 }
 
-/** Log to `<dir>/main.log` from now on (installed app). Without it, lines go to stdout only. */
+/** Log to `<dir>/main.log` from now on (installed app). Without it, lines go to stdout only.
+ * The folder is made with the first line, so a start that logs nothing leaves nothing behind. */
 export function configureLogFile(dir: string, limit = MAIN_LOG_MAX_BYTES): void {
   maxBytes = limit;
-  mkdirSync(dir, { recursive: true });
   pruneLogs(dir);
   logFile = path.join(dir, "main.log");
   try {
@@ -83,6 +83,8 @@ export function log(event: string, fields: Record<string, unknown> = {}): void {
     return;
   }
   try {
+    // Private from the start (R4): the backend may not have made the data folder yet. Windows ignores the mode.
+    mkdirSync(path.dirname(logFile), { recursive: true, mode: 0o700 });
     if (written + line.length > maxBytes) rotate(logFile);
     appendFileSync(logFile, line, "utf8");
     written += Buffer.byteLength(line);

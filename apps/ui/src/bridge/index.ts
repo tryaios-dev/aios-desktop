@@ -4,6 +4,10 @@ import type { AiosBridge } from "@aios/bridge-contract";
 import { simBridge } from "./sim";
 
 export const inElectron = () => window.aios !== undefined;
+/** The installation's platform id from Electron main ("windows", "linux"); undefined in the
+ * browser preview and in tests without a window. */
+export const platformId = (): string | undefined =>
+  typeof window === "undefined" ? undefined : window.aios?.platform;
 /**
  * The way to the backend. Desktop app: `window.aios`, the real backend through Electron main.
  * Plain browser (`pnpm dev:ui`): the simulated backend with sample data in `./sim`, so the design can

@@ -7,6 +7,7 @@ import { Wordmark } from '@/components/ui/brand'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/chips'
 import { Ledger, SettingGroup, SettingPanel, SettingRow } from './SettingRow'
+import { GOES_ONLINE } from './shared'
 
 /**
  * What is in AIOS, in the order of the menu, then the two things that protect all of it.
@@ -49,7 +50,7 @@ export function AboutSection() {
             </p>
           </div>
         </div>
-        <p className="border-t border-line-soft bg-paper-raised px-6 py-3 text-sm leading-5 text-ink-soft">Nothing leaves this computer unless you say so. AIOS goes online only to check for updates and to download an AI model you install.</p>
+        <p className="border-t border-line-soft bg-paper-raised px-6 py-3 text-sm leading-5 text-ink-soft">Nothing leaves this computer unless you say so. {GOES_ONLINE}</p>
       </section>
 
       <SettingGroup title="What is in AIOS">

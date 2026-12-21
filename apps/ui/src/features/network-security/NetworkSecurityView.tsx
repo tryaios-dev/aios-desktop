@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/ui/overlays'
 import { NumberedList, SettingPanel } from '@/features/settings/SettingRow'
 import { SectionHeading } from '@/features/skills/shared'
 import { useSubject } from '@/features/skills/useSubject'
+import { platform } from '@/lib/platform'
 import { AdminCard } from './AdminCard'
 import { FindingPanel } from './FindingPanel'
 import { FindingsList } from './FindingsList'
@@ -163,7 +164,7 @@ export function NetworkSecurityView() {
             {findings.length > 0 ? (
               <FindingsList findings={findings} onOpen={(finding) => panel.show({ kind: 'finding', finding })} className="mt-4" />
             ) : snapshot ? (
-              <Quiet title="Nothing to report from this check.">The checks ran and found nothing to flag. This skill is not antivirus, so there may be things it cannot see.</Quiet>
+              <Quiet title={snapshot.programs_unread ? 'Your programs could not be checked.' : 'Nothing to report from this check.'}>{snapshot.programs_unread ? 'So there is nothing to flag, which does not mean there is nothing to find. See Could not check below.' : 'The checks ran and found nothing to flag. This skill is not antivirus, so there may be things it cannot see.'}</Quiet>
             ) : (
               <Quiet>{firstCheck ? 'The first check is running. Findings appear here when it finishes.' : deleted ? 'No findings are kept. Press Check now to read this computer again.' : on ? 'Nothing has been checked yet. Press Check now.' : 'Nothing has been checked yet.'}</Quiet>
             )}
@@ -210,14 +211,16 @@ export function NetworkSecurityView() {
           </section>
 
           {/* ---------------- Administrator mode (version 2) ---------------- */}
-          <section aria-labelledby="network-admin">
-            <SectionHeading id="network-admin" title="Administrator mode">
-              Optional. Off until you switch it on.
-            </SectionHeading>
-            <div className="mt-4">
-              <AdminCard skillOn={on} />
-            </div>
-          </section>
+          {platform.network.admin.changes.length > 0 && (
+            <section aria-labelledby="network-admin">
+              <SectionHeading id="network-admin" title="Administrator mode">
+                Optional. Off until you switch it on.
+              </SectionHeading>
+              <div className="mt-4">
+                <AdminCard skillOn={on} />
+              </div>
+            </section>
+          )}
 
           {/* ---------------- What this skill does not do ---------------- */}
           <section aria-labelledby="network-limits">

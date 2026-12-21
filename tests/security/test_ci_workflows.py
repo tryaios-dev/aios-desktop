@@ -6,6 +6,7 @@
 - Every check the ruleset requires (tools/github/main-ruleset.json) is a job CI really runs.
   A renamed job would otherwise leave a required check that never reports, and no pull request
   could merge.
+- Every job a required job needs is required too: a skipped check counts as passed.
 - nightly-alert waits for every other CI job, so any failed nightly run reaches it.
 """
 
@@ -76,14 +77,34 @@ def test_every_job_has_a_time_limit(path: Path) -> None:
     assert not missing, f"add timeout-minutes to: {missing}"
 
 
-def test_every_required_check_is_a_ci_job() -> None:
+def _required() -> set[str]:
     ruleset = json.loads(RULESET.read_text("utf-8"))
-    required = {
+    return {
         check["context"]
         for rule in ruleset["rules"]
         if rule["type"] == "required_status_checks"
         for check in rule["parameters"]["required_status_checks"]
     }
+
+
+def test_every_job_a_required_job_needs_is_required_too() -> None:
+    """When a needed job fails, the job that needs it is skipped, and GitHub counts a skipped
+    required check as passed. So the needed job has to be required itself."""
+    jobs = _jobs(ROOT / ".github" / "workflows" / "ci.yml")
+    contexts = {job_id: set(check_contexts(job_id, job)) for job_id, job in jobs.items()}
+    required = _required()
+    missing = {
+        context
+        for job_id, job in jobs.items()
+        if contexts[job_id] & required
+        for needed in job.get("needs", [])
+        for context in contexts[needed] - required
+    }
+    assert not missing, f"add to tools/github/main-ruleset.json: {sorted(missing)}"
+
+
+def test_every_required_check_is_a_ci_job() -> None:
+    required = _required()
     produced = {
         context
         for path in WORKFLOWS

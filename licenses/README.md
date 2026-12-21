@@ -42,5 +42,5 @@ The installer and the model download UI need to show the licence.
 | `third-party/sysmon-modular-LICENSE.txt` | `olafhartong/sysmon-modular` (Olaf Hartong); licence text (`license.md`) @ `a45dedb13a43c0d8ea1fc6b580a0ac396fa74457` | MIT | backend: Network security's Sysmon settings, `aios_common/platforms/network-sysmon.xml`, built from its approach (ADR 0020) |
 | `third-party/whisper.cpp-LICENSE.txt` | `ggml-org/whisper.cpp` @ `d1be6fde11ac6e0407606b4e42fe72d34add8037` (release v1.9.5, `build/whisper/manifest.json`) | MIT | installer: `resources/whisper/` (CPU + Vulkan whisper-server, ADR 0016) |
 
-The whole `licenses/` folder is copied into the installer as `resources/licenses/`
-(`apps/desktop/electron-builder.yml`). The llama.cpp zips also carry `LICENSE-LLVM-OpenMP`, which ships next to the binaries.
+The whole `licenses/` folder is copied into the installer and the Linux `.deb` as
+`resources/licenses/` (`apps/desktop/electron-builder.yml`; on Ubuntu `/opt/AIOS/resources/licenses/`). The llama.cpp zips also carry `LICENSE-LLVM-OpenMP`, which ships next to the binaries.

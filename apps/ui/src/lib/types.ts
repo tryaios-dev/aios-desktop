@@ -773,6 +773,8 @@ export interface NetworkSnapshot {
   checked_at: string
   connected: ConnectedProgram[]
   listening: ListeningProgram[]
+  /** True: the connections and listening ports could not be read, so both lists are empty. */
+  programs_unread?: boolean
   firewall: FirewallProfile[]
   /** Null: which folders are shared could not be read. */
   shares: Checked<SharedFolder[]>

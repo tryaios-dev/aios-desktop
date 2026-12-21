@@ -1,5 +1,6 @@
 """Orphan clean-up at start-up (IPC-52, AC-09 "verified after a forced crash")."""
 
+import os
 import subprocess
 import sys
 import time
@@ -31,8 +32,15 @@ class FakeProc:
 
 
 class FakeParent:
-    def __init__(self, pid: int) -> None:
+    def __init__(self, pid: int, name: str = "backend") -> None:
         self.pid = pid
+        self._name = name
+
+    def name(self) -> str:
+        return self._name
+
+    def uids(self) -> object:
+        return type("Uids", (), {"real": os.getuid() if hasattr(os, "getuid") else 0})()
 
 
 def test_only_engines_from_this_installation_without_a_parent_are_orphans(tmp_path: Path) -> None:
@@ -97,3 +105,53 @@ def test_ac_09_real_orphan_left_by_a_crash_is_killed(tmp_path: Path) -> None:
     finally:
         if orphan.is_running():
             orphan.kill()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="real orphan: Linux re-parenting")
+def test_t11_real_orphan_left_by_a_crash_is_killed_on_linux(tmp_path: Path) -> None:
+    """T11: a hand-made orphan is ended at the next start. A stand-in engine (a copy of sleep
+    under the engine's name) is started without the platform's parent-death tie by a process that
+    then exits, so the kernel hands it to init or the user's systemd (B7)."""
+    root = tmp_path / "llama"
+    (root / "cpu").mkdir(parents=True)
+    exe = root / "cpu" / EXE
+    # Stand-in engine: a copy of the base Python interpreter under the engine's name. Not
+    # sleep: on newer Ubuntu releases sleep is a multi-call binary that exits when renamed.
+    base = Path(sys._base_executable).resolve()  # noqa: SLF001 - the real interpreter, not a venv shim
+    exe.write_bytes(base.read_bytes())
+    exe.chmod(0o755)
+    env = {
+        **os.environ,
+        "PYTHONHOME": sys.base_prefix,
+        "LD_LIBRARY_PATH": f"{Path(sys.base_prefix) / 'lib'}:{os.environ.get('LD_LIBRARY_PATH', '')}",
+    }
+    launcher = subprocess.run(  # noqa: S603 - test helper
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, sys; "
+            f"p = subprocess.Popen([{str(exe)!r}, '-c', 'import time; time.sleep(120)'], "
+            "start_new_session=True, "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+            "print(p.pid)",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    pid = int(launcher.stdout.strip())
+    engine = psutil.Process(pid)
+    try:
+        time.sleep(0.5)  # the launcher has exited; the kernel has re-parented the engine
+        assert engine.is_running(), "the stand-in engine must still be running"
+        adopter = engine.parent()
+        if adopter is not None and adopter.pid != 1 and adopter.name() not in ("systemd", "init"):
+            pytest.skip(
+                f"orphans here are adopted by {adopter.name()} (e.g. WSL), not init/systemd"
+            )
+        assert kill_orphans(root) == 1
+        assert not engine.is_running() or engine.status() == psutil.STATUS_ZOMBIE
+    finally:
+        if engine.is_running():
+            engine.kill()

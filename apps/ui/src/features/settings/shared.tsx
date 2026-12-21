@@ -2,7 +2,15 @@ import { useId, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { platform } from '@/lib/platform'
 import { StatusDot, type DotTone } from '@/components/ui/chips'
+
+/* ---------------- When AIOS goes online ---------------- */
+
+/** What AIOS goes online for by itself. Without an update check (P6) two lists remain: AI models and prices. */
+export const GOES_ONLINE = platform.manualUpdate
+  ? 'AIOS goes online only to check for new AI models and cloud prices, and to download an AI model you install.'
+  : 'AIOS goes online only to check for updates and to download an AI model you install.'
 
 /* ---------------- Icon tile ---------------- */
 

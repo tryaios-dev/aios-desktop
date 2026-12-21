@@ -151,7 +151,7 @@ def start(
     for attempt in range(3):
         port = _free_port()
         began = time.monotonic()
-        proc = subprocess.Popen(  # noqa: S603 - fixed executable and arguments
+        proc = platforms.current().start_child(
             [
                 str(exe),
                 "-m",

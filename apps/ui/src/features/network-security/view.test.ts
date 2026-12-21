@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { NetworkFinding, NetworkSnapshot } from '@aios/bridge-contract'
 import { platform } from '@/lib/platform'
 import { accessWords, adminFolders, findingView, snapshotView } from './view'
-import { COULD_NOT_CHECK } from './words'
+import { COULD_NOT_CHECK, findingsHeadline, networkSummary } from './words'
 
 const AT = '2026-12-04T09:40:00Z'
 const UPDATER = { key: 'c:\\programdata\\updater\\updater.exe', name: 'updater.exe', path: 'C:\\ProgramData\\Updater\\updater.exe', publisher: { status: 'none' as const }, first_seen: AT }
@@ -118,6 +118,16 @@ describe('Network security in words', () => {
     expect(view.facts.find((x) => x.k === 'Rule by')?.v).toContain('Markus Neis')
     expect(view.facts.find((x) => x.k === 'Address and port')?.v).toBe('198.51.100.9:3389')
     expect(JSON.stringify(view)).not.toMatch(/\b(safe|secure|protected|threat|attack|hacker|scan|score)\b/i)
+  })
+
+  it('never says "Nothing to report" when the programs could not be read (R6, the Flatpak)', () => {
+    const snap: NetworkSnapshot = { checked_at: AT, connected: [], listening: [], firewall: null, shares: null, unchecked: [{ part: 'connected', reason: 'access_denied' }] }
+    const v = snapshotView(snap)
+    expect(v.programs_unread).toBe(true)
+    expect(findingsHeadline([], v.programs_unread)).toBe('Could not check your programs')
+    expect(networkSummary({ on: true, snapshot: v, findings: [], checking: false, deleted: false }).line).not.toMatch(/Nothing to report/)
+    expect(snapshotView({ ...snap, unchecked: [] }).programs_unread).toBe(false)
+    expect(findingsHeadline([])).toBe('Nothing to report')
   })
 
   it('names the log a gap is about', () => {

@@ -1,0 +1,5 @@
+# actionlint (workflow-lint in ci.yml) does not know this GitHub-hosted runner label yet.
+# Remove once the pinned actionlint release does.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

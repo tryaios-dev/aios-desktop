@@ -124,7 +124,7 @@ export function WhatAiosSaw({ snapshot, tab, onTab, flagged, onOpen }: { snapsho
           <Caption>One line for each program, not for each connection. An address is the computer a program is talking to, shown as numbers. {PORT_MEANS} Connections that stay inside this computer are left out.</Caption>
           <Panel>
             {snapshot.connected.length === 0 ? (
-              <Empty>No program was connected to the internet or your network at the last check.</Empty>
+              <Empty>{snapshot.programs_unread ? `${COULD_NOT_CHECK}: which programs were connected. See Could not check below.` : 'No program was connected to the internet or your network at the last check.'}</Empty>
             ) : (
               <Table label="Connected programs" head={['Program', 'Folder', 'Talks to', 'First seen']}>
                 {snapshot.connected.map((p) => (
@@ -152,7 +152,7 @@ export function WhatAiosSaw({ snapshot, tab, onTab, flagged, onOpen }: { snapsho
           </Caption>
           <Panel>
             {snapshot.listening.length === 0 ? (
-              <Empty>No program was waiting for connections at the last check.</Empty>
+              <Empty>{snapshot.programs_unread ? `${COULD_NOT_CHECK}: which programs were waiting for connections. See Could not check below.` : 'No program was waiting for connections at the last check.'}</Empty>
             ) : (
               <Table label="Programs that listen" head={['Program', 'Port', 'Listening']}>
                 {snapshot.listening.map((p) => (

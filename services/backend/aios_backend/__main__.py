@@ -2,6 +2,8 @@
 
 1. Read the launch handshake from stdin (token never in argv/env). A bad frame exits with
    code 2 before any database is opened, and no READY line is printed.
+   Then make new files private (Linux: umask 077) and ask the OS key store once: a key store
+   that is missing or stays locked exits with code 5 before anything is written (R3).
 2. Load the desktop profile (forced: the environment cannot switch it), set up logging.
 3. Back up chats.db and run migrations; restore the backup if one fails.
 4. Bind 127.0.0.1 (port 0 = the OS picks one) and serve the API.
@@ -34,6 +36,7 @@ from aios_backend.main import configure_logging, create_app
 from aios_backend.media.company import CompanyMedia
 from aios_backend.media.fal import FalMedia, MediaSides
 from aios_backend.providers import ProviderRouter
+from aios_common import keystore, platforms
 from aios_common.handshake import HandshakeError, read_handshake
 from aios_common.logging import get_logger, log_event
 from db import migrate
@@ -41,6 +44,7 @@ from db.session import Database
 
 EXIT_BAD_HANDSHAKE = 2
 EXIT_SCHEMA = 4  # chats.db is newer than this build, or its pre-migration copy failed
+EXIT_KEYSTORE = 5  # the OS key store is missing or stays locked: nothing was written (R3)
 PARENT_CHECK_S = 1.0
 
 log = get_logger("api")
@@ -185,6 +189,12 @@ def main() -> None:
     except HandshakeError as exc:
         sys.stderr.write(f"backend: handshake rejected: {exc}\n")
         sys.exit(EXIT_BAD_HANDSHAKE)
+    platforms.require_shipped().secure_process()
+    try:
+        keystore.ensure_available()
+    except keystore.KeystoreUnavailable:
+        sys.stderr.write("backend: the key store is locked or not available\n")
+        sys.exit(EXIT_KEYSTORE)
     settings = load(Profile.DESKTOP)
     configure_logging(settings)
     db = Database(settings)

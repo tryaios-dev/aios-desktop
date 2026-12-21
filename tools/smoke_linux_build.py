@@ -1,4 +1,4 @@
-"""B-03 / AC-23: the backend and the evidence writer build on Ubuntu and start (not shipped).
+"""B-03 / AC-23: the backend and the evidence writer build on Ubuntu and start.
 
     uv run python tools/smoke_linux_build.py
 
@@ -6,9 +6,11 @@ Run after PyInstaller has built ``build/out/backend`` and ``build/out/evidence-w
 
 * evidence-writer: started from the built bundle with a handshake (development profile, a
   throw-away folder), it prints READY, answers with the derived token and refuses without it.
-* backend: the shipped program runs only on an OS AIOS ships for (Windows), so on Linux it must
-  read the handshake and then refuse with the platform error and no READY line. Reaching that
-  point proves the bundle imports and starts.
+* backend: the shipped program runs only on an OS AIOS ships for, and Linux is not marked shipped
+  until its security review (B14), so on Linux it must read the handshake and then refuse with
+  the platform error and no READY line. Reaching that point proves the bundle imports and starts.
+  When Linux ships, this check changes to the key store message (exit code 5) on a runner without
+  a login keyring.
 """
 
 import json

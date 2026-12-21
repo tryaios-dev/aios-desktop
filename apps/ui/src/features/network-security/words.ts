@@ -103,10 +103,11 @@ export function countFindings(findings: Pick<NetworkFinding, 'label'>[]): Findin
   return { total: findings.length, fresh, changed }
 }
 
-/** "3 findings, 1 new", "2 findings", "Nothing to report". Never a verdict on the computer. */
-export function findingsHeadline(findings: Pick<NetworkFinding, 'label'>[]): string {
+/** "3 findings, 1 new", "2 findings", "Nothing to report". Never a verdict on the computer.
+ * `unread`: the programs could not be read, so no findings means nothing. */
+export function findingsHeadline(findings: Pick<NetworkFinding, 'label'>[], unread = false): string {
   const { total, fresh, changed } = countFindings(findings)
-  if (total === 0) return 'Nothing to report'
+  if (total === 0) return unread ? 'Could not check your programs' : 'Nothing to report'
   return [pluralise(total, 'finding'), fresh ? `${fresh} new` : null, changed ? `${changed} changed` : null].filter(Boolean).join(', ')
 }
 
@@ -116,17 +117,17 @@ export const lastCheckWords = (snapshot: Pick<NetworkSnapshot, 'checked_at'> | n
  * The skill in one line and one state word, for Home and anywhere else it is summed up.
  * Brass when something is new or changed, green when it is on, neutral when it is off.
  */
-export function networkSummary({ on, snapshot, findings, checking, deleted }: { on: boolean; snapshot: Pick<NetworkSnapshot, 'checked_at'> | null; findings: Pick<NetworkFinding, 'label'>[]; checking: boolean; deleted: boolean }): { tone: DotTone; state: string; line: string } {
+export function networkSummary({ on, snapshot, findings, checking, deleted }: { on: boolean; snapshot: Pick<NetworkSnapshot, 'checked_at' | 'programs_unread'> | null; findings: Pick<NetworkFinding, 'label'>[]; checking: boolean; deleted: boolean }): { tone: DotTone; state: string; line: string } {
   if (!on) return { tone: 'neutral', state: 'Off', line: 'Off. Nothing is being checked.' }
   if (!snapshot) {
     if (checking) return { tone: 'green', state: 'Checking', line: 'The first check is running.' }
     return { tone: 'green', state: 'On', line: deleted ? 'Findings deleted. The next check starts from nothing.' : 'Not checked yet.' }
   }
-  const { total, fresh, changed } = countFindings(findings)
-  const line = `${findingsHeadline(findings)}. ${lastCheckWords(snapshot)}.`
+  const { fresh, changed } = countFindings(findings)
+  const line = `${findingsHeadline(findings, snapshot.programs_unread)}. ${lastCheckWords(snapshot)}.`
   if (fresh > 0) return { tone: 'brass', state: `${fresh} new`, line }
   if (changed > 0) return { tone: 'brass', state: `${changed} changed`, line }
-  return { tone: 'green', state: 'On', line: total === 0 ? `Nothing to report. ${lastCheckWords(snapshot)}.` : line }
+  return { tone: 'green', state: 'On', line }
 }
 
 /* ---------------- Version 2: administrator mode and history ---------------- */

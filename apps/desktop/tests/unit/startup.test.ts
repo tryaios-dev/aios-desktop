@@ -138,6 +138,22 @@ describe("ac-21 start failure after a rollback", () => {
   });
 });
 
+/** R3 / T6: the backend exits with 5 when the key store is locked or missing; the dialog says why. */
+describe("r3 start failure when the key store is unavailable", () => {
+  it("shows the platform's key store text with its own code, and offers Retry", async () => {
+    const { startFailureText } = await import("../../src/main/startup.js");
+    const { linux: linuxPlatform } = await import("../../src/main/platform/linux.js");
+    const { windows: windowsPlatform } = await import("../../src/main/platform/windows.js");
+    const linux = startFailureText("backend_exit_5", linuxPlatform.keyStoreUnavailable);
+    expect(linux.canRetry).toBe(true);
+    expect(linux.detail).toContain("AIOS keeps its keys in your login keyring.");
+    expect(linux.detail).toContain("Unlock it and try again.");
+    expect(linux.detail).toContain("Code: backend_exit_5");
+    const windows = startFailureText("backend_exit_5", windowsPlatform.keyStoreUnavailable);
+    expect(windows.detail).toContain("Windows Credential Manager");
+  });
+});
+
 /** Crash recovery: a backend that stops while AIOS is open is started again (report 16 Nov, D-07). */
 describe("a backend that exits while AIOS is open", () => {
   type SDeps = Parameters<typeof import("../../src/main/startup.js").superviseBackend>[1];

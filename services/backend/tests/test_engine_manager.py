@@ -319,12 +319,12 @@ def test_the_device_probe_asks_for_the_verbose_lines_first(
     (tmp_path / EXE).write_bytes(b"")
     seen: list[list[str]] = []
 
-    def run(args: list[str], **kw: object) -> subprocess.CompletedProcess[bytes]:
+    def start_child(_self: object, args: list[str], **kw: object) -> subprocess.Popen[bytes]:
         seen.append(args)
-        return subprocess.CompletedProcess(args, 0, b"", b"")
+        raise OSError  # the command line is all this test needs; a failed start means no GPU
 
-    monkeypatch.setattr(launcher.subprocess, "run", run)
-    launcher.probe_devices(tmp_path, tmp_path / "temp")
+    monkeypatch.setattr(type(launcher.platforms.current()), "start_child", start_child)
+    assert launcher.probe_devices(tmp_path, tmp_path / "temp") == []
     assert seen[0][1:] == ["--verbose", "--list-devices"]
 
 

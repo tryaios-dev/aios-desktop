@@ -1,12 +1,19 @@
-# CI for the Windows desktop app (B-02, B-05).
+# CI for the desktop app on Windows and Linux (B-02, B-05; AIOS for Linux Requirements v1.0).
 #   lint + unit tests on Linux AND Windows   (B-02 step one; M-23: never Windows-only Python)
 #   llama-server built from pinned source + patch, engine tests (D-03)
 #   backend.exe + installer on Windows       (B-02 step two)
+#   backend + .deb on Ubuntu, installed on clean 24.04 and 26.04 (P1 to P4, T14), and the Flatpak
 #   dependency scan                          (B-05)
 #   workflow files and shell scripts linted  (actionlint, ShellCheck)
 #   a failed nightly run opens or updates one issue (nightly-alert)
 # Every job has a time limit and every action is pinned to a commit (tests/security/test_ci_workflows.py);
 # Dependabot proposes action updates (.github/dependabot.yml).
+# Everything that ships for Linux is built on the pinned ubuntu-24.04 runner, never ubuntu-latest:
+# a program built on a newer system does not start on an older one (P4).
+# The Ubuntu releases AIOS supports are named, never ubuntu-latest: py-unit, ts-unit and e2e run on
+# each, and deb-install installs on each. When ubuntu-latest moves to a new LTS nothing here changes;
+# a release is added or dropped here, in deb-install's images and in tools/github/main-ruleset.json
+# only when the Linux requirements add or drop it.
 # A red run blocks the merge once `main` has a ruleset requiring these checks
 # (docs/github-setup.md). Signing happens only in release.yml.
 name: ci
@@ -73,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, ubuntu-26.04, windows-latest]   # the supported Ubuntu releases, named
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -98,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, ubuntu-26.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -109,30 +116,46 @@ jobs:
       - run: pnpm test
       - run: pnpm --filter @aios/desktop test:security
 
-  llama-linux:
-    timeout-minutes: 45
-    runs-on: ubuntu-latest
+  llama-linux:                                   # B12: shipped in the .deb, built on 24.04 (P4)
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [cpu, vulkan]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Vulkan SDK (version pinned in build/llama/manifest.json, as on Windows)
+        if: matrix.variant == 'vulkan'
+        run: tools/ci/vulkan_sdk_linux.sh build/llama/manifest.json
       - run: uv sync --frozen --all-packages --all-extras
-      - run: uv run python build/llama/build.py cpu
+      - run: uv run python build/llama/build.py ${{ matrix.variant }}
       - name: Fetch test model
         run: |
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/test.gguf" "$TEST_MODEL_URL"
           echo "$TEST_MODEL_SHA256  $RUNNER_TEMP/test.gguf" | sha256sum -c -
+      # The runner has no GPU: the vulkan variant falls back to its CPU backend here.
       - name: Engine tests (D-03)
         env:
-          AIOS_LLAMA_SERVER: ${{ github.workspace }}/build/out/llama/cpu/llama-server
+          AIOS_LLAMA_SERVER: ${{ github.workspace }}/build/out/llama/${{ matrix.variant }}/llama-server
           AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
         run: uv run pytest -v tests/engine
-      - name: Backend -> engine end to end (local answers, D-05 process manager)
+      - name: Backend -> engine end to end (local answers, D-05 process manager), incl. B6 and T11
+        if: matrix.variant == 'cpu'
         env:
           AIOS_LLAMA_SERVER: ${{ github.workspace }}/build/out/llama/cpu/llama-server
           AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
         working-directory: services/backend
-        run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py
+        run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py tests/test_engine_orphans.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: linux-llama-${{ matrix.variant }}    # not llama-*: package-windows takes those
+          path: |
+            build/out/llama/${{ matrix.variant }}/
+            build/out/llama/manifest-${{ matrix.variant }}.json
+          retention-days: 14
 
   llama-windows:
     timeout-minutes: 60
@@ -188,32 +211,47 @@ jobs:
             build/out/llama/manifest-${{ matrix.variant }}.json
           retention-days: 14
 
-  whisper-linux:
-    timeout-minutes: 45
-    runs-on: ubuntu-latest
+  whisper-linux:                                 # B12: shipped in the .deb, built on 24.04 (P4)
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [cpu, vulkan]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Vulkan SDK (version pinned in build/whisper/manifest.json, as on Windows)
+        if: matrix.variant == 'vulkan'
+        run: tools/ci/vulkan_sdk_linux.sh build/whisper/manifest.json
       - run: uv sync --frozen --all-packages --all-extras
-      - run: uv run python build/whisper/build.py cpu
+      - run: uv run python build/whisper/build.py ${{ matrix.variant }}
       - name: Fetch test model
         run: |
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/whisper.bin" "$WHISPER_TEST_MODEL_URL"
           echo "$WHISPER_TEST_MODEL_SHA256  $RUNNER_TEMP/whisper.bin" | sha256sum -c -
       - name: Voice engine tests (ADR 0016)
         env:
-          AIOS_WHISPER_SERVER: ${{ github.workspace }}/build/out/whisper/cpu/whisper-server
+          AIOS_WHISPER_SERVER: ${{ github.workspace }}/build/out/whisper/${{ matrix.variant }}/whisper-server
           AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
           AIOS_WHISPER_SAMPLE: ${{ github.workspace }}/build/out/whisper-work/src/samples/jfk.wav
         run: uv run pytest -v tests/voice
       - name: Backend -> whisper-server end to end (dictation of the sample)
+        if: matrix.variant == 'cpu'
         env:
           AIOS_WHISPER_SERVER: ${{ github.workspace }}/build/out/whisper/cpu/whisper-server
           AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
           AIOS_WHISPER_SAMPLE: ${{ github.workspace }}/build/out/whisper-work/src/samples/jfk.wav
         working-directory: services/backend
         run: uv run pytest -v tests/test_voice.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: linux-whisper-${{ matrix.variant }}  # not whisper-*: package-windows takes those
+          path: |
+            build/out/whisper/${{ matrix.variant }}/
+            build/out/whisper/manifest-${{ matrix.variant }}.json
+          retention-days: 14
 
   whisper-windows:
     timeout-minutes: 60
@@ -268,7 +306,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, ubuntu-26.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -282,17 +320,67 @@ jobs:
       - if: runner.os == 'Windows'                # M-03: the real app in a real window (needs a display)
         run: pnpm --filter @aios/desktop test:window
 
-  backend-linux-build:                           # B-03 / AC-23: backend + writer build on Ubuntu (not shipped)
-    timeout-minutes: 30
-    needs: [py-unit]
-    runs-on: ubuntu-latest
+  package-linux:                                 # P1 to P4: backend, writer, the .deb and the Flatpak, on 24.04
+    timeout-minutes: 60
+    needs: [py-lint, py-unit, ts-lint, ts-unit, e2e, llama-linux, whisper-linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with: { node-version-file: .nvmrc, cache: pnpm }
       - run: uv sync --frozen --all-packages --all-extras
-      - run: uv run pyinstaller build/pyinstaller/backend.spec --distpath build/out --workpath build/out/work --noconfirm
-      - run: uv run pyinstaller build/pyinstaller/evidence-writer.spec --distpath build/out --workpath build/out/work-writer --noconfirm
-      - run: uv run python tools/smoke_linux_build.py
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched llama-server builds from llama-linux
+        with:
+          pattern: linux-llama-*
+          path: build/out/llama
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched whisper-server builds from whisper-linux
+        with:
+          pattern: linux-whisper-*
+          path: build/out/whisper
+          merge-multiple: true
+      - run: chmod +x build/out/llama/*/llama-server build/out/whisper/*/whisper-server   # artefacts drop the mode
+      - run: pnpm build:backend                    # backend + evidence writer (PyInstaller)
+      - run: uv run python tools/smoke_linux_build.py   # B-03 / AC-23: both start on Ubuntu
+      - run: pnpm build
+      - run: pnpm --filter @aios/desktop package:linux
+      - name: Flatpak tools, and Flathub for the runtime
+        run: |
+          sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - run: pnpm --filter @aios/desktop package:flatpak   # the same files as the .deb, ADR 0022
+        env:
+          DEBUG: "@malept/flatpak-bundler"       # otherwise a failure shows only an exit code
+      - run: tools/ci/flatpak_install_check.sh apps/desktop/release/aios_*_x86_64.flatpak
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: aios-linux-unsigned
+          path: |
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.flatpak
+            build/out/llama/manifest-*.json
+            build/out/whisper/manifest-*.json
+          retention-days: 14                       # artefact retention (B-02)
+
+  deb-install:                                   # T1, P2, P3, P7, T13 on clean 24.04 and 26.04
+    timeout-minutes: 30
+    needs: [package-linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:26.04"]
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: aios-linux-unsigned
+          path: dist
+      - run: tools/ci/deb_install_check.sh dist/apps/desktop/release/aios_*_amd64.deb
 
   package-windows:
     timeout-minutes: 60
@@ -393,7 +481,7 @@ jobs:
           shellcheck "${scripts[@]}"
 
   nightly-alert:                                 # a failed nightly run opens one issue, or comments on it
-    needs: [py-lint, py-unit, ts-lint, ts-unit, llama-linux, llama-windows, whisper-linux, whisper-windows, e2e, backend-linux-build, package-windows, audit, workflow-lint]
+    needs: [py-lint, py-unit, ts-lint, ts-unit, llama-linux, llama-windows, whisper-linux, whisper-windows, e2e, package-linux, deb-install, package-windows, audit, workflow-lint]
     if: failure() && github.event_name == 'schedule'
     timeout-minutes: 5
     runs-on: ubuntu-latest

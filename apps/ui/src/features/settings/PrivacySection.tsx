@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/fields'
 import { api } from '@/lib/api'
 import { SEARCH_RESOURCES } from '@/data/resources'
 import { Ledger, NumberedList, PanelNote, PathValue, SettingGroup, SettingPanel, SettingRow } from './SettingRow'
-import { Advanced } from './shared'
+import { Advanced, GOES_ONLINE } from './shared'
 import { MaskingSection } from './MaskingSection'
 import { platform } from '@/lib/platform'
 
@@ -61,6 +61,10 @@ interface Connection {
 /** What each built-in connection is for and when it happens, in plain words. */
 function describe(entry: AllowlistEntry, settings: Settings, publishers: string[]): { what: string; whatDetail?: string; when: string } {
   if (entry.host.startsWith('updates.')) {
+    if (platform.manualUpdate) {
+      // No update check here (P6), but the price list for cloud AI models comes from the same host.
+      return { what: 'Checking the prices of cloud AI models', whatDetail: 'Only the price list. AIOS does not look for newer versions of itself.', when: settings.update_check ? 'When the price list on this computer is more than 30 days old, at most once a day, or when you press Check again.' : 'Only when you press Check again.' }
+    }
     // The two daily checks in General: for a new version of AIOS, and for newly listed AI models.
     const daily = settings.update_check || settings.catalogue_check
     return { what: 'Checking for updates and downloading them', whatDetail: 'AIOS itself, and its list of AI models', when: daily ? 'When AIOS starts, and at most once a day.' : 'Only when you press Check now.' }
@@ -131,7 +135,7 @@ export function PrivacySection() {
               Nothing leaves this computer unless you say so.
             </h3>
             <p className="mt-1.5 max-w-2xl text-sm leading-5 text-ink-soft">
-              AIOS goes online only to check for updates and to download an AI model you install. An AI model is downloaded directly from its publisher, and AIOS checks it before using it. Anything sent to a resource you have linked needs your say-so each time, and appears in Activity. A web search sends only the words you have checked, to the search service you linked.
+              {GOES_ONLINE} An AI model is downloaded directly from its publisher, and AIOS checks it before using it. Anything sent to a resource you have linked needs your say-so each time, and appears in Activity. A web search sends only the words you have checked, to the search service you linked.
             </p>
           </div>
         </div>
@@ -294,7 +298,8 @@ export function PrivacySection() {
           <SettingPanel>
             <Ledger
               rows={[
-                { k: 'Update feed', v: <Schedule on={settings.update_check}>At start and at most once a day</Schedule> },
+                // Where AIOS does not update itself (P6), the update feed is never asked.
+                ...(platform.manualUpdate ? [] : [{ k: 'Update feed', v: <Schedule on={settings.update_check}>At start and at most once a day</Schedule> }]),
                 { k: 'Model catalogue', v: <Schedule on={settings.catalogue_check}>At start and at most once a day</Schedule> },
                 { k: 'Model downloads', v: 'Only when started from AI models, from the publisher host in the catalogue entry. A download resumes where it stopped.' },
                 ...(linked.length > 0 ? [{ k: 'Linked resources', v: 'Only after an “Allow once” confirmation. Each send is recorded as a disclosure event.' }] : []),

@@ -133,6 +133,7 @@ export function snapshotView(s: LiveSnapshot): NetworkSnapshot {
     checked_at: at,
     connected,
     listening,
+    programs_unread: s.unchecked.some((u) => u.part === 'connected' && !u.item),
     firewall: kinds.map((network) => ({ network, on: s.firewall?.profiles.find((p) => p.kind === network)?.on ?? null })),
     shares: s.shares ? s.shares.map(share) : null,
     other_firewalls: s.firewall ? s.firewall.others : null,
@@ -143,9 +144,7 @@ export function snapshotView(s: LiveSnapshot): NetworkSnapshot {
 /* ---------------- Findings ---------------- */
 
 const STEPS_FIND_PROGRAM = (file: string) => [
-  `Open ${N.taskManager} (${N.taskManagerKeys}), find ${file} under Details, right-click it and choose Open file location.`,
-  'Right-click the file, choose Properties, and look on the Digital Signatures and Details tabs for a publisher you recognise.',
-  `Look in ${N.installedApps} for something installed recently. If you did not mean to install it, remove it there.`,
+  ...N.findProgram(file),
   'Not sure what it is? Ask whoever looks after this computer before you remove anything.',
 ]
 

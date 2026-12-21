@@ -223,6 +223,11 @@ class NetworkReader:
             ]
         )
 
+    def sockets(self) -> list["sconn"]:
+        """The OS's table of TCP connections and listening ports. ``psutil.AccessDenied`` when
+        it cannot be read."""
+        return psutil.net_connections(kind="tcp")
+
     # ---- the check -----------------------------------------------------------------------
     def read(self, on_part: Callable[[Part], None], stop: threading.Event) -> Reading:
         """Every part in turn; ``on_part`` is told before each starts. ``Stopped`` once
@@ -237,7 +242,7 @@ class NetworkReader:
         begin("connected")
         programs = _Programs(self.own_pids, self.services())
         try:
-            sockets = psutil.net_connections(kind="tcp")
+            sockets = self.sockets()
         except psutil.AccessDenied:
             sockets = []
             unchecked += [Unchecked("connected", "access_denied")]

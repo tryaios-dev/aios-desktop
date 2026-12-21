@@ -7,7 +7,7 @@ import { ArtTile } from '@/components/ui/art'
 import { StatusDot } from '@/components/ui/chips'
 import { DrawnTick, ProgressBar } from '@/components/app/InstallProgress'
 import { Fact } from '@/features/activity/ActivitySummary'
-import { CHECK_PARTS, KEPT_SHORT, findingsHeadline, lastCheckWords } from './words'
+import { CHECK_PARTS, COULD_NOT_CHECK, KEPT_SHORT, findingsHeadline, lastCheckWords } from './words'
 
 /**
  * The top of Network security. One card that answers, before any reading: is it on, when did it
@@ -16,7 +16,7 @@ import { CHECK_PARTS, KEPT_SHORT, findingsHeadline, lastCheckWords } from './wor
  */
 export function StatusCard({ on, snapshot, findings, check, deleted, className }: { on: boolean; snapshot: NetworkSnapshot | null; findings: NetworkFinding[]; check: CheckRun | null; deleted: boolean; className?: string }) {
   const first = !!check?.first
-  const headline = first ? 'Checking this computer' : snapshot ? findingsHeadline(findings) : deleted ? 'No findings kept' : 'Not checked yet'
+  const headline = first ? 'Checking this computer' : snapshot ? findingsHeadline(findings, snapshot.programs_unread) : deleted ? 'No findings kept' : 'Not checked yet'
   const when = check ? (first ? 'First check under way' : 'Checking now') : snapshot ? lastCheckWords(snapshot) : deleted ? 'Not checked since the findings were deleted' : 'Not checked yet'
   const listeningOnNetwork = snapshot ? snapshot.listening.filter((p) => p.scope === 'network').length : 0
 
@@ -54,9 +54,9 @@ export function StatusCard({ on, snapshot, findings, check, deleted, className }
       ) : (
         snapshot && (
           <dl className="grid grid-cols-1 border-t border-line-soft bg-paper-raised @xl:grid-cols-3">
-            <Fact label="Connected programs">{snapshot.connected.length || 'None'}</Fact>
+            <Fact label="Connected programs">{snapshot.connected.length || (snapshot.programs_unread ? COULD_NOT_CHECK : 'None')}</Fact>
             <Fact label="Listening on the network" className="@xl:border-l">
-              {listeningOnNetwork || 'None'}
+              {listeningOnNetwork || (snapshot.programs_unread ? COULD_NOT_CHECK : 'None')}
             </Fact>
             <Fact label="Could not check" className="@xl:border-l">
               {snapshot.unchecked.length || 'None'}
