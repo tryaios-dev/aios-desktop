@@ -1079,17 +1079,17 @@ def _after_summary(
 ) -> tuple[Summary | None, list[Message]]:
     """The latest summary and the usable messages it does not cover. For a model off this
     computer (``local`` False), answers written from documents stay behind, and so does a summary
-    made from them (whole-library spec R3, T15)."""
+    made from them (whole-library spec R3, T15). A summary made off this computer never read
+    them (they stayed behind then too), so it is kept."""
     usable = _usable(history)
     summary = repo.latest_summary(session, conv.id)
     if not local:
         ids = [m.id for m in usable]
-        if summary is not None and summary.covers_until_message_id in ids:
-            covered = usable[: ids.index(summary.covers_until_message_id) + 1]
+        if summary is not None and summary.provider == "local":
+            until = summary.covers_until_message_id
+            covered = usable[: ids.index(until) + 1] if until in ids else usable
             if any(documents.marked(m) for m in covered):
                 summary = None
-        elif summary is not None and any(documents.marked(m) for m in usable):
-            summary = None
         usable = [m for m in usable if not documents.marked(m)]
     if summary is None:
         return None, usable
@@ -1125,16 +1125,20 @@ def refresh_summary(
     a current summary and room for the question, and the next refresh is half a budget of new
     messages away (not after every answer). When the part to summarise does not fit the model at
     once, its oldest part is summarised first, then the rest with that summary, until none is
-    due. Returns the newest summary made, or None."""
+    due. Each round is stored at once, so the database is not held while the next one is
+    written. Returns the newest summary made, or None."""
     made = None
     for _ in range(SUMMARY_ROUNDS):
         due = _summary_due(session, answers, info, conv)
         if due is None:
             break
         summary, older = due
+        if made is not None and (summary is None or summary.id != made.id):
+            break  # the next round would not build on it: the same request would be sent again
         new = _summarise(session, answers, info, conv, summary, older, gives_way, cancel)
         if new is None:
             break
+        session.commit()
         made = new
     return made
 
