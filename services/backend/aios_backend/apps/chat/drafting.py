@@ -461,9 +461,11 @@ def plan(
     }
     picked = body.asked_for is not None  # F3: the pick settles that a file is wanted
     asked = writing.asked_parts(request, kind)  # "with 4 sections": that many, and never short
-    material = _material(session, answers, conv, info, provider, chosen, request)
+    # The plan begins before the library and files are read: reading them may ask the model on
+    # this computer, and a title or summary it is still working on gives way first.
     generation = chat._begin(generations, conv, f"plan-{chat._new_id()}")
     try:
+        material = _material(session, answers, conv, info, provider, chosen, request)
         parsed: writing.Plan | None = None
         tokens = (0, 0)
         for _ in range(2):  # B9: asked for again, once

@@ -266,6 +266,33 @@ def test_c12_two_bad_plans_say_so_and_write_nothing(
         assert s.scalars(select(Message)).first() is None
 
 
+def test_the_plan_begins_and_the_background_gives_way_before_the_library_is_read(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading the library and files for a plan may ask the model on this computer. The plan
+    begins first, so a title or summary the engine is still working on is stopped before it."""
+    generations = api.app.state.generations  # type: ignore[attr-defined]
+    seen: list[bool] = []
+    real = drafting._material
+
+    def reading(*args: Any, **kwargs: Any) -> Any:
+        seen.append(generations.busy())
+        return real(*args, **kwargs)
+
+    began = threading.Event()
+    stop_all = generations.background.stop_all
+
+    def stopping(spare: str | None = None) -> None:
+        began.set()
+        stop_all(spare)
+
+    monkeypatch.setattr(drafting, "_material", reading)
+    monkeypatch.setattr(generations.background, "stop_all", stopping)
+    plan(api, conversation(api))
+    assert began.is_set()
+    assert seen == [True]
+
+
 def test_b9_no_file_wanted_returns_nothing_and_keeps_no_document(
     api: TestClient, db: Database, writer: Writer
 ) -> None:
