@@ -20,7 +20,7 @@ dependencies = [
     "aios-common",
     "truststore>=0.10",
     # My secure knowledge: reading the text of the documents a person adds (pure Python, offline).
-    "pypdf>=5.1",
+    "pypdf>=7.2",
     "python-docx>=1.1",
     "openpyxl>=3.1",
     "python-pptx>=1.0",
