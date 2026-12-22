@@ -1406,14 +1406,16 @@ def _summarise(
     The previous summary and the oldest messages are what the model reads: they hold what was
     said first (who the person is, what they want) and everything summarised before. Messages
     that do not fit are left for the next summary (``refresh_summary``), never cut from the start.
+    Counted with the safety margin (``safe_estimate``): a tokenizer can make more tokens of a text
+    than the estimate, and a request filled to the last estimated token would then not fit.
     """
-    room = context_budget(info.context_length) - estimate_tokens(SUMMARY_INSTRUCTION)
+    room = context_budget(info.context_length) - safe_estimate(SUMMARY_INSTRUCTION)
     lines = [f"Earlier summary: {previous.content}"] if previous else []
-    used = sum(estimate_tokens(line) + 1 for line in lines)  # + 1: the blank line between
+    used = sum(safe_estimate(line) + 1 for line in lines)  # + 1: the blank line between
     taken: list[Message] = []
     for m in older:
         line = f"{'User' if m.role == 'user' else 'Assistant'}: {m.content}"
-        cost = estimate_tokens(line) + 1
+        cost = safe_estimate(line) + 1
         if taken and used + cost > room:
             break
         taken.append(m)
@@ -1421,8 +1423,8 @@ def _summarise(
         used += cost
     older = taken
     transcript = "\n\n".join(lines)
-    if estimate_tokens(transcript) > room:  # one message alone is too long: its start is kept
-        transcript = transcript[: int(room * 3.5)]
+    if safe_estimate(transcript) > room:  # one message alone is too long: its start is kept
+        transcript = transcript[: int(room * 3.5 / ESTIMATE_MARGIN)]
     messages = [
         {"role": "system", "content": SUMMARY_INSTRUCTION},
         {"role": "user", "content": transcript},

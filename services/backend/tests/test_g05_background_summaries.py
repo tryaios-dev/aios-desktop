@@ -247,8 +247,8 @@ def test_g05_a_summary_too_long_for_the_model_reads_the_oldest_part_first(
     room = context_budget(CONTEXT)
     for later in calls[1:]:
         assert later[1]["content"].startswith("Earlier summary: The person sent")
-    for call in calls:
-        assert sum(safe_estimate(m["content"]) for m in call) <= room * 1.2
+    for call in calls:  # with the safety margin (review: no request just over the limit)
+        assert sum(safe_estimate(m["content"]) for m in call) <= room
 
 
 def test_g05_the_answer_is_shown_as_preparing_while_the_summary_is_made_first(
