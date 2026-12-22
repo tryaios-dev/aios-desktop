@@ -498,7 +498,7 @@ export const api = {
         }
         searchId = searched.searchId ?? undefined
       }
-      const endLive = watchAnswer(id, null)
+      const endLive = watchAnswer(id, null, true)
       try {
         const exchange = searchId
           ? await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode, searchId)

@@ -129,7 +129,9 @@ def saved_draft(
     body: SavedDraftIn, session: DbSession, request: Request, generations: GenerationsDep
 ) -> SavedDraftOut:
     answers = getattr(request.app.state, "answers", None)
-    return saved.draft(session, answers, generations.busy(), body.conversation_id, body.message_id)
+    busy = generations.busy()
+    with generations.first():  # the person waits for this summary: the background gives way
+        return saved.draft(session, answers, busy, body.conversation_id, body.message_id)
 
 
 @router.post("/knowledge/saved", summary="Save a conversation or an answer, or update the save")

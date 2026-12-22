@@ -9,8 +9,9 @@ summary (MVP 11.2), so the next request does not wait for it, and its title.
 The local engine has one slot, so a background request it is working on would make the person's
 question wait for it. Every background request to the local model (titles, the conversation
 summary, document reading, checks across files) goes through ``giving_way``: it is not sent while
-an answer is being written, and it is stopped when one begins. The job keeps nothing from it and
-does it again later.
+an answer is being written, and it is stopped when one begins. The answer begins before anything
+is asked for it (documents, masking), and the search words asked before it hold the background
+the same way (``Generations.first``). The job keeps nothing from it and does it again later.
 """
 
 import threading
@@ -150,7 +151,7 @@ def giving_way(
     abort = getattr(chunks, "abort", None)
     with generations.background.stoppable(abort if callable(abort) else lambda: None) as stopped:
         current = generations.current()
-        if current is not None and current is not after:
+        if (current is not None and current is not after) or generations.held():
             stopped.set()  # began before this request was registered: it is never sent
         try:
             yield _until(chunks, stopped)
@@ -180,6 +181,7 @@ class Generations:
         self._lock = threading.Lock()
         self._current: Generation | None = None
         self._last_end: float | None = None  # time.monotonic() when the last answer ended
+        self._held = 0  # requests for a question before its answer begins (``first``)
         self.background = Background()
 
     def begin(
@@ -206,6 +208,25 @@ class Generations:
             self._last_end = time.monotonic()
         generation.finished.set()
 
+    @contextmanager
+    def first(self) -> Iterator[None]:
+        """Requests for the person's question before its answer begins (the search words): the
+        background gives way to them as to an answer. Its requests are stopped, and none is sent
+        until the block ends."""
+        with self._lock:
+            self._held += 1
+        self.background.stop_all()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._held -= 1
+                self._last_end = time.monotonic()
+
+    def held(self) -> bool:
+        with self._lock:
+            return self._held > 0
+
     def current(self) -> Generation | None:
         with self._lock:
             return self._current
@@ -222,7 +243,7 @@ class Generations:
         chatting, so work in the background may ask the local model (it does one thing at a
         time, and a question would otherwise wait behind it)."""
         with self._lock:
-            if self._current is not None:
+            if self._current is not None or self._held:
                 return False
             return self._last_end is None or time.monotonic() - self._last_end >= seconds
 

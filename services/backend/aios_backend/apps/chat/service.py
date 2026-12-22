@@ -1850,6 +1850,9 @@ def send(
             assert generation is not None
             generations.end(generation, exchange.assistant)
             return exchange
+        # Begun before the documents are read and the words masked: both may ask the local
+        # model, and the background gives way to the question from here (``Generations.begin``).
+        generation = generation or _begin(generations, conv, answer_id)
         user, assistant, context, plan = _new_exchange(
             session,
             answers,
@@ -2345,6 +2348,7 @@ def regenerate(
             assert generation is not None
             generations.end(generation, kept)
             return Exchange(user=None, assistant=kept)
+        generation = generation or _begin(generations, conv, last.id)  # as in ``send``
         results = _results_again(session, conv, info, last, search_id)
         context, plan = _again_context(
             session, answers, info, conv, earlier, knowledge_ids, last, mode, collection, results
@@ -2517,6 +2521,7 @@ def stream_send(
                     {"user": user_out.model_dump(mode="json"), "assistant_id": answer_id},
                     stopped_out,
                 )
+            generation = generation or _begin(generations, conv, answer_id)  # as in ``send``
             user, assistant, context, plan = _new_exchange(
                 session,
                 answers,
@@ -2537,7 +2542,6 @@ def stream_send(
             if masked is not None:
                 masking_service.record(session, conv, user.id, clean, masking)
             assistant.status = "partial"  # what is left if the process stops mid-answer
-            generation = generation or _begin(generations, conv, assistant.id)
             session.commit()
             user_out = message_out(session, [user])[0]
             knowledge_started = _knowledge_started(session, assistant)
@@ -2596,6 +2600,7 @@ def stream_regenerate(
                 kept = message_out(session, [last])[0]
                 generations.end(generation, kept)
                 return _stopped_stream({"user": None, "assistant_id": last.id}, kept)
+            generation = generation or _begin(generations, conv, last.id)  # as in ``send``
             results = _results_again(session, conv, info, last, search_id)
             context, plan = _again_context(
                 session,
@@ -2621,7 +2626,6 @@ def stream_regenerate(
             sent, masked = _outgoing(answers, conv.current_provider, context, masking)
             if masked is not None and question is not None:
                 masking_service.record(session, conv, question.id, question.content, masking)
-            generation = generation or _begin(generations, conv, last.id)
             _keep_previous_version(last)
             last.content, last.status = "", "partial"
             session.commit()

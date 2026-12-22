@@ -162,18 +162,20 @@ def suggest_searches(
     session: DbSession,
     settings: AppSettings,
     answers: Answers,
+    generations: GenerationsDep,
 ) -> SuggestOut:
-    return service.suggest_searches(
-        session,
-        settings,
-        answers,
-        conversation_id,
-        body.text,
-        body.search_id,
-        body.allowed,
-        body.send_once,
-        body.knowledge_ids,
-    )
+    with generations.first():  # the start of the person's question: the background gives way
+        return service.suggest_searches(
+            session,
+            settings,
+            answers,
+            conversation_id,
+            body.text,
+            body.search_id,
+            body.allowed,
+            body.send_once,
+            body.knowledge_ids,
+        )
 
 
 @router.post(
