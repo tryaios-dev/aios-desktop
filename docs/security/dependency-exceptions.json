@@ -1,4 +1,12 @@
 {
   "_readme": "B-05 exceptions record. A dependency-scan finding listed here does not fail the build. Each entry needs: id (GHSA-/CVE-/PYSEC- id as reported), package, reason, approved_by, review_by (YYYY-MM-DD). Expired entries fail the build again.",
-  "exceptions": []
+  "exceptions": [
+    {
+      "id": "CVE-2026-137940",
+      "package": "pillow 13.0.0",
+      "reason": "GHSA-rr9w-vmjp-9cg9: integer division and modulo in ImageMath expressions can crash the process. No fixed release yet (13.0.0 is the latest and the last affected). AIOS never calls ImageMath: Pillow is only a dependency of python-pptx, which uses it to read picture sizes in PowerPoint files. Update Pillow as soon as a fixed release is out.",
+      "approved_by": "developer-rpma",
+      "review_by": "2027-01-15"
+    }
+  ]
 }
