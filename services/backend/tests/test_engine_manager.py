@@ -22,11 +22,18 @@ from aios_backend.engine.launcher import EXE, Device, parse_device_list, parse_d
 
 
 class FakeEngines:
-    """start_fn/probe_fn stand-ins. ``fail`` lists builds whose start fails."""
+    """start_fn/probe_fn stand-ins. ``fail`` lists builds whose start fails; the GPU build also
+    fails to start at a step size above ``gpu_step_limit``."""
 
-    def __init__(self, gpus: list[str] | None = None, fail: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        gpus: list[str] | None = None,
+        fail: set[str] | None = None,
+        gpu_step_limit: int | None = None,
+    ) -> None:
         self.gpus = gpus or []
         self.fail = fail or set()
+        self.gpu_step_limit = gpu_step_limit
         self.started: list[str] = []
         self.steps: list[int] = []
         self.probes = 0
@@ -38,7 +45,8 @@ class FakeEngines:
         assert engine_dir.name == build
         self.started.append(build)
         self.steps.append(step)
-        if build in self.fail:
+        too_big = build == "vulkan" and self.gpu_step_limit is not None
+        if build in self.fail or (too_big and step > (self.gpu_step_limit or 0)):
             raise EngineError("engine_exit_on_start")
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
         job.assign(proc)
@@ -158,9 +166,59 @@ def test_the_gpu_build_reads_in_the_step_size_chosen_for_the_model(tmp_path: Pat
         await m.ensure()
 
     run(fakes, m, body)
-    assert fakes.started == ["vulkan", "cpu"]
-    assert fakes.steps == [4096, 512]
+    assert fakes.started == ["vulkan", "vulkan", "cpu"]  # the default step is tried first
+    assert fakes.steps == [4096, 512, 512]
     assert [p.name for p in asked] == ["Qwen3-4B-Q4_K_M.gguf"]  # asked for the GPU build only
+
+
+def test_a_gpu_start_that_fails_at_a_bigger_step_is_tried_at_the_default_step(
+    tmp_path: Path,
+) -> None:
+    """Review: the bigger step's buffers are the likeliest reason a model did not fit on the
+    card. It is tried once more on the card at 512 before the processor, and keeps 512 for the
+    session (an idle unload and restart does not try the bigger step again)."""
+    fakes = FakeEngines(gpus=["Vulkan0"], gpu_step_limit=512)
+    m, c = setup(tmp_path, fakes, vulkan=True, step_fn=lambda _model: 4096)
+
+    async def body() -> None:
+        engine = await m.ensure()
+        assert engine.build == "vulkan" and not c.engine_cpu_fallback
+        await m.unload(engine.model)  # stopped, as when unloaded while idle
+        again = await m.ensure()
+        assert again.build == "vulkan" and not c.engine_cpu_fallback
+
+    run(fakes, m, body)
+    assert list(zip(fakes.started, fakes.steps, strict=True)) == [
+        ("vulkan", 4096),
+        ("vulkan", 512),
+        ("vulkan", 512),
+    ]
+
+
+def test_a_gpu_crash_at_a_bigger_step_restarts_on_the_card_at_the_default_step(
+    tmp_path: Path,
+) -> None:
+    """A bigger step can also run out of card memory on the first long prompt, after the
+    start. The engine restarts on the card at 512; a crash at 512 goes to the processor."""
+    fakes = FakeEngines(gpus=["Vulkan0"])
+    m, c = setup(tmp_path, fakes, vulkan=True, step_fn=lambda _model: 4096)
+
+    async def body() -> None:
+        gpu = await m.ensure()
+        gpu.process.kill()
+        await until(lambda: len(fakes.started) == 2 and c.engine is ComponentState.OK)
+        assert c.engine_build == "vulkan" and not c.engine_cpu_fallback
+        assert await m.lost_gpu(gpu)  # the caller retries once, on the card at 512
+        (await m.ensure()).process.kill()
+        await until(lambda: c.engine_build == "cpu" and c.engine is ComponentState.OK)
+        assert c.engine_cpu_fallback
+
+    run(fakes, m, body)
+    assert list(zip(fakes.started, fakes.steps, strict=True)) == [
+        ("vulkan", 4096),
+        ("vulkan", 512),
+        ("cpu", 512),
+    ]
 
 
 @pytest.mark.parametrize(("gpus", "vulkan_build"), [([], True), (["Vulkan0"], False)])
