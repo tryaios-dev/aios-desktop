@@ -1,6 +1,7 @@
 """G-05 / AC-07: summaries are refreshed in the background after an answer (MVP 11.2), are capped
 in length, and a 100-message conversation keeps coherent context within the model's budget."""
 
+import dataclasses
 import json
 import threading
 import time
@@ -222,6 +223,32 @@ def test_g05_when_no_summary_was_made_the_conversation_is_summarised_before_the_
     for call in model.calls:
         if not is_summary(call):  # coherent: the first fact is always there, never dropped
             assert any(FACT in m["content"] for m in call["messages"])
+
+
+def test_g05_a_summary_too_long_for_the_model_reads_the_oldest_part_first(
+    api: TestClient, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the part to summarise is bigger than the model can read at once, the summary reads
+    the oldest messages and the rest waits for the next one, which also reads the earlier
+    summary. Cutting the start instead loses what was said first and every earlier summary
+    (seen on Windows: Light forgot the cat's name the person gave in the first message)."""
+    _without_background_summaries(monkeypatch)
+    model.summary = ""  # no summary made for a while: the part to summarise keeps growing
+    conv = conversation(api)
+    send(api, conv, f"{FACT} {QUESTION}")
+    for _ in range(20):
+        send(api, conv, QUESTION)
+    model.summary = "The person sent supplier questions."  # does not repeat the fact
+    model.calls.clear()
+    send(api, conv, QUESTION)
+    calls = [c["messages"] for c in model.calls if is_summary(c)]
+    assert len(calls) >= 2  # more than the model can read at once: several rounds
+    assert FACT in calls[0][1]["content"]  # the oldest message is read, not cut
+    room = context_budget(CONTEXT)
+    for later in calls[1:]:
+        assert later[1]["content"].startswith("Earlier summary: The person sent")
+    for call in calls:  # with the safety margin (review: no request just over the limit)
+        assert sum(safe_estimate(m["content"]) for m in call) <= room
 
 
 def test_g05_the_answer_is_shown_as_preparing_while_the_summary_is_made_first(
@@ -470,3 +497,106 @@ def test_g05_a_linked_model_question_does_not_hold_up_its_background_summary(
         assert time.monotonic() - began < 5
         assert len([c for c in model.calls if is_summary(c)]) == 1  # made once
         api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------------------------ several rounds
+class Rounds(SummarisingModel):
+    """Each summary request is answered "Round N."; ``held`` keeps round N waiting until
+    released or stopped."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rounds = 0
+        self.held: int | None = None
+        self.reached = threading.Event()
+        self.release = threading.Event()
+
+    def answer(self, provider: str, model_id: str, messages: list[dict[str, str]]) -> Iterator[str]:
+        if not messages[0]["content"].startswith(SUMMARY_INSTRUCTION):
+            yield from super().answer(provider, model_id, messages)
+            return
+        self.rounds += 1
+        self.calls.append({"provider": provider, "model_id": model_id, "messages": messages})
+        if self.held is None:
+            return  # no summary yet: the part to summarise keeps growing
+        if self.rounds == self.held:
+            self.reached.set()
+            assert self.release.wait(10)
+        yield f"Round {self.rounds}."
+
+
+def test_g05_a_question_elsewhere_is_answered_while_a_later_round_is_made(
+    settings: Settings, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found in review: each round was stored without being saved, so the database stayed
+    locked while the next round was written. A question in another conversation then failed
+    after about 30 s instead of stopping the summary. Each round is saved at once."""
+    model = Rounds()
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(settings, db, model), client=LOOPBACK, headers=headers) as api:
+        conv = conversation(api)
+        with monkeypatch.context() as m:
+            _without_background_summaries(m)
+            send(api, conv, f"{FACT} {QUESTION}")
+            for _ in range(20):  # summaries are due but none is made: rounds pile up
+                send(api, conv, QUESTION)
+        other = conversation(api)
+        model.calls.clear()
+        model.rounds, model.held = 0, 2
+        generations = api.app.state.generations  # type: ignore[attr-defined]
+        info = model.model("local", None)
+        assert info is not None
+        service._refresh_later(db.session, model, generations, conv, info)
+        assert model.reached.wait(5)  # round one is stored, round two is being written
+
+        began = time.monotonic()
+        answered = api.post(f"/conversations/{other}/messages", json={"text": QUESTION})
+        assert answered.status_code == 200, answered.text
+        assert time.monotonic() - began < 5
+        model.release.set()
+        generations.background.wait(10)
+        assert model.rounds == 2  # round two gave way and nothing after it was asked
+        assert api.get(f"/conversations/{conv}/summary").json()["content"] == "Round 1."
+
+
+def test_g05_a_summary_request_is_never_sent_twice_in_one_refresh(
+    settings: Settings, db: Database, model: SummarisingModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found in review: a conversation with an earlier local answer written from documents,
+    then moved to the company model. The summary the company model made was put aside because
+    its part held that answer, though it never read it, so the same summary was asked for
+    again, eight times. It is kept, and a round that would repeat a request is never sent."""
+    _without_background_summaries(monkeypatch)
+    company = dataclasses.replace(
+        settings,
+        company_ai=True,
+        company_base_url="https://ai.example.internal/v1",
+        company_model_name="company-70b",
+    )
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(create_app(company, db, model), client=LOOPBACK, headers=headers) as api:
+        _ask_on_company(api, db, model)
+
+
+def _ask_on_company(api: TestClient, db: Database, model: SummarisingModel) -> None:
+    conv = conversation(api)
+    send(api, conv, f"{FACT} {QUESTION}")
+    with db.session() as session:
+        first = [m for m in repo.messages(session, conv) if m.role == "assistant"][0]
+        first.knowledge = json.dumps({"used": True})  # written from documents, on this computer
+        row = repo.get_conversation(session, conv)
+        assert row is not None
+        row.current_provider = "company"
+        session.commit()
+    for _ in range(12):
+        send(api, conv, QUESTION)
+    requests = [json.dumps(c["messages"]) for c in model.calls if is_summary(c)]
+    assert requests, "no summary was due"
+    assert len(requests) == len(set(requests))  # never the same request twice
+    with db.session() as session:
+        row = repo.get_conversation(session, conv)
+        assert row is not None
+        info = model.model("company", None)
+        assert info is not None
+        summary, _ = service._after_summary(session, row, list(repo.messages(session, conv)), False)
+        assert summary is not None and summary.provider == "company"  # kept, not put aside
