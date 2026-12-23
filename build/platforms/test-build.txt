@@ -1,0 +1,8 @@
+AIOS test build
+
+This app was packaged for an operating system AIOS does not ship for yet. It is for internal
+testing of the port only: do not use it with real data.
+
+The packaging config adds this file where build/targets.json says "test_build": true
+(resources/test-build.txt). Electron main and the backend then start instead of refusing the OS,
+and the app says it is a test build. A build for a shipped target never contains it.

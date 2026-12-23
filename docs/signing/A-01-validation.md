@@ -21,17 +21,17 @@ Two outcomes are recorded separately: a valid signature, and SmartScreen reputat
 | Date and where the confirmation is filed | _TBD_ |
 
 The publisher name on the signature is the legal entity, whatever the brand name is (the brand is "AIOS").
-When confirmed, put the exact name in `apps/desktop/electron-builder.yml` → `win.signtoolOptions.publisherName`.
+When confirmed, put the exact name in `build/platforms/windows/electron-builder.mjs` → `win.signtoolOptions.publisherName`.
 electron-updater refuses an update whose signer differs from that name.
 
 ## 2. Signing method and account
 
-Master 18 accepts either option. The CI scripts (`build/signing/`, `.github/workflows/release.yml`) are written for option A.
+Master 18 accepts either option. The CI scripts (`build/platforms/windows/signing/`, `.github/workflows/release.yml`) are written for option A.
 
 | Option | What it is | Notes |
 | --- | --- | --- |
 | **A. Azure Artifact Signing** (formerly Trusted Signing) | Microsoft-managed signing service, certificate issued to the verified organisation, short-lived certs, no hardware | Identity validation of the organisation can take days to weeks; check the current eligibility rules (country, years of business history) before ordering. Works directly in GitHub Actions. |
-| B. EV certificate in a hardware token or cloud HSM | Certificate from a CA (DigiCert, Sectigo, ...) | A USB token cannot be used from a GitHub-hosted runner: needs a cloud HSM (e.g. Azure Key Vault, DigiCert KeyLocker) or a self-hosted runner. Requires rewriting `build/signing/sign.ps1`. |
+| B. EV certificate in a hardware token or cloud HSM | Certificate from a CA (DigiCert, Sectigo, ...) | A USB token cannot be used from a GitHub-hosted runner: needs a cloud HSM (e.g. Azure Key Vault, DigiCert KeyLocker) or a self-hosted runner. Requires rewriting `build/platforms/windows/signing/sign.ps1`. |
 
 Since 2024 an EV certificate no longer gets instant SmartScreen reputation, so EV gives no reputation advantage over option A.
 
@@ -56,7 +56,7 @@ Run on a machine with signtool and the Artifact Signing dlib installed, with the
 $env:AIOS_SIGNTOOL = "C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\signtool.exe"
 $env:AIOS_SIGN_DLIB = "<path>\Microsoft.Trusted.Signing.Client\bin\x64\Azure.CodeSigning.Dlib.dll"
 # plus AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AIOS_SIGN_ENDPOINT, AIOS_SIGN_ACCOUNT, AIOS_SIGN_PROFILE
-powershell -File build/signing/test-sign-validation.ps1 -Publisher "<exact legal entity name>"
+powershell -File build/platforms/windows/signing/test-sign-validation.ps1 -Publisher "<exact legal entity name>"
 ```
 
 Paste `build/out/signing-test/result.json` here:

@@ -8,7 +8,7 @@ Skipped unless three environment variables are set (CI voice engine jobs set the
     AIOS_WHISPER_SAMPLE  a 16 kHz mono WAV of speech (CI: samples/jfk.wav from the pinned source)
 
 Same launch as the engine (tests/engine/test_engine.py): key over stdin, loopback, minimal
-environment. See build/whisper/README.md.
+environment. See build/engines/whisper/README.md.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import psutil
 import pytest
 
 SERVER = os.environ.get("AIOS_WHISPER_SERVER")
@@ -218,9 +219,11 @@ def test_key_not_in_command_line_or_environment(whisper):
         assert cmd.strip(), "could not read the whisper-server command line"
         assert whisper.key not in cmd
         assert whisper.key not in "".join(minimal_env(whisper.workdir).values())
-    else:
-        for name in ("cmdline", "environ"):
-            assert whisper.key.encode() not in Path(f"/proc/{whisper.proc.pid}/{name}").read_bytes()
+    else:  # Linux and macOS: what the OS reports for the running server
+        proc = psutil.Process(whisper.proc.pid)
+        assert proc.cmdline(), "could not read the server command line"
+        assert whisper.key not in " ".join(proc.cmdline())
+        assert whisper.key not in "\0".join(f"{k}={v}" for k, v in proc.environ().items())
 
 
 def test_nothing_written_to_disk(whisper):

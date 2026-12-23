@@ -1,0 +1,34 @@
+name: Set up AIOS
+description: >
+  uv with the locked Python packages, and pnpm with the locked Node packages
+  (frozen lock files: an unlocked dependency fails the job).
+inputs:
+  python:
+    description: Install uv and the Python packages
+    default: "true"
+  node:
+    description: Install pnpm, Node and the Node packages
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - if: inputs.python == 'true'
+      uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+    - if: inputs.python == 'true'
+      shell: bash
+      run: uv sync --frozen --all-packages --all-extras
+    # The job installs everything once above; `uv run` then uses that environment as it is.
+    # Without this, each `uv run` checks the project again and fetches the spaCy model wheel
+    # (a direct GitHub release URL) every time, so a GitHub download outage (503/504) failed steps
+    # whose packages were already installed.
+    - if: inputs.python == 'true'
+      shell: bash
+      run: echo "UV_NO_SYNC=1" >> "$GITHUB_ENV"
+    - if: inputs.node == 'true'
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0: version from package.json "packageManager"
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+      with: { node-version-file: .nvmrc, cache: pnpm }
+    - if: inputs.node == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

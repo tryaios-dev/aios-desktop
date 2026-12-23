@@ -60,7 +60,7 @@ reviewed set of SigmaHQ rules, each finding naming the rule's author). `arbaz07`
   7. a program other than Windows' own Remote Desktop opens a Remote Desktop connection.
 - **Rules become fixed checks when AIOS is built (B7, R10).** `tools/sigma/gen_known_patterns.py`
   reads each rule with pySigma (LGPL-2.1, a development tool, not shipped) and writes
-  `aios_common/platforms/windows-known-patterns.json`: each rule's title, author, link and a tree
+  `aios_common/platforms/windows/known-patterns.json`: each rule's title, author, link and a tree
   of plain comparisons (equals, starts with, ends with, contains, a number, an address range,
   missing). `known_patterns.py` compares that tree with an event's fields, ignoring case as Sigma
   does. A rule cannot run code, and nothing is fetched while AIOS runs. The generator refuses a
@@ -76,7 +76,7 @@ reviewed set of SigmaHQ rules, each finding naming the rule's author). `arbaz07`
   as the rules' licence asks of messages based on a match; the model gets the rule's title and
   author, not its link.
 - **Words.** The backend sends codes; the UI words them (`features/network-security/view.ts`),
-  with the folders' names and what each check looks for in `lib/platform.ts`. No finding calls
+  with the folders' names and what each check looks for in `lib/platform/`. No finding calls
   anything an attack or a threat: a check matched something ordinary programs rarely do.
 
 **Consequences.**
@@ -91,7 +91,7 @@ reviewed set of SigmaHQ rules, each finding naming the rule's author). `arbaz07`
   diff, and running the generator; it ships with the next signed release.
 
 **Where.** `tools/sigma/` (rules, generator); `packages/py/aios-common/src/aios_common/platforms/`
-`known_patterns.py`, `windows-known-patterns.json`, `network_logs.py`, `windows_network_logs.py`,
+`known_patterns.py`, `windows/known-patterns.json`, `network_logs.py`, `windows/network_logs.py`,
 `network-admin.ps1`, `network-logs.ps1`, `network-sysmon.xml`;
 `services/backend/aios_backend/apps/network_security/watch.py`, `service.py`, `schemas.py`;
 `apps/ui/src/features/network-security/view.ts`, `AdminCard.tsx`; `licenses/third-party/SigmaHQ-DRL-1.1.txt`;

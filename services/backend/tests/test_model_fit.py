@@ -8,6 +8,7 @@ import pytest
 from aios_backend.apps.models import catalogue, fit, hardware
 from aios_backend.apps.models.engine import GpuDevice
 from aios_backend.apps.models.models import HardwareProfile
+from aios_common.platforms import MacOSPlatform, WindowsPlatform
 
 GIB = 1024**3
 MIB = 1024**2
@@ -70,12 +71,21 @@ def test_system_memory_is_what_windows_can_use_not_what_is_installed() -> None:
     assert one(machine(ram_gb=64, usable_ram_bytes=need - 1), e).problem == "memory"
 
 
+@pytest.fixture
+def pc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A computer whose graphics memory is its own, also when the tests run on a Mac, where the
+    platform says that every device shares the system memory."""
+    monkeypatch.setattr(hardware, "current", WindowsPlatform)
+
+
+@pytest.mark.usefixtures("pc")
 def test_built_in_graphics_count_as_system_memory() -> None:
     row = profile(card_free_bytes=8 * GIB, card_total_bytes=8 * GIB, card_integrated=True)
     assert hardware.machine(row).card_free_bytes == 0
     assert hardware.machine(row).card_bytes == 0
 
 
+@pytest.mark.usefixtures("pc")
 def test_a_device_not_known_to_be_a_separate_card_counts_as_built_in() -> None:
     """The 2015 laptop: the engine did not say which device was built in, so the Intel graphics
     (7 GB of the computer's own memory) were taken for the card, and Ornith was suggested."""
@@ -85,6 +95,7 @@ def test_a_device_not_known_to_be_a_separate_card_counts_as_built_in() -> None:
     assert hardware.card([unknown]) == (7055 * MIB, 8889 * MIB, True)
 
 
+@pytest.mark.usefixtures("pc")
 def test_the_card_is_the_separate_one_with_most_free_memory() -> None:
     built_in = GpuDevice(16 * GIB, 15 * GIB, integrated=True)
     small, big = GpuDevice(4 * GIB, 3 * GIB, False), GpuDevice(8 * GIB, 7 * GIB, False)
@@ -387,3 +398,95 @@ def test_an_installed_model_already_has_its_space_on_the_drive() -> None:
     m = machine(free_disk_gb=1)
     assert one(m, e).problem == "disk"
     assert fit.estimate(m, [e], installed=[SMALL])[0].runs_on == "processor"
+
+
+# ------------------------------------------------------------------ unified memory (Apple silicon)
+def apple(ram_gb: int, **kw: object) -> fit.Machine:
+    """An Apple silicon Mac: one memory; Metal lets the engine use about two thirds of it (the
+    free memory llama-server reports for MTL0)."""
+    base: dict[str, object] = {
+        "ram_gb": ram_gb,
+        "usable_ram_bytes": ram_gb * GIB,
+        "card_free_bytes": ram_gb * GIB * 2 // 3,
+        "card_gbs": 200.0,
+        "memory_gbs": 200.0,
+        "unified": True,
+    }
+    return machine(**{**base, **kw})
+
+
+def test_unified_memory_runs_a_model_on_the_graphics_processor_when_it_fits_both() -> None:
+    x = one(apple(32), entry(MEDIUM))
+    assert x.runs_on == "card" and x.memory_bytes == 0 and x.card_bytes > 0
+
+
+def test_unified_memory_is_one_budget_never_counted_twice() -> None:
+    # The graphics side reports lots of free memory, but it is the same memory the system needs.
+    e = entry(QWEN27, context_bytes_per_token=0)
+    tight = e.size_bytes + fit.ENGINE_BUFFERS_BYTES + fit.SYSTEM_RESERVE_BYTES - 1
+    x = one(apple(64, usable_ram_bytes=tight, card_free_bytes=48 * GIB), e)
+    assert x.runs_on is None and x.problem == "memory"
+
+
+def test_unified_memory_beyond_what_the_graphics_may_use_is_split() -> None:
+    """llama-server's --fit puts as many layers on the graphics processor as the OS lets it use
+    and runs the rest on the processor: a split, as on a card, not a model on the processor."""
+    e = entry(MEDIUM, context_bytes_per_token=0)
+    x = one(apple(32, card_free_bytes=e.size_bytes // 2), e)
+    assert x.runs_on == "split" and x.card_bytes > 0 and x.memory_bytes > 0
+    all_on_cpu = one(apple(32, card_free_bytes=0), e)
+    assert all_on_cpu.runs_on == "processor"
+    assert (x.tokens_per_second or 0) > (all_on_cpu.tokens_per_second or 0)  # the GPU part helps
+
+
+def test_unified_memory_without_room_on_the_graphics_side_runs_on_the_processor() -> None:
+    e = entry(MEDIUM, context_bytes_per_token=0)
+    x = one(apple(32, card_free_bytes=fit.ENGINE_BUFFERS_BYTES // 2), e)
+    assert x.runs_on == "processor" and x.card_bytes == 0
+
+
+@pytest.mark.parametrize("ram_gb", [16, 24, 36, 64])
+def test_unified_memory_uses_the_graphics_processor_where_a_model_fits(ram_gb: int) -> None:
+    found = fit.estimate(apple(ram_gb), catalogue.entries())
+    assert found and any(x.runs_on == "card" for x in found)
+    # Never more than the one memory holds, wherever the layers run.
+    assert all(x.entry.size_bytes <= ram_gb * GIB for x in found if x.runs_on is not None)
+
+
+def test_unified_memory_counts_a_bigger_steps_buffers_in_the_one_budget() -> None:
+    """On a card the bigger step's buffers take card memory only; here they come out of the same
+    memory as everything else, so a step that no longer fits it is not chosen."""
+    big = 3 * GIB
+    e = entry(MEDIUM, context_bytes_per_token=0, card_step_bytes=((4096, big),))
+    needed = e.size_bytes + fit.ENGINE_BUFFERS_BYTES + fit.SYSTEM_RESERVE_BYTES
+    assert (
+        fit.step_size(e, apple(64, usable_ram_bytes=needed + big, card_free_bytes=48 * GIB)) == 4096
+    )
+    assert (
+        fit.step_size(e, apple(64, usable_ram_bytes=needed + big - 1, card_free_bytes=48 * GIB))
+        == 512
+    )
+
+
+def test_unified_memory_on_the_processor_needs_the_cpu_builds_bigger_cache() -> None:
+    e = entry(MEDIUM, context_bytes_per_token=64 * 1024)
+    at_q8 = e.size_bytes + 64 * 1024 * fit.CONTEXT_TOKENS + fit.ENGINE_BUFFERS_BYTES
+    x = one(apple(32, card_free_bytes=0, usable_ram_bytes=at_q8 + fit.SYSTEM_RESERVE_BYTES), e)
+    assert x.runs_on is None and x.problem == "memory"
+
+
+def test_unified_memory_keeps_the_free_memory_of_built_in_graphics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shared memory is what the platform says of this computer; it is not kept in chats.db."""
+    row = HardwareProfile(
+        cpu="Apple M2 Pro", cores=12, ram_gb=32, gpu_name="Apple M2 Pro graphics", vram_gb=None,
+        gpu_driver_ok=True, free_disk_gb=500, os="macOS 15.2", usable_ram_bytes=32 * GIB,
+        card_free_bytes=21 * GIB, card_integrated=True,
+    )  # fmt: skip
+    monkeypatch.setattr(hardware, "current", MacOSPlatform)
+    m = hardware.machine(row)
+    assert m.card_free_bytes == 21 * GIB and m.unified is True
+    monkeypatch.setattr(hardware, "current", WindowsPlatform)
+    m = hardware.machine(row)
+    assert m.card_free_bytes == 0 and m.unified is False

@@ -9,7 +9,7 @@ import { useExtras } from '@/lib/extras'
 import { selectRecommendedTier, useStore } from '@/lib/store'
 import type { CatalogueEntry, InstalledModel } from '@/lib/types'
 import { formatBytes } from '@/lib/format'
-import { modelLabel, sizeBlurb, speedWords } from '@/lib/words'
+import { modelLabel, onGpuBuild, sizeBlurb, speedWords } from '@/lib/words'
 import { CATALOGUE, MINIMUM_PROFILE, catalogueEntry } from '@/data/catalogue'
 import { Button } from '@/components/ui/button'
 import { StatusDot } from '@/components/ui/chips'
@@ -145,7 +145,7 @@ function newerInstalledFor(entry: CatalogueEntry, installed: InstalledModel[]): 
 function InUse({ installed }: { installed: InstalledModel[] }) {
   const defaultId = useStore((s) => s.settings.default_model_id)
   const hardware = useStore((s) => s.hardware)
-  const onGraphics = useStore((s) => s.health.engine_build === 'vulkan')
+  const onGraphics = useStore((s) => onGpuBuild(s.health.engine_build))
   const model = installed.find((m) => m.id === defaultId)
 
   if (!model) {

@@ -1,0 +1,216 @@
+# Reusable: build and test llama-server and whisper-server for one build target (ADR 0023).
+# Called by ci.yml once per target. Runner and variants come from build/targets.json.
+#   llama-server from pinned source + patch, engine tests (D-03)
+#   whisper-server from pinned source + patch, voice engine tests (ADR 0016)
+# Each variant is uploaded as <target>-<engine>-<variant> for the package job; with one_job, each
+# engine's variants are uploaded together as <target>-<engine>-all (same layout inside).
+name: engines
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Target id from build/targets.json
+        required: true
+        type: string
+      variants:
+        description: JSON list of the variants to build here (default the target's)
+        required: false
+        type: string
+        default: ""
+      one_job:
+        description: >
+          Build and test every variant of both engines in one job (POSIX runners), for a target
+          whose runners are scarce: each job is one more request that can wait and be cancelled
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # Small model used only to prove the engine starts, authenticates and answers (D-03).
+  # Its attention heads (64) must be a multiple of 32: the engine runs with a q8_0 KV cache
+  # (launcher.SIZE_FLAGS), which llama.cpp refuses for smaller heads (stories260K has 8).
+  # SmolLM2-135M-Instruct, Apache-2.0, pinned revision, ~100 MB.
+  TEST_MODEL_URL: https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf
+  TEST_MODEL_SHA256: 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
+  # Whisper base q5_1 (MIT), pinned revision, 60 MB: proves whisper-server starts, authenticates
+  # and transcribes (ADR 0016). The speech sample is samples/jfk.wav from the pinned source.
+  WHISPER_TEST_MODEL_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin
+  WHISPER_TEST_MODEL_SHA256: 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.t.outputs.runner }}
+      platform: ${{ steps.t.outputs.platform }}
+      exe: ${{ steps.t.outputs.exe_suffix }}
+      gpu: ${{ steps.t.outputs.gpu }}
+      variants: ${{ inputs.variants || steps.t.outputs.variants }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - id: t
+        run: python3 build/targets.py --github "${{ inputs.target }}" >> "$GITHUB_OUTPUT"
+
+  # Keep the tests of `build` and `all` in step with each other.
+  build:
+    needs: target
+    if: ${{ !inputs.one_job }}
+    name: ${{ matrix.engine }} ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [llama, whisper]
+        variant: ${{ fromJSON(needs.target.outputs.variants) }}
+    runs-on: ${{ needs.target.outputs.runner }}
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}/build/out
+      EXE: ${{ needs.target.outputs.exe }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/setup
+        with: { node: "false" }
+      - uses: ./.github/actions/setup-native
+        with: { engine: "${{ matrix.engine }}", variant: "${{ matrix.variant }}" }
+      - run: uv run python build/engines/build.py ${{ matrix.engine }} ${{ matrix.variant }} --target ${{ inputs.target }}
+
+      # One command per step, values through ${{ }}: the same line works in bash (Linux) and in
+      # pwsh (Windows), and a failed command fails its step.
+      - name: Fetch test model
+        if: matrix.engine == 'llama'
+        run: uv run python tools/fetch_test_model.py "${{ env.TEST_MODEL_URL }}" "${{ env.TEST_MODEL_SHA256 }}" "${{ runner.temp }}/test.gguf"
+      # The runners have no usable GPU (a macOS runner may list a Metal device): a GPU variant
+      # falls back to its CPU backend where there is none.
+      - name: Engine tests (D-03)
+        if: matrix.engine == 'llama'
+        env:
+          AIOS_LLAMA_SERVER: ${{ env.OUT }}/llama/${{ matrix.variant }}/llama-server${{ env.EXE }}
+          AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
+        run: uv run pytest -v tests/engine
+      - name: Backend -> engine end to end (local answers, D-05 process manager, Job Object and AC-09 on Windows, B6 and T11 on Linux)
+        if: matrix.engine == 'llama' && matrix.variant == 'cpu'
+        env:
+          AIOS_LLAMA_SERVER: ${{ env.OUT }}/llama/cpu/llama-server${{ env.EXE }}
+          AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
+        working-directory: services/backend
+        run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py tests/test_engine_orphans.py
+
+      - name: Fetch voice test model
+        if: matrix.engine == 'whisper'
+        run: uv run python tools/fetch_test_model.py "${{ env.WHISPER_TEST_MODEL_URL }}" "${{ env.WHISPER_TEST_MODEL_SHA256 }}" "${{ runner.temp }}/whisper.bin"
+      - name: Voice engine tests (ADR 0016)
+        if: matrix.engine == 'whisper'
+        env:
+          AIOS_WHISPER_SERVER: ${{ env.OUT }}/whisper/${{ matrix.variant }}/whisper-server${{ env.EXE }}
+          AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
+          AIOS_WHISPER_SAMPLE: ${{ env.OUT }}/whisper-work/src/samples/jfk.wav
+        run: uv run pytest -v tests/voice
+      - name: Backend -> whisper-server end to end (dictation of the sample)
+        # Linux here, macOS in the `all` job below; Windows runs the voice engine tests above.
+        if: matrix.engine == 'whisper' && matrix.variant == 'cpu' && needs.target.outputs.platform == 'linux'
+        env:
+          AIOS_WHISPER_SERVER: ${{ env.OUT }}/whisper/cpu/whisper-server${{ env.EXE }}
+          AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
+          AIOS_WHISPER_SAMPLE: ${{ env.OUT }}/whisper-work/src/samples/jfk.wav
+        working-directory: services/backend
+        run: uv run pytest -v tests/test_voice.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: ${{ inputs.target }}-${{ matrix.engine }}-${{ matrix.variant }}
+          path: |
+            build/out/${{ matrix.engine }}/${{ matrix.variant }}/
+            build/out/${{ matrix.engine }}/manifest-${{ matrix.variant }}.json
+          retention-days: 14
+
+  all:
+    needs: target
+    if: inputs.one_job
+    name: all
+    runs-on: ${{ needs.target.outputs.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/build/out
+      EXE: ${{ needs.target.outputs.exe }}
+      VARIANTS: ${{ join(fromJSON(needs.target.outputs.variants), ' ') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/setup
+        with: { node: "false" }
+      - uses: ./.github/actions/setup-native        # the same toolchain serves both engines
+        with: { engine: llama, variant: "${{ needs.target.outputs.gpu }}" }
+      # build.py builds each listed variant from one checkout of the pinned source.
+      - run: |
+          read -ra variants <<<"$VARIANTS"
+          uv run python build/engines/build.py llama "${variants[@]}" --target "${{ inputs.target }}"
+      - run: |
+          read -ra variants <<<"$VARIANTS"
+          uv run python build/engines/build.py whisper "${variants[@]}" --target "${{ inputs.target }}"
+
+      - name: Fetch test models
+        run: |
+          uv run python tools/fetch_test_model.py "$TEST_MODEL_URL" "$TEST_MODEL_SHA256" "$RUNNER_TEMP/test.gguf"
+          uv run python tools/fetch_test_model.py "$WHISPER_TEST_MODEL_URL" "$WHISPER_TEST_MODEL_SHA256" "$RUNNER_TEMP/whisper.bin"
+      # Each variant is tested even when another failed; the step fails if any did.
+      - name: Engine tests (D-03), every variant
+        env:
+          AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
+        run: |
+          rc=0
+          for v in $VARIANTS; do
+            echo "::group::llama $v"
+            AIOS_LLAMA_SERVER="$OUT/llama/$v/llama-server$EXE" uv run pytest -v tests/engine || rc=1
+            echo "::endgroup::"
+          done
+          exit $rc
+      - name: Backend -> engine end to end (local answers, D-05 process manager, AC-09)
+        if: success() || failure()
+        env:
+          AIOS_LLAMA_SERVER: ${{ env.OUT }}/llama/cpu/llama-server${{ env.EXE }}
+          AIOS_TEST_MODEL: ${{ runner.temp }}/test.gguf
+        working-directory: services/backend
+        run: uv run pytest -v tests/test_engine_answers.py tests/test_engine_launcher.py tests/test_engine_lifetime.py tests/test_real_model_chat.py tests/test_engine_orphans.py
+      - name: Voice engine tests (ADR 0016), every variant
+        if: success() || failure()
+        env:
+          AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
+          AIOS_WHISPER_SAMPLE: ${{ env.OUT }}/whisper-work/src/samples/jfk.wav
+        run: |
+          rc=0
+          for v in $VARIANTS; do
+            echo "::group::whisper $v"
+            AIOS_WHISPER_SERVER="$OUT/whisper/$v/whisper-server$EXE" uv run pytest -v tests/voice || rc=1
+            echo "::endgroup::"
+          done
+          exit $rc
+      - name: Backend -> whisper-server end to end (dictation of the sample)
+        if: success() || failure()
+        env:
+          AIOS_WHISPER_SERVER: ${{ env.OUT }}/whisper/cpu/whisper-server${{ env.EXE }}
+          AIOS_WHISPER_MODEL: ${{ runner.temp }}/whisper.bin
+          AIOS_WHISPER_SAMPLE: ${{ env.OUT }}/whisper-work/src/samples/jfk.wav
+        working-directory: services/backend
+        run: uv run pytest -v tests/test_voice.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: ${{ inputs.target }}-llama-all
+          path: |
+            build/out/llama/
+            !build/out/llama/release.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: ${{ inputs.target }}-whisper-all
+          path: |
+            build/out/whisper/
+            !build/out/whisper/release.txt
+          retention-days: 14

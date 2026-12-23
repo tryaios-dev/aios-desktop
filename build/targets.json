@@ -1,0 +1,43 @@
+{
+  "$schema": "./targets.schema.json",
+  "_readme": "ADR 0023: what AIOS can be built for. A target is an OS plus an architecture. Every build tool takes --target <id> (default: this machine). shipped must match the Python and Electron platform layers (tests/build/test_targets.py, apps/desktop/tests/unit/targets.test.ts). The SQLCipher pin for each target is in build/sqlcipher/pin.json.",
+  "win-x64": {
+    "platform": "windows",
+    "node": "win32",
+    "py": "win32",
+    "arch": "x64",
+    "runner": "windows-latest",
+    "engines": { "variants": ["cpu", "vulkan"], "gpu": "vulkan" },
+    "package": ["nsis"],
+    "sign": "azure",
+    "update_feed": "latest.yml",
+    "shipped": true,
+    "test_build": false
+  },
+  "macos-arm64": {
+    "platform": "macos",
+    "node": "darwin",
+    "py": "darwin",
+    "arch": "arm64",
+    "runner": "macos-15",
+    "engines": { "variants": ["cpu", "metal"], "gpu": "metal" },
+    "package": ["dmg", "zip"],
+    "sign": null,
+    "update_feed": null,
+    "shipped": false,
+    "test_build": true
+  },
+  "linux-x64": {
+    "platform": "linux",
+    "node": "linux",
+    "py": "linux",
+    "arch": "x64",
+    "runner": "ubuntu-24.04",
+    "engines": { "variants": ["cpu", "vulkan"], "gpu": "vulkan" },
+    "package": ["deb"],
+    "sign": "gpg",
+    "update_feed": null,
+    "shipped": false,
+    "test_build": false
+  }
+}

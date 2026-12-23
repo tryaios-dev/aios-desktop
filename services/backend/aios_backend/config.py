@@ -108,7 +108,7 @@ class Settings:
 
 def _engine_root() -> Path:
     """Installed: resources/backend/backend.exe next to resources/llama/{cpu,vulkan}/
-    (electron-builder.yml). From source: the output of build/llama/build.py."""
+    (electron-builder.config.mjs). From source: the output of build/engines/build.py llama."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parents[1] / "llama"
     return REPO_ROOT / "build" / "out" / "llama"
@@ -116,16 +116,29 @@ def _engine_root() -> Path:
 
 def _voice_root() -> Path:
     """Installed: resources/whisper/{cpu,vulkan}/ next to resources/backend/. From source: the
-    output of build/whisper/build.py."""
+    output of build/engines/build.py whisper."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parents[1] / "whisper"
     return REPO_ROOT / "build" / "out" / "whisper"
 
 
+# Packaged into a test build of a target that does not ship yet (build/platforms/test-build.txt).
+TEST_BUILD_MARKER = "test-build.txt"
+
+
+def is_test_build() -> bool:
+    """The installed app is a test build: the marker sits in its resources folder, next to
+    ``backend/`` (backend is ``<resources>/backend/backend[.exe]``). Never true from source."""
+    if not getattr(sys, "frozen", False):
+        return False
+    return (Path(sys.executable).resolve().parents[1] / TEST_BUILD_MARKER).is_file()
+
+
 def _models_dir() -> Path:
     """Installed: where the platform keeps models (B10). Windows: ``<install folder>/models``,
-    next to the program on the drive the user chose in the installer. Linux: ``models`` in the
-    data folder. From source: the per-user data folder."""
+    next to the program on the drive the user chose in the installer. macOS and Linux:
+    ``models`` in the data folder (the app bundle and /opt cannot be written to). From source:
+    the per-user data folder."""
     if getattr(sys, "frozen", False):
         return platforms.current().installed_models_dir(Path(sys.executable))
     return paths.models_dir()
@@ -218,7 +231,8 @@ def load(profile: Profile | str | None = None) -> Settings:
     chosen = Profile(profile or os.environ.get(PROFILE_ENV) or Profile.DEV)
 
     if chosen is Profile.DESKTOP:
-        platforms.require_shipped()  # only on an OS AIOS ships for (docs/platforms.md)
+        # Shipped OSes only; a test build of a port may also start (ADR 0023).
+        platforms.require_shipped(test_build=is_test_build())
         paths.ensure_dirs()
         return with_company(
             Settings(

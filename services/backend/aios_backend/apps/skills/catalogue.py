@@ -159,7 +159,7 @@ SKILLS: tuple[Entry, ...] = (
         uses=("Recordings you choose",),
         example="Turn this recording of Tuesday's call into text.",
         instruction="",
-        # The Voice engine of ADR 0016: whisper.cpp at build/whisper/manifest.json, with the
+        # The Voice engine of ADR 0016: whisper.cpp at build/engines/whisper/manifest.json, with the
         # speech model of aios_backend/voice/model.py (Whisper small q5_1).
         version="1.9.5",
         needs="voice_model",

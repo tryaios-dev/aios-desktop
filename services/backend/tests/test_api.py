@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -74,3 +76,19 @@ def test_dev_profile_opens_health_and_docs_without_token() -> None:
     dev = TestClient(create_app(load(Profile.DEV)), client=("127.0.0.1", 50000))
     assert dev.get("/docs").status_code == 200
     assert dev.get("/other").status_code == 401  # everything else still needs the token
+
+
+def test_only_an_installed_app_with_the_marker_is_a_test_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aios_backend import config
+
+    exe = tmp_path / "resources" / "backend" / "backend"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(config.sys, "executable", str(exe))
+    assert config.is_test_build() is False  # from source: never
+    monkeypatch.setattr(config.sys, "frozen", True, raising=False)
+    assert config.is_test_build() is False  # installed, no marker
+    (tmp_path / "resources" / config.TEST_BUILD_MARKER).write_text("test build")
+    assert config.is_test_build() is True

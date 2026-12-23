@@ -22,7 +22,7 @@ class ModelStatus(BaseModel):
 
 class VoiceStatus(BaseModel):
     state: Literal["not_built", "no_model", "not_started", "starting", "ready", "failed"]
-    build: Literal["cpu", "vulkan"] | None
+    build: Literal["cpu", "vulkan", "metal"] | None
     model: ModelStatus
 
 

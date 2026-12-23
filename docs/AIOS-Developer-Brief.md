@@ -39,8 +39,8 @@ Every service listens on 127.0.0.1 only and every request carries a bearer token
 | React renderer | `apps/ui` | Every screen | Network, Node or Electron. Its only door is `window.aios` |
 | `backend.exe` | `services/backend` (FastAPI) | The local API, the provider router, the OpenAI-compatible gateway (its own loopback port), chat, knowledge, models, voice, `chats.db` | Open `evidence.db` |
 | `evidence-writer.exe` | `services/evidence-writer` (started by the backend) | `evidence.db`: the hash chain, signed checkpoints, export | Accept a request without its token |
-| `llama-server` | llama.cpp, CPU and Vulkan builds (`build/llama`) | Running the model, with a random port and key, in a Job Object that ends with the backend | Read files or call tools |
-| `whisper-server` | whisper.cpp, CPU and Vulkan builds (`build/whisper`, ADR 0016) | Speech to text for dictation and voice notes | Keep audio |
+| `llama-server` | llama.cpp, CPU and Vulkan builds (`build/engines/llama`) | Running the model, with a random port and key, in a Job Object that ends with the backend | Read files or call tools |
+| `whisper-server` | whisper.cpp, CPU and Vulkan builds (`build/engines/whisper`, ADR 0016) | Speech to text for dictation and voice notes | Keep audio |
 
 How each process starts, authenticates and gets its secret:
 [contracts/process-ipc/v1/spec.md](../contracts/process-ipc/v1/spec.md) (IPC-01 to IPC-62).

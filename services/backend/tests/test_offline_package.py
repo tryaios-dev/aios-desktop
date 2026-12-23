@@ -1,5 +1,5 @@
 """K-05 / I-04 / N-02: the offline package. A folder with Setup.exe and a ``models`` folder: the
-installer copies the model files into ``<models folder>/offline`` (build/installer/installer.nsh),
+installer copies the model files into ``<models folder>/offline`` (build/platforms/windows/installer/installer.nsh),
 and the app installs them with the same size, digest and review checks as any import (MVP 10.1).
 A file that fails the checks is deleted; nothing unverified is kept."""
 

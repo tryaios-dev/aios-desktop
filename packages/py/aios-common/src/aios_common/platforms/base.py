@@ -1,8 +1,8 @@
 """What every operating system must provide, as one interface.
 
-Each OS is one module next to ``windows.py`` (``linux.py``) that implements :class:`Platform`,
-registered in ``__init__.py`` and marked ``shipped`` once it has passed the release checks
-(docs/platforms.md). No other backend code changes.
+Each OS is one package next to ``windows/`` (``macos/``, ``linux/``) that implements
+:class:`Platform`, registered in ``__init__.py`` and marked ``shipped`` once it has passed the
+release checks (docs/platforms.md). No other backend code changes.
 """
 
 import subprocess
@@ -75,6 +75,13 @@ class Platform(ABC):
     exe_suffix: str = ""
     #: PID an orphaned child is re-parented to (POSIX: init). None: its parent shows as gone.
     orphan_parent_pid: int | None = 1
+    #: The engine build that runs on the graphics card here: "vulkan", or "metal" on macOS.
+    #: The CPU build ("cpu") exists everywhere. Same names as build/targets.json.
+    gpu_build: str = "vulkan"
+    #: True where every device the GPU build lists shares the system memory (the chip's own
+    #: graphics), so its free memory is not on top of the computer's. False: no device does.
+    #: None: it depends on the device, and the engine's start-up lines say (Vulkan's ``uma``).
+    gpu_shares_memory: bool | None = None
 
     @abstractmethod
     def data_dir(self) -> Path:
@@ -84,6 +91,12 @@ class Platform(ABC):
     def operator_dir(self) -> Path:
         """Machine-wide folder for settings an operator sets for every user of this computer
         (the Company AI server, G-06). Never holds a secret: keys stay in the OS key store."""
+
+    def installed_models_dir(self, program: Path) -> Path:
+        """Where the installed app keeps downloaded models; ``program`` is the installed
+        backend program. Base: the per-user data folder (an app bundle or a system install
+        folder cannot be written to)."""
+        return self.data_dir() / "models"
 
     @abstractmethod
     def hardware(self, disk: Path) -> Hardware:
@@ -120,11 +133,6 @@ class Platform(ABC):
         if parent is None:
             return True
         return self.orphan_parent_pid is not None and parent.pid == self.orphan_parent_pid
-
-    def installed_models_dir(self, program: Path) -> Path:
-        """Where the installed app keeps downloaded models; ``program`` is the installed
-        backend program. Base: the per-user data folder."""
-        return self.data_dir() / "models"
 
     def secure_process(self) -> None:  # noqa: B027 - optional hook, empty by default
         """Run once at the start of the shipped backend, before anything is written: files it

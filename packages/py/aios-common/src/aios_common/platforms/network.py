@@ -2,7 +2,7 @@
 
 Read-only, and never with administrator rights (R2): the connections and the ports programs
 listen on come from the OS's own tables through psutil; what only Windows can say (who published a
-program, the firewall, shared folders) comes from ``windows_network``. Nothing here goes online
+program, the firewall, shared folders) comes from ``windows.network``. Nothing here goes online
 (R3) and nothing here is logged: program names, folders and addresses are Restricted data (R4).
 
 A value that could not be read is ``None`` and the reason is in ``Reading.unchecked`` (R6): never

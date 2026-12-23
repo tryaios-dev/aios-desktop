@@ -1,7 +1,7 @@
 """Start whisper-server and turn one phrase into text (ADR 0016; contract IPC-35 to IPC-38).
 
 The key is derive(T, voice), written as one line to whisper-server's stdin (``--api-key-stdin``,
-build/whisper/patches). Every route of the patched server needs it, /health included. The
+build/engines/whisper/patches). Every route of the patched server needs it, /health included. The
 environment is built from scratch, as for the chat engine. Output is discarded: it is never
 logged (SR-07), and the server is never started with a flag that prints the text.
 """

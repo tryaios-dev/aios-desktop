@@ -32,6 +32,9 @@ appears in argv, the environment, logs, renderer state or files.
 | `evidence-writer.exe` | `backend.exe` | `derive(T, evidence-writer)` | writer API (bearer = that token) | `evidence.db`, the evidence signing key |
 | `llama-server.exe` | `backend.exe` | `derive(T, engine)` | OpenAI-compatible engine (API key = that token) | nothing; it reads only the model file |
 
+Program names in this contract are the Windows ones; on macOS and Linux the same programs have no
+`.exe` suffix. What else differs per OS is in section 16; the rules are the same on every OS.
+
 - **IPC-01** Exactly these five processes exist in v1. A process MUST NOT start a process this
   table does not list.
 - **IPC-02** The local AI gateway is a module inside `backend.exe` with its own loopback
@@ -60,7 +63,7 @@ appears in argv, the environment, logs, renderer state or files.
 
 1. The parent spawns the child with its own stdin pipe and stdout pipe and no secret in argv
    or the environment. Electron main passes only `SystemRoot` and `LOCALAPPDATA` to the
-   packaged backend.
+   packaged backend on Windows (other OSes: section 16).
 2. **IPC-12** The parent writes **one frame** to the child's stdin and closes it: one JSON
    object (UTF-8), then a single LF, at most 4096 bytes, valid against
    `token-handshake.schema.json`: `{"token": "<T>", "api_port": 0}`.
@@ -133,7 +136,7 @@ Implemented once in `aios_common.asgi_auth.LoopbackTokenMiddleware`, before rout
   free loopback port it chose and with `derive(T, engine)` as its API key. The key is written
   as **one line** (the 64 hex characters, then LF) to llama-server's stdin, which is then
   closed; llama-server reads it with the AIOS patch flag `--api-key-stdin`
-  (`build/llama/patches/0001-api-key-stdin.patch`, D-03). `--api-key`, `--api-key-file`,
+  (`build/engines/llama/patches/0001-api-key-stdin.patch`, D-03). `--api-key`, `--api-key-file`,
   `LLAMA_API_KEY` and any key file are forbidden. *(Replaces draft proposal P-1, which put the
   key in an environment variable; llama-server does not even read the variable it named.)*
 - **IPC-31** Start-up flags are exactly
@@ -144,13 +147,13 @@ Implemented once in `aios_common.asgi_auth.LoopbackTokenMiddleware`, before rout
   open files, tools, downloads, tunnels or extra endpoints (`--tools`, `--agent`,
   `--mcp-servers-*`, `--connect`, `--path`, `--media-path`, `--slot-save-path`,
   `--models-dir`, `--props`, `--metrics`, `-hf`) MUST NOT be passed. Reasons:
-  `build/llama/README.md`.
+  `build/engines/llama/README.md`.
 - **IPC-32** The engine's environment is built from scratch, never copied from the backend:
   `SystemRoot`, `PATH` = the engine's own folder + `%SystemRoot%\System32`, and `TEMP`/`TMP` =
   a private folder under the data folder. No `APPDATA`, `PROGRAMDATA` or `LLAMA_*`
   variables: llama-server reads options from `LLAMA_ARG_*` variables and from `config.ini`
   under `%APPDATA%` and `%PROGRAMDATA%`. Reference: `minimal_env()` in
-  `tests/engine/test_engine.py`.
+  `tests/engine/test_engine.py`. This is the Windows environment; Linux below; macOS: section 16.
   **Linux** (ADR 0019, awaiting the security review): exactly `PATH` and `LD_LIBRARY_PATH` = the
   engine's own folder, and `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `TMPDIR` = a private
   folder under the data folder. Never `LLAMA_*`, a proxy variable, the session bus or the
@@ -177,14 +180,14 @@ Implemented once in `aios_common.asgi_auth.LoopbackTokenMiddleware`, before rout
 
 - **IPC-35** The backend starts whisper-server only when someone starts speaking, with a free
   loopback port it chose and with `derive(T, voice)` as its API key, written as **one line** to
-  its stdin, which is then closed (`--api-key-stdin`, `build/whisper/patches/`). The patched
+  its stdin, which is then closed (`--api-key-stdin`, `build/engines/whisper/patches/`). The patched
   server refuses to start without it. No key on the command line, in the environment or in a
   file.
 - **IPC-36** Start-up flags are exactly
   `-m <ggml-small-q5_1.bin> --host 127.0.0.1 --port <port> --api-key-stdin -l auto -nt`, plus
   `-t <threads>`. `--convert` (runs ffmpeg through the shell), `--public`, `--tmp-dir`,
   `-pr`/`--print-realtime` (prints the text), `-debug`, `-tr`, `--dtw` and `-oved` MUST NOT be
-  passed. Reasons: `build/whisper/README.md`.
+  passed. Reasons: `build/engines/whisper/README.md`.
 - **IPC-37** Every route of the patched server needs the key, `/health` included: there is no
   public route, so no exception like IPC-34. The patch removes `POST /load` (it loaded any
   model path), the HTML page, static files and CORS headers.
@@ -212,7 +215,8 @@ Implemented once in `aios_common.asgi_auth.LoopbackTokenMiddleware`, before rout
 
 - **IPC-50** The **backend owns the Job Object**: it creates one Windows Job Object with
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and assigns the evidence writer and every llama-server
-  to it, so they die with the backend however the backend ends.
+  to it, so they die with the backend however the backend ends. Linux below; macOS: section 16,
+  where this rule must hold before macOS ships.
   **Linux** (ADR 0019, awaiting the security review): every child is started through
   `/usr/bin/setpriv --pdeathsig KILL --`, so the kernel sends it SIGKILL when the backend ends,
   however it ends. Because the signal follows the thread that started the child, every child is
@@ -269,16 +273,16 @@ tests close the rule; the rule is binding from the freeze regardless.
 | IPC-03 only the writer opens evidence.db | `services/backend/tests/test_database.py::test_ac_14_backend_declares_exactly_one_database`, `services/backend/tests/test_layout_rules.py::test_ac_14_no_backend_code_names_evidence_db`; writer API tests (F-01) | partly; pending F-01 |
 | IPC-04 secrets only in the keystore | import-linter contract "Only aios_common.keystore imports keyring" (`pyproject.toml`); `services/backend/tests/test_database.py::test_first_start_creates_key_in_keystore` | proven |
 | IPC-10 launch token | `apps/desktop/tests/unit/token.test.ts` ("is 32 random bytes, stable for the process") | proven |
-| IPC-11 token never in argv/env/logs/files | `tools/smoke_backend_exe.py` (built backend.exe, CI `package-windows`); `tests/engine/test_engine.py::test_key_not_in_command_line_or_environment`, `::test_key_not_on_disk`, `::test_key_not_in_engine_output`; renderer state: L-01 security suite | proven for backend and engine; renderer pending L-01 |
+| IPC-11 token never in argv/env/logs/files | `tools/smoke_backend.py` (built backend.exe, CI `win-x64 package`); `tests/engine/test_engine.py::test_key_not_in_command_line_or_environment`, `::test_key_not_on_disk`, `::test_key_not_in_engine_output`; renderer state: L-01 security suite | proven for backend and engine; renderer pending L-01 |
 | IPC-12 frame format | `packages/py/aios-common/tests/test_process_ipc_vectors.py::test_handshake_frame_vector`, `apps/desktop/tests/unit/protocol.test.ts` (frames), `test_handshake.py::test_launch_token_and_port_zero` | proven |
-| IPC-13 bad frame → exit 2, no DB, no READY | `test_handshake.py::test_invalid_frames_are_rejected`, `::test_read_handshake_stops_at_the_size_limit`; `services/backend/tests/test_startup.py::test_bad_handshake_exits_2_before_opening_any_database`; `tools/smoke_backend_exe.py` | proven |
+| IPC-13 bad frame → exit 2, no DB, no READY | `test_handshake.py::test_invalid_frames_are_rejected`, `::test_read_handshake_stops_at_the_size_limit`; `services/backend/tests/test_startup.py::test_bad_handshake_exits_2_before_opening_any_database`; `tools/smoke_backend.py` | proven |
 | IPC-14 bind before announcing, exclusive port | `test_startup.py::test_ready_is_announced_only_once_requests_are_served`, `::test_port_taken_by_another_socket_is_not_shared` | proven |
 | IPC-15 READY format and timing | `test_startup.py::test_ready_line_matches_the_canonical_golden_vector`, `::test_ready_is_announced_only_once_requests_are_served`; `test_process_ipc_vectors.py::test_ready_line_vector_matches_schema` | proven |
 | IPC-16 parent's READY parsing | `apps/desktop/tests/unit/protocol.test.ts` (READY lines) | proven |
 | IPC-20 derived tokens | `test_process_ipc_vectors.py::test_derive_vector` | proven |
-| IPC-21 loopback bind | `test_startup.py::test_ac_10_api_is_reachable_on_loopback_only`; `tools/smoke_backend_exe.py`; `tests/engine/test_engine.py::test_listens_on_loopback_only`; writer (F-01) | proven for backend and engine; writer pending F-01 |
+| IPC-21 loopback bind | `test_startup.py::test_ac_10_api_is_reachable_on_loopback_only`; `tools/smoke_backend.py`; `tests/engine/test_engine.py::test_listens_on_loopback_only`; writer (F-01) | proven for backend and engine; writer pending F-01 |
 | IPC-22 non-loopback → 403 | `services/backend/tests/test_api.py::test_ac_10_non_loopback_caller_is_forbidden` | proven |
-| IPC-23 bearer check → 401 | `test_api.py::test_ac_10_request_without_token_is_rejected`, `::test_ac_10_wrong_token_is_rejected`, `::test_ac_10_unknown_path_without_token_reveals_nothing`; `tools/smoke_backend_exe.py` | proven |
+| IPC-23 bearer check → 401 | `test_api.py::test_ac_10_request_without_token_is_rejected`, `::test_ac_10_wrong_token_is_rejected`, `::test_ac_10_unknown_path_without_token_reveals_nothing`; `tools/smoke_backend.py` | proven |
 | IPC-24 no public paths in the shipped app | `test_api.py::test_shipped_app_has_no_web_surface`, `::test_desktop_profile_ignores_environment` | proven |
 | IPC-30 engine key over stdin | `tests/engine/test_engine.py::test_answers_a_prompt_with_the_key`, `::test_rejects_requests_without_the_key`, `::test_refuses_to_start_without_a_key`, `::test_key_not_in_command_line_or_environment`; backend launcher: `services/backend/tests/test_engine_answers.py::test_ipc_30_engine_key_not_in_its_command_line_or_environment` | proven |
 | IPC-31 engine flags | `tests/engine/test_engine.py::test_slots_and_webui_are_off` (and every engine test runs with the exact flag set); `services/backend/tests/test_engine_launcher.py::test_ipc_31_fixed_flags_are_exactly_the_contract_set` | proven |
@@ -332,3 +336,30 @@ new version.
 - [x] M-19 / SR-08 / AC-10: where the token may not appear — section 3, IPC-11.
 - [ ] Confirm whether the Master fixes the backend start timeout (120 s, raised from 30 s after
   the first start on a clean machine took longer) and an engine start timeout.
+
+## 16 Platforms (ADR 0023)
+
+The rules above hold on every OS AIOS ships for. Where a rule names a Windows mechanism, this is
+how each OS meets it. macOS and Linux do not ship yet (`build/targets.json`); a row marked
+**pending** must be met before that OS ships, and nothing here changes what Windows does. The Linux
+column is the Linux port (ADR 0019), which waits for its security review.
+
+| Rule | Windows (`win-x64`, shipped) | macOS (`macos-arm64`) | Linux (`linux-x64`) |
+| --- | --- | --- | --- |
+| Program names | `backend.exe`, `evidence-writer.exe`, `llama-server.exe`, `whisper-server.exe` | no suffix | no suffix |
+| Section 4 step 1: backend environment | `SystemRoot`, `LOCALAPPDATA` | `HOME`, `TMPDIR` | `HOME`, `XDG_DATA_HOME` (when set), `DBUS_SESSION_BUS_ADDRESS`, `HTTPS_PROXY` / `NO_PROXY` (when set) |
+| IPC-14 exclusive port | `SO_EXCLUSIVEADDRUSE` | no reuse option is set (no `SO_REUSEADDR` or `SO_REUSEPORT`), so no other socket can bind the same address and port while it is in use | as macOS |
+| IPC-32 engine environment | `SystemRoot`, `PATH` = own folder + System32, private `TEMP`/`TMP` | `PATH` = own folder + `/usr/bin:/bin`; `HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` = a private folder; libraries found next to the program (rpath), never through `DYLD_*` | exactly `PATH` and `LD_LIBRARY_PATH` = own folder; `HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` = a private folder; libraries also found next to the program (`$ORIGIN`) |
+| IPC-40 evidence writer environment | as IPC-32 (Credential Manager needs nothing more) | as IPC-32, but `HOME` is the user's real home folder: the login keychain, which holds the writer's signing key, is found through it (`Platform.child_env(..., key_store=True)`) | as IPC-32, plus `DBUS_SESSION_BUS_ADDRESS`: the login keyring (Secret Service) is reached through the session bus |
+| IPC-50 children die with the backend | Job Object with kill-on-close | **pending** (ADR 0023, D1): children stop when the backend stops normally; after the backend is killed outright they are ended at the next start (IPC-52) | every child is started through `setpriv --pdeathsig KILL` from one long-lived thread, so the kernel kills it when the backend ends, however it ends (section 8) |
+| IPC-51 the backend stops with the app | `taskkill /T` stops the backend's process tree | the backend runs in its own process group; SIGTERM, then SIGKILL after a grace period, to the whole group | the backend runs in its own process group; SIGKILL to the whole group (the children also die by IPC-50) |
+| IPC-52 orphan clean-up | an orphan's parent is gone | an orphan is re-parented to launchd (pid 1) | re-parented to init (pid 1) or to the user's systemd, a session subreaper (`Platform.is_orphan_parent`) |
+| IPC-53 handles not inherited | `close_fds` (default) | `close_fds` (default) | `close_fds` (default) |
+
+Proven so far on macOS and Linux: the POSIX child environment
+(`packages/py/aios-common/tests/test_platforms.py::test_posix_children_get_a_private_minimal_environment`),
+the process-group stop (`apps/desktop/tests/unit/posix.test.ts`), the engine and voice engine
+tests of section 12 on the Linux builds (CI `linux-x64 engines`) and on the macOS builds
+(CI `macos-arm64 engines`, not yet a required check). On Linux also the children dying with a
+killed backend and the orphan rule (`services/backend/tests/test_engine_orphans.py`, in CI
+`linux-x64 engines`).

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIOS build targets (ADR 0023)",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "_readme": { "type": "string" }
+  },
+  "patternProperties": {
+    "^(win|macos|linux)-(x64|arm64)$": { "$ref": "#/$defs/target" }
+  },
+  "additionalProperties": false,
+  "minProperties": 3,
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["platform", "node", "py", "arch", "runner", "engines", "package", "sign", "update_feed", "shipped", "test_build"],
+      "additionalProperties": false,
+      "properties": {
+        "platform": {
+          "description": "Platform id, the same as the Python, Electron and UI platform layers.",
+          "enum": ["windows", "macos", "linux"]
+        },
+        "node": { "description": "Node's process.platform.", "enum": ["win32", "darwin", "linux"] },
+        "py": { "description": "Python's sys.platform.", "enum": ["win32", "darwin", "linux"] },
+        "arch": { "enum": ["x64", "arm64"] },
+        "runner": {
+          "description": "GitHub Actions runner label that builds this target.",
+          "type": "string",
+          "minLength": 1
+        },
+        "engines": {
+          "type": "object",
+          "required": ["variants", "gpu"],
+          "additionalProperties": false,
+          "properties": {
+            "variants": {
+              "description": "llama-server and whisper-server builds that ship. cpu is always one of them.",
+              "type": "array",
+              "items": { "enum": ["cpu", "vulkan", "metal"] },
+              "uniqueItems": true,
+              "contains": { "const": "cpu" }
+            },
+            "gpu": {
+              "description": "The variant that runs on the graphics card, or null.",
+              "enum": ["vulkan", "metal", null]
+            }
+          }
+        },
+        "package": {
+          "description": "electron-builder targets.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "sign": {
+          "description": "Signing method, or null for unsigned builds.",
+          "enum": ["azure", "apple-notary", "gpg", null]
+        },
+        "update_feed": {
+          "description": "electron-updater feed file, or null when the target has no auto-update.",
+          "oneOf": [{ "type": "string", "pattern": "^latest(-[a-z]+)?\\.yml$" }, { "type": "null" }]
+        },
+        "shipped": { "description": "True only for a target AIOS ships for.", "type": "boolean" },
+        "test_build": {
+          "description": "Before the target ships: true, its package starts and says it is a test build; false, its package refuses to start. Always false once it ships.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

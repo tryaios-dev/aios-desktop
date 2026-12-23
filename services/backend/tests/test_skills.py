@@ -65,7 +65,7 @@ def test_voice_notes_skill_available_only_with_its_model(
 
 def test_voice_notes_entry_matches_the_pinned_speech_model(client: TestClient) -> None:
     voice = _voice_notes(client)
-    manifest = json.loads((REPO / "build/whisper/manifest.json").read_text())
+    manifest = json.loads((REPO / "build/engines/whisper/manifest.json").read_text())
     assert voice["version"] == manifest["whisper_cpp_release"].removeprefix("v")
     assert voice["size_bytes"] == voice_model.SIZE == 190_085_487
     assert voice["licence"] == "MIT"

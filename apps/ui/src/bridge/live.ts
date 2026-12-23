@@ -40,6 +40,7 @@ import { ZERO_HASH } from "@/lib/hash";
 import { useStore, type LiveFacts } from "@/lib/store";
 import { setCatalogue } from "@/data/catalogue";
 import { useExtras } from "@/lib/extras";
+import { platform } from "@/lib/platform";
 import { bridge, inElectron } from "./index";
 
 export const isLive = inElectron;
@@ -271,6 +272,7 @@ export const toHardware = (h: LiveHardware, previous: Hardware): Hardware => ({
   recommended_tier: h.recommended_tier,
   recommended_entry_id: h.recommended_entry_id ?? null,
   memory: h.memory ?? null,
+  unified_memory: h.unified_memory ?? false,
   models: h.models ?? [],
   benchmark: h.benchmark === undefined ? previous.benchmark : (h.benchmark ?? undefined),
 });
@@ -688,13 +690,14 @@ export function resetEngineMemory(): void {
 }
 
 /** No engine running: the build the next start will use. Processor with "Use the processor only" or
- * after a fallback; otherwise the build it last ran on, or the graphics-card build only if a card
- * with its own memory and a working driver was found. The backend decides for real when it starts. */
+ * after a fallback; otherwise the build it last ran on, or the graphics build only if a working
+ * driver was found for a card with its own memory or for graphics that share the system memory
+ * (Apple silicon). The backend decides for real when it starts. */
 function nextBuild(h: LiveHealth, s: { safeMode: boolean; hardware: Hardware }): EngineBuild {
   if (s.safeMode || h.engine_cpu_fallback) return "cpu";
   if (lastBuild) return lastBuild;
   const gpu = s.hardware.gpu;
-  return gpu && gpu.driver_ok && gpu.vram_gb > 0 ? "vulkan" : "cpu";
+  return gpu && gpu.driver_ok && (gpu.vram_gb > 0 || s.hardware.unified_memory) ? platform.gpuBuild : "cpu";
 }
 
 /** The backend's /health (process manager) as the engine state every screen shows (D-06). */

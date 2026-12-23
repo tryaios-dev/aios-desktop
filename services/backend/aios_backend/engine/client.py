@@ -10,7 +10,10 @@ server's ``reasoning_content`` is ignored, and any ``<think>`` block that still 
 """
 
 import contextlib
+import errno
 import json
+import socket
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -21,6 +24,8 @@ import httpx
 from aios_backend.engine.launcher import Engine
 
 OPEN, CLOSE = "<think>", "</think>"
+# After Stop has shut a connection down, how long its reader has to close it before Stop does.
+CLOSE_AFTER_S = 0.5
 
 
 class EngineAnswerError(Exception):
@@ -73,8 +78,13 @@ class Streamed:
         # The request's own client: closed when no response has come yet (the engine sends its
         # headers only once it has read the question).
         self._client: Any = None
+        # The connection this request opened (``trace``): what ``abort`` shuts down before any
+        # response has come.
+        self._network: Any = None
         self._inner: Streamed | None = None
         self.aborted = False
+        # What ``abort`` did to each connection, as short codes (no content): for diagnosis.
+        self.stop_report: list[str] = []
 
     def __iter__(self) -> "Streamed":
         return self
@@ -88,16 +98,75 @@ class Streamed:
             close()
 
     def abort(self) -> None:
-        """From another thread (Stop): close the connection now, also while the engine is still
-        reading the question and no word has come yet; the reader then ends at once."""
+        """From another thread (Stop): end the request now, also while the engine is still
+        reading the question and no word has come yet; the reader then ends at once. Never
+        blocks: the gateway calls it from its event loop."""
         self.aborted = True
         if self._inner is not None:
             self._inner.abort()
+        # Shut the socket down: that ends the read of the thread waiting on it at once, where
+        # closing it from this thread does not wake that thread on every OS (it then waited for
+        # the whole read timeout). Only while this request is still open: a finished one's
+        # connection may already serve another request.
+        shut: list[Any] = []
+        if self._response is None or not getattr(self._response, "is_closed", True):
+            response_stream = getattr(self._response, "extensions", {}).get("network_stream")
+            for stream in (response_stream, self._network):
+                code = _shut_down(stream)
+                self.stop_report.append(code)
+                if code == "shut":
+                    shut.append(stream)
+        else:
+            self.stop_report.append("finished")
+        if not shut:
+            self._close()
+            return
+        # Then leave closing it to the reader, which does so as its read ends. The reader may be
+        # just about to wait on this socket: closed under it, the socket's number goes to the
+        # next file or socket the process opens, and the reader waits on that one instead (found
+        # on macOS: the answer did not end after Stop). Close it here only if the reader has not
+        # within a moment: it is not reading, or a shutdown does not wake it on this OS (Windows,
+        # where the engine went quiet; by then the reader is waiting, and a close wakes it).
+        timer = threading.Timer(CLOSE_AFTER_S, self._close_if_open, args=(shut,))
+        timer.daemon = True
+        timer.start()
+
+    def _close_if_open(self, streams: list[Any]) -> None:
+        if any(_is_open(stream) for stream in streams):
+            self.stop_report.append("closed_late")
+            self._close()
+
+    def _close(self) -> None:
         for part in (self._response, self._client):
             if part is not None:
                 # Already closed, or closing from this thread is refused: nothing more to do.
                 with contextlib.suppress(Exception):
                     part.close()
+
+    def trace(self, event: str, info: dict[str, Any]) -> None:
+        """httpcore's ``trace`` request extension: keeps the connection this request opens, so
+        ``abort`` can shut it down before any response has come."""
+        if event.endswith("connect_tcp.complete"):
+            self._network = info.get("return_value")
+
+
+def _shut_down(stream: Any) -> str:
+    """Shut down the socket under an httpcore network stream, if it has one and it is open.
+    Returns what happened as a short code: "shut", "no_socket" or the OSError's errno name."""
+    get = getattr(stream, "get_extra_info", None)
+    sock = get("socket") if callable(get) else None
+    if not isinstance(sock, socket.socket):
+        return "no_socket"
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError as exc:
+        return errno.errorcode.get(exc.errno or 0, "oserror")
+    return "shut"
+
+
+def _is_open(stream: Any) -> bool:
+    sock = stream.get_extra_info("socket")
+    return isinstance(sock, socket.socket) and sock.fileno() != -1
 
 
 def _usage(event: dict[str, object]) -> tuple[int, int] | None:
@@ -195,6 +264,7 @@ def _chunks(
             f"{engine.base_url}/v1/chat/completions",
             json=_body(messages, max_tokens, json_schema),
             headers={"Authorization": f"Bearer {engine.key}"},
+            extensions={"trace": out.trace},  # Stop can shut its connection down
         ) as resp,
     ):
         out._response = resp  # Stop can close it (``Streamed.abort``)

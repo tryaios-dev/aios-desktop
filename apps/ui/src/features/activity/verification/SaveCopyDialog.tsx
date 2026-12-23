@@ -12,6 +12,7 @@ import { Field, Hint, Input, RadioCard, RadioGroup } from '@/components/ui/field
 import { Callout, Progress, Spinner } from '@/components/ui/feedback'
 import { Hash, KeyValue, Mono, SectionLabel, useCopy } from '@/components/ui/layout'
 import { Dialog, Tooltip } from '@/components/ui/overlays'
+import { platform } from '@/lib/platform'
 import { formatSeqRange } from './eventMeta'
 
 type Scope = 'all' | 'project' | 'range'
@@ -243,7 +244,7 @@ function ExportResult({ result }: { result: EvidenceExportResult }) {
       <div>
         <SectionLabel>Verify without AIOS</SectionLabel>
         <p className="mt-1.5 text-sm leading-5 text-ink-soft">Run the verifier against the file. It needs no network and no account; the keys it checks against are inside the manifest.</p>
-        <CommandBox command={`aios-verify ${result.file_name}`} className="mt-2.5" />
+        <CommandBox command={`${platform.verifyCommand} ${result.file_name}`} className="mt-2.5" />
 
         <Collapsible.Root open={verdictsOpen} onOpenChange={setVerdictsOpen} className="mt-3">
           <Collapsible.Trigger asChild>

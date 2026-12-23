@@ -70,7 +70,9 @@ def command(settings: Settings) -> tuple[list[str], dict[str, str] | None]:
             raise WriterStartError("writer_missing")
         temp = settings.chats_db.parent.parent / "writer-tmp"
         temp.mkdir(parents=True, exist_ok=True)
-        # The writer reads its signing seed from the key store itself (Linux: the session bus).
+        # The writer reads its signing seed from the OS key store itself, which may need more
+        # than the engines' environment (IPC-40; process-ipc spec section 16): Linux, the
+        # session bus; macOS, the real home folder.
         return [str(exe), "--data-dir", data_dir, *logs], platforms.current().child_env(
             exe.parent, temp, key_store=True
         )

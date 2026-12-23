@@ -1,5 +1,6 @@
 import dataclasses
 import importlib.metadata
+import importlib.util
 import json
 import sqlite3
 import sys
@@ -14,7 +15,19 @@ from db.models import Project, Workspace
 from db.session import Database
 from db.sqlcipher import DatabaseKeyMissing
 
-PIN = json.loads((Path(__file__).resolve().parents[3] / "build/sqlcipher/pin.json").read_text())
+ROOT = Path(__file__).resolve().parents[3]
+PIN = json.loads((ROOT / "build/sqlcipher/pin.json").read_text())
+
+
+def _host_target_id() -> str | None:
+    """This machine's build target (build/targets.py, ADR 0023), None if there is none."""
+    spec = importlib.util.spec_from_file_location("aios_build_targets", ROOT / "build/targets.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up while being defined
+    spec.loader.exec_module(module)
+    host = module.find_host()
+    return None if host is None else str(host.id)
 
 
 def test_ac_14_backend_declares_exactly_one_database(settings: Settings) -> None:
@@ -87,7 +100,10 @@ def test_existing_data_without_key_is_locked_not_rekeyed(settings: Settings, mon
 
 
 def test_b02_sqlcipher_build_matches_pin(db: Database) -> None:
-    pin = PIN[sys.platform]
+    target = _host_target_id()
+    if target is None or target not in PIN:
+        pytest.skip(f"no SQLCipher pin for this machine's build target ({target})")
+    pin = PIN[target]
     assert importlib.metadata.version(pin["package"]) == pin["version"]
     with db.engine.connect() as conn:
         cipher = conn.execute(text("PRAGMA cipher_version")).scalar()

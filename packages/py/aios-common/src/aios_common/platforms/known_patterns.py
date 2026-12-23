@@ -1,7 +1,7 @@
 """Known attack patterns (F10): community rules, turned into fixed checks when AIOS is built.
 
 ``tools/sigma/gen_known_patterns.py`` reads the reviewed SigmaHQ rules with pySigma and writes,
-for each OS, a file of checks (``windows-known-patterns.json``): each rule's title, author, link
+for each OS, a file of checks (``windows/known-patterns.json``): each rule's title, author, link
 and a tree of plain comparisons. This module compares that tree with one event's fields. Nothing
 here runs code from a rule, and nothing is fetched while AIOS runs (R10).
 

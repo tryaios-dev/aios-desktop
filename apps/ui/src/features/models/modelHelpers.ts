@@ -1,6 +1,6 @@
 import type { CatalogueEntry, Hardware, InstalledModel } from '@/lib/types'
 import { formatBytes } from '@/lib/format'
-import { fitOnThisComputer, modelFit, wordsPerSecond, type Fit } from '@/lib/words'
+import { fitOnThisComputer, graphicsMemoryClause, modelFit, wordsPerSecond, type Fit } from '@/lib/words'
 import type { DotTone } from '@/components/ui/chips'
 
 export const GB = 1024 ** 3
@@ -22,9 +22,8 @@ export function fitFor(entry: CatalogueEntry, hw: Hardware): { fit: Fit; line: s
 export function cannotInstallReason(entry: CatalogueEntry, hw: Hardware): string {
   const needed = entry.size_bytes + WORKING_SPACE_BYTES
   if (modelFit(entry, hw)?.reason === 'disk') return `It needs ${formatBytes(needed)} free. This computer has ${hw.free_disk_gb} GB.`
-  // A display adapter without memory of its own (a VM's, or basic graphics) is not worth naming.
-  const card = hw.gpu && hw.gpu.vram_gb > 0 ? `, and ${hw.gpu.vram_gb} GB on the graphics card` : ''
-  return `It needs more memory than this computer has (${hw.ram_gb} GB${card}).`
+  // A display adapter without memory of its own (a VM's, basic graphics, a shared one) is not named.
+  return `It needs more memory than this computer has (${hw.ram_gb} GB${graphicsMemoryClause(hw)}).`
 }
 
 /** Where the model runs on this computer, in everyday words. */

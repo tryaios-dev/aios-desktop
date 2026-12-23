@@ -69,8 +69,10 @@ TypeScript (eslint, `packages/ts/config`):
   name in `services/backend/aios_backend/apps/`.
 - New dependency = lock file updated in the same PR (`uv lock`, `pnpm install`); CI installs
   with `--frozen` and fails otherwise.
-- Windows and Linux (Ubuntu, not shipped until its security review), behind a platform layer
-  (docs/platforms.md): never check the OS or name Windows or Linux paths, programs or wording
-  outside `aios_common/platforms/`, `apps/desktop/src/main/platform/` and
-  `apps/ui/src/lib/platform.ts`. Guard tests enforce it.
+- Platform-specific code only in the platform layers and `build/platforms/<os>/` (docs/platforms.md,
+  ADR 0023): never check the OS or name OS-specific paths, programs or wording outside
+  `aios_common/platforms/`, `apps/desktop/src/main/platform/`, `apps/ui/src/lib/platform/` and
+  `build/platforms/<os>/`. Build tools take `--target <id>` (`build/targets.json`). Windows is
+  the only shipped target; Linux (Ubuntu) and macOS are not shipped until their security review.
+  Guard tests enforce it.
 - Security-relevant paths (see `.github/CODEOWNERS`) need the technical reviewer.

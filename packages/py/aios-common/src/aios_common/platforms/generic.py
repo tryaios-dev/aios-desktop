@@ -2,7 +2,7 @@
 
 It lets the dev and test profiles, the CLI and the tests run there. It is never shipped: the
 desktop profile refuses to start on it (``require_shipped``). A real port replaces it with its
-own module (see docs/platforms.md).
+own module (see docs/platforms.md). Child processes start as on every POSIX system (``posix``).
 """
 
 import os
@@ -10,12 +10,13 @@ import platform
 import shutil
 from pathlib import Path
 
-from aios_common.platforms.base import Hardware, Platform, physical_cores
+from aios_common.platforms.base import Hardware, physical_cores
+from aios_common.platforms.posix import PosixPlatform
 
 GIB = 1024**3
 
 
-class GenericPlatform(Platform):
+class GenericPlatform(PosixPlatform):
     id = "generic"
     shipped = False
     keyring_backend = None
@@ -27,17 +28,6 @@ class GenericPlatform(Platform):
     def operator_dir(self) -> Path:
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         return Path(base) / "AIOS"
-
-    def child_env(
-        self, bin_dir: Path, temp_dir: Path, *, key_store: bool = False
-    ) -> dict[str, str]:
-        return {
-            "PATH": f"{bin_dir}:/usr/bin:/bin",
-            "HOME": str(temp_dir),
-            "XDG_CONFIG_HOME": str(temp_dir),
-            "XDG_CACHE_HOME": str(temp_dir),
-            "TMPDIR": str(temp_dir),
-        }
 
     def hardware(self, disk: Path) -> Hardware:
         disk.mkdir(parents=True, exist_ok=True)

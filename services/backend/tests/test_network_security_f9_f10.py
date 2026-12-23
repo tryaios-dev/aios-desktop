@@ -33,7 +33,7 @@ from aios_backend.apps.network_security.schemas import FileChangeEvent, Recent, 
 from aios_backend.apps.network_security.service import facts
 from aios_common.platforms import known_patterns
 from aios_common.platforms.network_logs import Contact, FileChange, LogReading, Lookup
-from aios_common.platforms.windows_network_logs import (
+from aios_common.platforms.windows.network_logs import (
     PATTERNS,
     match_patterns,
     parse_logs,
@@ -334,8 +334,8 @@ def test_f10_the_seven_checks_ship_with_their_authors_and_licence() -> None:
     data = json.loads(PATTERNS.read_text(encoding="utf-8"))
     assert data["licence"] == "DRL-1.1"
     assert (ROOT / "licenses/third-party/SigmaHQ-DRL-1.1.txt").is_file()
-    spec = (ROOT / "build/pyinstaller/backend.spec").read_text(encoding="utf-8")
-    assert '"platforms/*.json"' in spec
+    spec = (ROOT / "build/backend/backend.spec").read_text(encoding="utf-8")
+    assert '"platforms/windows/*.json"' in spec
 
 
 def test_f10_the_checks_are_what_the_reviewed_rules_make() -> None:

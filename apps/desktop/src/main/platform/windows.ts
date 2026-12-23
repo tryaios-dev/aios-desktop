@@ -17,12 +17,14 @@ export const windows: DesktopPlatform = {
         args: [],
         // Only what Windows and the data folder need; nothing else from the user's environment.
         env: { SystemRoot: process.env.SystemRoot ?? "", LOCALAPPDATA: process.env.LOCALAPPDATA ?? "" },
+        detached: false,
       };
     }
     return {
       cmd: path.join(repoRoot, ".venv", "Scripts", "python.exe"),
       args: ["-m", "aios_backend"],
       env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      detached: false, // taskkill /T stops the tree
     };
   },
 
@@ -34,8 +36,24 @@ export const windows: DesktopPlatform = {
   // The venv's python.exe starts the real interpreter as a child, so killing the parent alone
   // would leave the backend running. taskkill /T stops the whole tree.
   stopProcessTree(child) {
-    if (child.pid === undefined || child.exitCode !== null) return;
-    const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+    if (child.pid === undefined || child.exitCode !== null) return Promise.resolve();
+    const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      timeout: 10_000, // never hold up quitting for good
+    });
     if (result.status !== 0) child.kill();
+    return Promise.resolve(); // taskkill returns once the tree is stopped
+  },
+
+  userDataDir() {
+    return null; // Electron's default folder is not the AIOS data folder here
+  },
+
+  applicationMenu() {
+    return null; // Electron's default menu, as before
+  },
+
+  async askMicrophone() {
+    return true; // the OS asks on its own when the page first records
   },
 };

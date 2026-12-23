@@ -1,18 +1,25 @@
 # Signed release build (B-04, B-05, B-06). Runs when a version tag is pushed: git tag v0.1.0 && git push origin v0.1.0
 #
-# Signing uses Azure Artifact Signing (A-01). Repository secrets (Settings > Secrets and variables > Actions):
-#   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AIOS_SIGN_ENDPOINT, AIOS_SIGN_ACCOUNT,
-#   AIOS_SIGN_PROFILE, and optionally AIOS_FEED_UPLOAD_CMD (B-06).
-# GitHub masks secrets in logs; the scripts print only file names. Without the secrets sign.ps1 fails,
-# so an unsigned release cannot be produced by accident.
+# The same build as CI (ADR 0023): engines.yml builds and tests the engines, package.yml builds and
+# smoke-tests the backend and packages the app, here with signing on (the method build/targets.json
+# names for the target). One draft GitHub release per tag; each target only adds its files to it.
 #
-# Linux (.deb, AIOS for Linux Requirements v1.0, P5, P11): the package, a SHA-256 file and a detached
-# GPG signature. The key holder is named by management; its public key is on the website. Secrets:
-#   AIOS_GPG_PRIVATE_KEY (ASCII-armoured secret key), AIOS_GPG_PASSPHRASE.
-# Without them the job fails, so an unsigned package cannot be released by accident. No Linux
-# package leaves the team before the security review of the Linux rules (B14).
-# The Linux job is skipped unless the repository variable AIOS_LINUX_RELEASE is 'true'
-# (docs/linux-release-checklist.md, 2.3), so Windows releases stay green until Linux is set up.
+# Windows (win-x64, shipped) is signed with Azure Artifact Signing (A-01). Repository secrets
+# (Settings > Secrets and variables > Actions): AZURE_TENANT_ID, AZURE_CLIENT_ID,
+# AZURE_CLIENT_SECRET, AIOS_SIGN_ENDPOINT, AIOS_SIGN_ACCOUNT, AIOS_SIGN_PROFILE, and optionally
+# AIOS_FEED_UPLOAD_CMD (B-06).
+#
+# Linux (linux-x64, the .deb, AIOS for Linux Requirements v1.0, P5, P11): the package, a SHA-256
+# file and a detached GPG signature. The key holder is named by management; its public key is on
+# the website. Secrets: AIOS_GPG_PRIVATE_KEY (ASCII-armoured secret key), AIOS_GPG_PASSPHRASE; only
+# the steps that check for them and sign with them see them. No Linux package leaves the team before
+# the security review of the Linux rules (B14). The Linux jobs are skipped unless the repository
+# variable AIOS_LINUX_RELEASE is 'true' (docs/linux-release-checklist.md, 2.3), so Windows releases
+# stay green until Linux is set up.
+#
+# GitHub masks secrets in logs; the scripts print only file names. Without the secrets signing
+# fails, so an unsigned release cannot be produced by accident. A release that is already published
+# is never changed: a re-run adds files only to a draft.
 name: release
 
 on:
@@ -21,12 +28,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write          # create the draft GitHub release
+  contents: read
 
 jobs:
-  draft-release:                             # one draft per tag: the two builds only add files to it
+  draft-release:                                 # one draft per tag: the builds only add files to it
     timeout-minutes: 5
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Create the draft GitHub release (kept if a re-run finds it)
         if: startsWith(github.ref, 'refs/tags/')
@@ -38,159 +47,76 @@ jobs:
             || gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "AIOS $GITHUB_REF_NAME" --notes "Signed build. SBOM attached."
 
-  release-windows:
-    needs: [draft-release]
-    timeout-minutes: 120
+  engines-win-x64:
+    name: win-x64 engines
+    uses: ./.github/workflows/engines.yml
+    with: { target: win-x64 }
+
+  package-win-x64:
+    name: win-x64 package
+    needs: engines-win-x64
+    uses: ./.github/workflows/package.yml
+    with: { target: win-x64, sign: true }
+    secrets: inherit
+
+  publish-win-x64:
+    needs: [draft-release, package-win-x64]
     runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write          # add the files to the draft GitHub release
     env:
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AIOS_SIGN_ENDPOINT: ${{ secrets.AIOS_SIGN_ENDPOINT }}
-      AIOS_SIGN_ACCOUNT: ${{ secrets.AIOS_SIGN_ACCOUNT }}
-      AIOS_SIGN_PROFILE: ${{ secrets.AIOS_SIGN_PROFILE }}
+      AIOS_TARGET: win-x64     # build/targets.json: read by the update feed
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with: { node-version-file: .nvmrc, cache: pnpm }
-      - run: uv sync --frozen --all-packages --all-extras
-      - run: pnpm install --frozen-lockfile
-
-      - name: Signing tools (signtool + Azure Artifact Signing dlib)
-        shell: pwsh
-        run: |
-          nuget install Microsoft.Trusted.Signing.Client -OutputDirectory "$env:RUNNER_TEMP\signing" -NonInteractive | Out-Null
-          $dlib = Get-ChildItem "$env:RUNNER_TEMP\signing" -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $dlib -or -not $signtool) { throw "signing tools not found" }
-          "AIOS_SIGN_DLIB=$($dlib.FullName)" >> $env:GITHUB_ENV
-          "AIOS_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
-
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
-        with: { arch: x64 }
-      - run: choco install ninja --no-progress
-      - name: Vulkan SDK (version pinned in build/llama/manifest.json)
-        shell: pwsh
-        run: |
-          $v = (Get-Content build/llama/manifest.json | ConvertFrom-Json).vulkan_sdk
-          curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
-          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed: curl exit $LASTEXITCODE" }
-          & "$env:RUNNER_TEMP\vulkan.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
-          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
-          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\bin"
-      - run: pnpm build:llama                      # patched llama-server, CPU + Vulkan (D-03)
-      - run: pnpm build:whisper                    # patched whisper-server, CPU + Vulkan (ADR 0016)
-      - run: pnpm build:backend
-      - name: Sign backend.exe, evidence-writer.exe, both llama-server and whisper-server builds (+ their DLLs)
-        run: |
-          powershell -File build/signing/sign.ps1 build/out/backend
-          powershell -File build/signing/sign.ps1 build/out/evidence-writer
-          powershell -File build/signing/sign.ps1 build/out/llama/cpu
-          powershell -File build/signing/sign.ps1 build/out/llama/vulkan
-          powershell -File build/signing/sign.ps1 build/out/whisper/cpu
-          powershell -File build/signing/sign.ps1 build/out/whisper/vulkan
-      - run: pnpm build
-      - name: Package (azure-sign.js signs the Electron files and the NSIS installer)
-        run: pnpm --filter @aios/desktop package
-        env:
-          AIOS_SIGN: "1"
-      - name: Fail on any unsigned PE file
-        run: powershell -File build/signing/verify-signatures.ps1 apps/desktop/release
-      - name: SBOM for this exact build (B-05)
-        run: uv run python tools/release/sbom.py
+        with: { node-version-file: .nvmrc }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with: { name: aios-win-x64-signed, path: . }
       - name: Stage (and upload, if configured) the update feed (B-06)
         run: node tools/release/publish-update-feed.mjs apps/desktop/release
         env:
           AIOS_FEED_UPLOAD_CMD: ${{ secrets.AIOS_FEED_UPLOAD_CMD }}
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: aios-windows-signed
-          path: |
-            apps/desktop/release/*.exe
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/latest.yml
-            build/out/sbom/
-            build/out/llama/manifest-*.json
-            build/out/whisper/manifest-*.json
-          retention-days: 90
-      - name: Draft GitHub release (keeps installer + SBOM beyond artefact retention)
+      - name: Add installer + SBOM to the draft release (kept beyond artefact retention)
         if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = @(Get-ChildItem apps/desktop/release/*.exe) + @(Get-Item apps/desktop/release/latest.yml) + @(Get-Item build/out/sbom/aios-sbom.cdx.json)
-          gh release upload "$env:GITHUB_REF_NAME" @($files.FullName) --clobber
+          bash tools/release/assert-draft.sh "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" apps/desktop/release/*.exe apps/desktop/release/latest.yml \
+            build/out/sbom/aios-sbom.cdx.json --clobber
 
-  release-linux:
-    needs: [draft-release]
+  engines-linux-x64:
+    name: linux-x64 engines
     if: vars.AIOS_LINUX_RELEASE == 'true'
-    timeout-minutes: 120
-    runs-on: ubuntu-24.04                    # P4: never ubuntu-latest, so the package also runs on 24.04
-    env:
-      AIOS_GPG_PRIVATE_KEY: ${{ secrets.AIOS_GPG_PRIVATE_KEY }}
-      AIOS_GPG_PASSPHRASE: ${{ secrets.AIOS_GPG_PASSPHRASE }}
+    uses: ./.github/workflows/engines.yml
+    with: { target: linux-x64 }
+
+  package-linux-x64:
+    name: linux-x64 package
+    needs: engines-linux-x64
+    uses: ./.github/workflows/package.yml
+    with: { target: linux-x64, sign: true }
+    secrets: inherit
+
+  publish-linux-x64:
+    needs: [draft-release, package-linux-x64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write          # add the files to the draft GitHub release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with: { node-version-file: .nvmrc, cache: pnpm }
-      - name: Fail early without the signing key (P5)
-        run: test -n "$AIOS_GPG_PRIVATE_KEY" && test -n "$AIOS_GPG_PASSPHRASE"
-      - name: No placeholder in the package's Maintainer and Vendor (apt show aios)
-        run: |
-          if grep -nE '^\s+(maintainer|vendor):.*PLACEHOLDER' apps/desktop/electron-builder.yml; then
-            echo "::error::apps/desktop/electron-builder.yml: set the real maintainer and vendor (docs/linux-release-checklist.md, 3.1)"
-            exit 1
-          fi
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Vulkan SDK (version pinned in build/llama/manifest.json, as on Windows)
-        run: tools/ci/vulkan_sdk_linux.sh build/llama/manifest.json
-      - run: uv sync --frozen --all-packages --all-extras
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build:llama                      # patched llama-server, CPU + Vulkan (B12)
-      - run: pnpm build:whisper                    # patched whisper-server, CPU + Vulkan (B12)
-      - run: pnpm build:backend
-      - run: uv run python tools/smoke_linux_build.py
-      - run: pnpm build
-      - run: pnpm --filter @aios/desktop package:linux
-      - name: Checksum and detached signature (P5)
-        working-directory: apps/desktop/release
-        run: |
-          deb=$(ls aios_*_amd64.deb)
-          sha256sum "$deb" > "$deb.sha256"
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -m 700 "$GNUPGHOME"
-          printf '%s' "$AIOS_GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
-            --output "$deb.asc" "$deb" <<< "$AIOS_GPG_PASSPHRASE"
-          gpg --batch --verify "$deb.asc" "$deb"
-          sha256sum -c "$deb.sha256"
-          rm -rf "$GNUPGHOME"
-      - name: SBOM for this exact build (B-05, P10)
-        run: |
-          uv run python tools/release/sbom.py --target linux
-          mv build/out/sbom/aios-sbom.cdx.json build/out/sbom/aios-linux-sbom.cdx.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        with:
-          name: aios-linux-signed
-          path: |
-            apps/desktop/release/*.deb
-            apps/desktop/release/*.deb.sha256
-            apps/desktop/release/*.deb.asc
-            build/out/sbom/
-            build/out/llama/manifest-*.json
-            build/out/whisper/manifest-*.json
-          retention-days: 90
-      - name: Draft GitHub release (keeps the package, checksum, signature and SBOM)
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with: { name: aios-linux-x64-signed, path: . }
+      - name: Add package, checksum, signature and SBOM to the draft release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          bash tools/release/assert-draft.sh "$GITHUB_REF_NAME"
+          cp build/out/sbom/aios-sbom.cdx.json build/out/sbom/aios-linux-sbom.cdx.json
           files=(apps/desktop/release/aios_*_amd64.deb apps/desktop/release/aios_*_amd64.deb.sha256 \
                  apps/desktop/release/aios_*_amd64.deb.asc build/out/sbom/aios-linux-sbom.cdx.json)
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

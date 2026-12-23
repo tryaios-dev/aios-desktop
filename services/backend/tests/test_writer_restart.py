@@ -6,10 +6,14 @@ events wait in the outbox (F-05) and the pump replays them in order once the new
 A writer that keeps exiting is not restarted in a loop.
 """
 
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from aios_backend.config import Settings
+from aios_backend.evidence import process as writer_process
 from aios_backend.evidence.client import WriterUnavailable
 from aios_backend.evidence.process import (
     MAX_RESTARTS,
@@ -115,3 +119,29 @@ def test_stop_ends_the_current_writer() -> None:
     writer = SupervisedWriter(start)
     writer.stop()
     assert start.started[0].terminated
+
+
+def test_ipc_40_the_installed_writer_also_gets_what_the_key_store_needs(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer reads its signing key from the OS key store, so its environment is the one the
+    platform gives a child that reads the key store (``child_env(..., key_store=True)``: macOS,
+    the real HOME, through which the login keychain is found; Linux, the session bus). Without
+    it the writer started but found no key."""
+    resources = tmp_path / "resources"
+    (resources / "backend").mkdir(parents=True)
+    (resources / "evidence-writer").mkdir()
+    (resources / "evidence-writer" / writer_process.EXE).write_bytes(b"")
+
+    class Platform:
+        def child_env(
+            self, bin_dir: Path, temp_dir: Path, *, key_store: bool = False
+        ) -> dict[str, str]:
+            return {"PATH": str(bin_dir), "HOME": "/Users/someone" if key_store else str(temp_dir)}
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(resources / "backend" / "backend"))
+    monkeypatch.setattr(writer_process.platforms, "current", Platform)
+    argv, env = writer_process.command(settings)
+    assert argv[0] == str(resources / "evidence-writer" / writer_process.EXE)
+    assert env == {"PATH": str(resources / "evidence-writer"), "HOME": "/Users/someone"}

@@ -36,6 +36,7 @@ from aios_backend.apps.models.schemas import (
     ModelChecks,
     ModelFit,
     PackageFile,
+    as_build,
 )
 from aios_backend.components import Components, ComponentState
 from aios_backend.config import Settings
@@ -45,7 +46,7 @@ from db.base import utcnow
 from db.session import Database
 
 DOWNLOAD_SUFFIX = ".download"
-# Where the installer puts the model files of an offline package (build/installer/installer.nsh).
+# Where the installer puts the model files of an offline package (build/platforms/windows/installer/installer.nsh).
 PACKAGE_FOLDER = "offline"
 
 
@@ -357,6 +358,7 @@ def get_hardware(
         recommended_entry_id=suggested.entry.id if suggested else None,
         checked_at=row.checked_at,
         memory=row.memory_label,
+        unified_memory=hardware.shares_memory(),
         models=[_fit_out(x) for x in estimates],
     )
 
@@ -404,7 +406,7 @@ def _fit_out(x: fit.Estimate) -> ModelFit:
 def _benchmark_out(b: Benchmark) -> BenchmarkOut:
     return BenchmarkOut(
         model_id=b.model_id,
-        engine="vulkan" if b.engine_build == "vulkan" else "cpu",
+        engine=as_build(b.engine_build) or "cpu",
         tokens_per_second=b.tokens_per_second,
         time_to_first_token_ms=b.time_to_first_token_ms,
         run_at=b.run_at,
@@ -432,7 +434,7 @@ def _from_components(
         state = COMPONENT_STATES[components.engine]
         if state == "ready" and busy:
             state = "generating"
-    build = components.engine_build if components.engine_build in ("cpu", "vulkan") else None
+    build = as_build(components.engine_build)
     loaded = next(
         (m.id for m in installed if Path(m.file_path).name == components.engine_model), None
     )
@@ -548,7 +550,7 @@ def run_benchmark(
         raise AppError("engine_failed", 500) from exc
     row = Benchmark(
         model_id=model.id,
-        engine_build="vulkan" if run.build == "vulkan" else "cpu",
+        engine_build=as_build(run.build) or "cpu",
         tokens_per_second=round(run.tokens_per_second, 2),
         time_to_first_token_ms=run.time_to_first_token_ms,
         prompt_tokens_per_second=(

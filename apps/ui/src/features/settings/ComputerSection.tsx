@@ -6,7 +6,7 @@ import { ArtTile } from '@/components/ui/art'
 import { api } from '@/lib/api'
 import { selectModelName, selectRecommendedTier, useStore } from '@/lib/store'
 import { formatDateTime, relativeTime } from '@/lib/format'
-import { modelLabel, sizeBlurb, sizeWord, speedWords, waitWords } from '@/lib/words'
+import { gpuBuildName, graphicsMemoryWords, modelLabel, onGpuBuild, sizeBlurb, sizeWord, speedWords, waitWords } from '@/lib/words'
 import { MINIMUM_PROFILE } from '@/data/catalogue'
 import { FallbackNotice } from '@/components/app/FallbackNotice'
 import { Button } from '@/components/ui/button'
@@ -46,7 +46,7 @@ export function ComputerSection() {
   const benchmark = hardware.benchmark
   const speed = speedWords(benchmark)
   const wait = waitWords(benchmark)
-  const onGraphics = health.engine_build === 'vulkan'
+  const onGraphics = onGpuBuild(health.engine_build)
   const inMemory = health.engine === 'ready' || health.engine === 'generating' || health.engine === 'loading'
 
   const runTest = async () => {
@@ -192,7 +192,7 @@ export function ComputerSection() {
                 rows={[
                   { k: 'Tokens per second', v: benchmark.tokens_per_second.toFixed(1), mono: true },
                   { k: 'Time to first token', v: `${Math.round(benchmark.time_to_first_token_ms)} ms`, mono: true },
-                  { k: 'Engine build', v: benchmark.engine === 'cpu' ? 'CPU' : 'GPU (Vulkan)', mono: true },
+                  { k: 'Engine build', v: benchmark.engine === 'cpu' ? 'CPU' : `GPU (${gpuBuildName(benchmark.engine)})`, mono: true },
                   { k: 'Model', v: benchModel },
                   { k: 'Run at', v: formatDateTime(benchmark.run_at), mono: true },
                 ]}
@@ -206,7 +206,7 @@ export function ComputerSection() {
           <SettingPanel>
             <Ledger
               rows={[
-                { k: 'Build', v: onGraphics ? 'GPU (Vulkan)' : 'CPU', mono: true, hint: safeMode ? 'Safe mode (CPU) is on' : undefined },
+                { k: 'Build', v: onGraphics ? `GPU (${gpuBuildName(health.engine_build)})` : 'CPU', mono: true, hint: safeMode ? 'Safe mode (CPU) is on' : undefined },
                 { k: 'State', v: ENGINE_STATE[health.engine] ?? health.engine },
                 { k: 'Loaded model', v: inMemory && health.loaded_model_id ? loadedName : <span className="text-ink-50">None loaded</span> },
                 { k: 'Idle behaviour', v: 'Starts when a conversation needs it. Unloads the model after five minutes idle to free memory.' },
@@ -219,7 +219,7 @@ export function ComputerSection() {
             <Ledger
               rows={[
                 { k: 'CPU cores', v: hardware.cores, mono: true },
-                { k: 'VRAM', v: gpu ? `${gpu.vram_gb} GB` : 'None', mono: true, hint: gpu ? (gpu.driver_ok ? 'Driver OK' : 'Driver not responding') : undefined },
+                { k: 'VRAM', v: graphicsMemoryWords(hardware), mono: true, hint: gpu ? (gpu.driver_ok ? 'Driver OK' : 'Driver not responding') : undefined },
                 { k: 'Recommended tier', v: tier ? `${tier === 'small' ? 'Small' : 'Medium'} (${sizeWord(tier)})` : 'Below minimum' },
               ]}
             />

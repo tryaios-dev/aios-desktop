@@ -1,0 +1,189 @@
+# Reusable: build the backend for one build target, smoke-test it, and package the app when the
+# target has packaging (ADR 0023). Called by ci.yml (unsigned) and release.yml (signed) once per
+# target; uses the engines its engines.yml run uploaded.
+#   backend + evidence writer build and start (B-03 / AC-23; D-01 / AC-10 on a shipped target)
+#   installer as an artefact (B-02 step two), with its SBOM (B-05)
+#   a test build (build/targets.json, test_build): the packaged app's programs started, activity log signed
+#   sign: the target's signing method from build/targets.json (Windows: Azure Artifact Signing,
+#     A-01, every program and the installer, and a check that nothing is left unsigned; Linux: a
+#     SHA-256 file and a detached GPG signature of the .deb, P5). Needs the caller's secrets
+#     (secrets: inherit); without them signing fails, so an unsigned release cannot be made by
+#     accident. Only a shipped target is signed and released.
+name: package
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: Target id from build/targets.json
+        required: true
+        type: string
+      package:
+        description: Build the installer too (the OS has build/platforms/<os>/electron-builder.mjs)
+        required: false
+        type: boolean
+        default: true
+      sign:
+        description: Sign with the target's signing method (release.yml only)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.t.outputs.runner }}
+      sign: ${{ steps.t.outputs.sign }}
+      test_build: ${{ steps.t.outputs.test_build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - id: t
+        run: python3 build/targets.py --github "${{ inputs.target }}" >> "$GITHUB_OUTPUT"
+      - if: inputs.sign && steps.t.outputs.sign == ''
+        run: echo "${{ inputs.target }} has no signing method in build/targets.json" && exit 1
+      - if: inputs.sign && steps.t.outputs.shipped != 'true'
+        run: echo "${{ inputs.target }} does not ship yet, so its packages are never signed or released" && exit 1
+
+  package:
+    needs: target
+    name: build
+    runs-on: ${{ needs.target.outputs.runner }}
+    timeout-minutes: 90                          # signing a release adds to the build
+    env:
+      AIOS_TARGET: ${{ inputs.target }}
+      AZURE_SIGNING: ${{ inputs.sign && needs.target.outputs.sign == 'azure' }}
+      GPG_SIGNING: ${{ inputs.sign && needs.target.outputs.sign == 'gpg' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - if: env.GPG_SIGNING == 'true'
+        name: Fail early without the signing key (P5)
+        env:
+          AIOS_GPG_PRIVATE_KEY: ${{ secrets.AIOS_GPG_PRIVATE_KEY }}
+          AIOS_GPG_PASSPHRASE: ${{ secrets.AIOS_GPG_PASSPHRASE }}
+        run: test -n "$AIOS_GPG_PRIVATE_KEY" && test -n "$AIOS_GPG_PASSPHRASE"
+      - if: env.GPG_SIGNING == 'true'
+        name: No placeholder in the package's Maintainer and Vendor (apt show aios)
+        run: |
+          if grep -nE '^\s+(maintainer|vendor):.*PLACEHOLDER' build/platforms/linux/electron-builder.mjs; then
+            echo "::error::build/platforms/linux/electron-builder.mjs: set the real maintainer and vendor (docs/linux-release-checklist.md, 3.1)"
+            exit 1
+          fi
+      - uses: ./.github/actions/setup
+        with: { node: "${{ inputs.package }}" }
+      - if: inputs.package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched llama-server builds (engines.yml)
+        with:
+          pattern: ${{ inputs.target }}-llama-*
+          path: build/out/llama
+          merge-multiple: true
+      - if: inputs.package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched whisper-server builds (engines.yml)
+        with:
+          pattern: ${{ inputs.target }}-whisper-*
+          path: build/out/whisper
+          merge-multiple: true
+      - if: inputs.package && runner.os != 'Windows'
+        shell: bash
+        # Artefacts do not keep file modes: make the downloaded engines runnable again.
+        run: chmod +x build/out/llama/*/llama-server build/out/whisper/*/whisper-server
+      - run: uv run pyinstaller build/backend/backend.spec --distpath build/out --workpath build/out/work --noconfirm
+      - run: uv run pyinstaller build/backend/evidence-writer.spec --distpath build/out --workpath build/out/work-writer --noconfirm
+      - run: uv run python tools/smoke_backend.py --target ${{ inputs.target }}
+
+      # Signing (release.yml): Azure Artifact Signing, the method build/targets.json names.
+      - if: env.AZURE_SIGNING == 'true'
+        name: Signing tools (signtool + Azure Artifact Signing dlib)
+        shell: pwsh
+        run: powershell -File build/platforms/windows/signing/setup.ps1
+      - if: env.AZURE_SIGNING == 'true'
+        name: Sign the backend, the evidence writer and every engine build (+ their DLLs)
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AIOS_SIGN_ENDPOINT: ${{ secrets.AIOS_SIGN_ENDPOINT }}
+          AIOS_SIGN_ACCOUNT: ${{ secrets.AIOS_SIGN_ACCOUNT }}
+          AIOS_SIGN_PROFILE: ${{ secrets.AIOS_SIGN_PROFILE }}
+        run: |
+          $folders = @("build/out/backend", "build/out/evidence-writer") + (Get-ChildItem build/out/llama, build/out/whisper -Directory | ForEach-Object FullName)
+          foreach ($f in $folders) { powershell -File build/platforms/windows/signing/sign.ps1 $f; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+
+      - if: inputs.package
+        run: pnpm build
+      - if: inputs.package && env.AZURE_SIGNING != 'true'
+        run: pnpm --filter @aios/desktop package   # unsigned
+      - if: inputs.package && env.AZURE_SIGNING == 'true'
+        name: Package (azure-sign.js signs the Electron files and the NSIS installer)
+        run: pnpm --filter @aios/desktop package
+        env:
+          AIOS_SIGN: "1"
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AIOS_SIGN_ENDPOINT: ${{ secrets.AIOS_SIGN_ENDPOINT }}
+          AIOS_SIGN_ACCOUNT: ${{ secrets.AIOS_SIGN_ACCOUNT }}
+          AIOS_SIGN_PROFILE: ${{ secrets.AIOS_SIGN_PROFILE }}
+      - if: env.AZURE_SIGNING == 'true'
+        name: Fail on any unsigned PE file
+        run: powershell -File build/platforms/windows/signing/verify-signatures.ps1 apps/desktop/release
+      - if: env.GPG_SIGNING == 'true'
+        name: Checksum and detached signature (P5)
+        working-directory: apps/desktop/release
+        env:
+          AIOS_GPG_PRIVATE_KEY: ${{ secrets.AIOS_GPG_PRIVATE_KEY }}
+          AIOS_GPG_PASSPHRASE: ${{ secrets.AIOS_GPG_PASSPHRASE }}
+        run: |
+          deb=$(ls aios_*_amd64.deb)
+          sha256sum "$deb" > "$deb.sha256"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s' "$AIOS_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign \
+            --output "$deb.asc" "$deb" <<< "$AIOS_GPG_PASSPHRASE"
+          gpg --batch --verify "$deb.asc" "$deb"
+          sha256sum -c "$deb.sha256"
+          rm -rf "$GNUPGHOME"
+      - if: inputs.package && runner.os == 'macOS'
+        name: The app's ad-hoc signature is valid (build/platforms/macos/adhoc-sign.mjs)
+        shell: bash
+        run: for app in apps/desktop/release/mac*/*.app; do codesign --verify --deep --strict --verbose=2 "$app"; done
+      # Start what a tester would install: its backend, evidence writer and engines, with a
+      # throw-away key store. Before the upload, so a package that does not start is never handed out.
+      - if: inputs.package && needs.target.outputs.test_build == 'true'
+        name: The packaged test build starts and signs its activity log
+        run: uv run python tools/smoke_backend.py --target ${{ inputs.target }} --packaged
+      - if: inputs.package && runner.os == 'Windows'
+        name: Installer size (in the job summary; the base for a size limit)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/desktop/release/*.exe | Select-Object -First 1
+          $backend = (Get-ChildItem build/out/backend -Recurse -File | Measure-Object Length -Sum).Sum
+          Add-Content $env:GITHUB_STEP_SUMMARY "Installer $($exe.Name): $([math]::Round($exe.Length / 1MB, 1)) MB"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Backend folder (unpacked): $([math]::Round($backend / 1MB, 1)) MB"
+      - if: inputs.package
+        name: SBOM for this exact build (B-05)
+        run: uv run python tools/release/sbom.py --target ${{ inputs.target }}
+      - if: inputs.package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: aios-${{ inputs.target }}-${{ inputs.sign && 'signed' || 'unsigned' }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.deb.sha256
+            apps/desktop/release/*.deb.asc
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/*.yml
+            build/out/backend/
+            build/out/sbom/
+            build/out/llama/manifest-*.json
+            build/out/whisper/manifest-*.json
+          retention-days: ${{ inputs.sign && 90 || 14 }}   # artefact retention (B-02; releases 90 days)

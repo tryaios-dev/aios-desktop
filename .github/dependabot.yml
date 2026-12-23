@@ -6,7 +6,8 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and the composite actions the workflows share (their pins too).
+    directories: ["/", "/.github/actions/setup", "/.github/actions/setup-native"]
     schedule:
       interval: weekly
     groups:

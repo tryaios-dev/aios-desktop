@@ -1,4 +1,4 @@
-# AIOS - Windows desktop app
+# AIOS - desktop app
 
 Electron + React desktop app with a local FastAPI backend and an encrypted SQLite database
 (SQLCipher). The UI never talks to the network; it reaches the backend only through Electron.
@@ -36,134 +36,37 @@ the UI uses its simulated backend (`apps/ui/src/bridge/sim/`). The evidence writ
 `apps/verifier-cli` checks an export. Models download from Hugging Face (the mirror is not set up
 yet) and chat answers come from the local model through the gateway once one is installed. Without a
 network, a model can come in an offline package: a `models` folder next to `AIOS Setup.exe` is copied by
-the installer and checked like an import on first start ([build/installer/README.md](build/installer/README.md)).
+the installer and checked like an import on first start ([build/platforms/windows/installer/README.md](build/platforms/windows/installer/README.md)).
 `pnpm test:e2e` runs the whole chain against a real backend. The
 app shell (sidebar, project header) lives in `apps/ui/src/app/`.
 
 AIOS ships for Windows. A Linux build for Ubuntu 24.04 and 26.04 (one `.deb`, `pnpm package:linux`)
 is written and waits for its security review before it ships ([ADR 0019](docs/adr/0019-linux-port.md),
-[tester guide](docs/pilot-guide/linux.md)). Everything OS-specific sits behind one platform layer
-per language (Python, Electron main, UI wording); see [docs/platforms.md](docs/platforms.md).
+[tester guide](docs/pilot-guide/linux.md)). macOS (Apple silicon) is being ported from the same
+repository. Everything OS-specific sits behind one platform layer per language (Python, Electron
+main, UI wording) and one build folder per OS (`build/platforms/<os>/`), and every build tool
+works per build target (`build/targets.json`); see [docs/platforms.md](docs/platforms.md) and
+[ADR 0023](docs/adr/0023-build-targets.md).
 
-## 1. Install the tools (once per machine)
+## Getting started
 
-Windows 11, PowerShell. No admin rights needed except where winget asks.
+Set up your machine, then run the app, with the guide for your OS:
 
-| Tool | Version | Why this version |
+| OS | Guide | What works there today |
 | --- | --- | --- |
-| Git | any | |
-| Node.js | **22** (pinned in `.nvmrc`) | Node 23+ breaks Electron's install; `pnpm` refuses other versions |
-| pnpm | 9.12.0 | Comes from corepack (pinned in `package.json`) |
-| uv | 0.12.22 or newer (`required-version` in `pyproject.toml`) | Installs Python 3.12 and the Python packages |
+| Windows 10 and 11 | [docs/development/windows.md](docs/development/windows.md) | Everything: development, tests, installer (`pnpm package:win`) |
+| Linux | [docs/development/linux.md](docs/development/linux.md) | Development, tests (the CI runs here) and the `.deb` for Ubuntu (`pnpm package:linux`), which refuses to start until its security review |
+| macOS 15 or later (Apple silicon) | [docs/development/macos.md](docs/development/macos.md) | Development, tests (CI runs them on macOS) and a test-build DMG (`pnpm package:mac`) |
 
-```powershell
-# Git
-winget install --id Git.Git -e
+The same tools everywhere: Git, Node.js **22** (`.nvmrc`; Node 23+ breaks Electron's install),
+pnpm 9.12.0 (through corepack, pinned in `package.json`) and uv 0.12.22 or newer (installs Python
+3.12; `required-version` in `pyproject.toml`: an older uv refuses to run here). Then:
 
-# Node 22 through fnm (lets you keep other Node versions side by side)
-winget install --id Schniz.fnm -e
-# open a NEW PowerShell window, then:
-fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
-if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force | Out-Null }
-Add-Content $PROFILE 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'
-fnm install 22
-fnm use 22
-node -v                      # must print v22.x
-
-# pnpm 9.12 through corepack
-corepack enable
-corepack prepare pnpm@9.12.0 --activate
-pnpm -v                      # 9.12.0
-
-# uv (Python manager)
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-# open a NEW PowerShell window, then:
-uv --version
-uv python install 3.12
-```
-
-uv older than 0.12.22 refuses to run in this repository. Upgrade it with `uv self update`, or with
-`winget upgrade --id astral-sh.uv -e` if you installed it through WinGet.
-
-No fnm? Install Node **22** LTS from https://nodejs.org instead. Check with `node -v`.
-
-## 2. Get the code and install dependencies
-
-```powershell
-git clone https://github.com/tryaios-dev/aios-desktop.git
-cd aios-desktop
-
+```bash
 uv sync --frozen --all-packages --all-extras    # Python 3.12 + packages exactly from uv.lock
 pnpm install --frozen-lockfile                  # Node packages exactly from pnpm-lock.yaml (includes Electron)
-pnpm check:all                                  # must end green (includes pnpm test:e2e)
+pnpm check:all                                  # everything CI runs; must end green
 ```
-
-`pnpm check:all` runs the same checks as CI: lock-file check, ruff lint and format, import rules,
-mypy, `openapi.json` up to date, the contract vector checks (`tools/contracts/gen_*.py --check`),
-Python tests (backend, evidence writer and shared, including a check that every file CI runs is
-committed), TypeScript typecheck, eslint, vitest (desktop, UI, verifier), and the end-to-end test
-(UI → preload → main → a real backend). Expected ending: every end-to-end test passing. Run it before every push; if it is green, CI's lint, test and e2e jobs should be
-too.
-
-## 3. Run and verify
-
-Use three PowerShell windows, all in the `aios-desktop` folder.
-
-### Window 1 - backend (FastAPI)
-
-```powershell
-pnpm dev:backend
-```
-
-Expected: it prints `READY {"api_port": 8765}`. Then open in a browser:
-
-| URL | Expected |
-| --- | --- |
-| http://127.0.0.1:8765/health | `{"backend":"ok","database":"ok","version":"0.1.0"}` |
-| http://127.0.0.1:8765/docs | Swagger page listing the API |
-
-Or from PowerShell: `Invoke-RestMethod http://127.0.0.1:8765/health`
-
-The dev backend opens `/health` and `/docs` without a token so a browser can reach them. Every
-other path needs the token printed in the window. The shipped `backend.exe` needs the token for
-everything and has no `/docs`.
-
-### Window 2 - UI in the browser (React + Vite)
-
-```powershell
-pnpm dev:ui
-```
-
-Open http://localhost:5173. Expected: the first-run wizard, *Private AI on this computer.*
-Click through setup to reach the workspace; every page (chat, evidence, project settings,
-models, settings, search) then works on simulated data. The workspace is kept in browser storage, so
-to run setup again, clear site data in DevTools. The UI is not
-allowed to call the network, and `window.aios` (its only way to the backend) exists only inside
-Electron. Use this mode for layout work; edits reload instantly.
-
-### Window 3 - the desktop app (Electron)
-
-```powershell
-pnpm dev:desktop
-```
-
-Expected: a window opens with the same first-run wizard as Window 2. Electron starts its own
-backend with a fresh token, so Window 1 is not needed for this. It builds the UI once at start,
-so run it again after UI changes. Close the window to stop both.
-
-The desktop app uses the real per-user locations: database in
-`%LOCALAPPDATA%\AIOS\data\chats.db`, key in Windows Credential Manager
-(`AIOS` / `db-key`, created on first start).
-
-## 4. Build the installer (optional)
-
-```powershell
-pnpm package:win
-```
-
-Produces `build\out\backend\backend.exe` and `apps\desktop\release\AIOS Setup 0.1.0.exe`
-(unsigned locally; the release job in CI signs it). To try the packaged app without installing:
-run `apps\desktop\release\win-unpacked\AIOS.exe`.
 
 ## Everyday commands
 
@@ -173,7 +76,8 @@ run `apps\desktop\release\win-unpacked\AIOS.exe`.
 | `pnpm check:py` / `pnpm check` | Python half / TypeScript half |
 | `uv run aios-backend routes` | List API routes |
 | `uv run aios-backend openapi` | Regenerate `contracts/local-api/openapi.json` (CI checks it is current) |
-| `pnpm build:backend` | `build/out/backend/backend.exe` (PyInstaller) |
+| `pnpm build:backend` | `build/out/backend/` and `build/out/evidence-writer/` (PyInstaller) |
+| `pnpm package` | Package this machine's build target (`build/package.py`); `pnpm package:win` for Windows |
 | `pnpm sbom` | CycloneDX SBOM in `build/out/sbom/` |
 | `uv run python tools/release/dependency_scan.py` | Python dependency scan |
 
@@ -194,13 +98,13 @@ Dev database: `services/backend/.dev/chats.db` (fixed dev key, throw-away data).
 
 | Problem | Fix |
 | --- | --- |
-| `ERR_PNPM_UNSUPPORTED_ENGINE` | Wrong Node version. `fnm use 22`, check `node -v` |
+| `ERR_PNPM_UNSUPPORTED_ENGINE` | Wrong Node version. Switch to Node 22 (`fnm use 22`), check `node -v` |
 | "Electron is not installed correctly" | It was installed with Node 23+. Switch to Node 22, delete every `node_modules` folder, `pnpm install` |
-| `pnpm dev:ui` exits at once | Port 5173 is taken (an old Vite). Close it, or find it with `netstat -ano \| findstr :5173` |
+| `pnpm dev:ui` exits at once | Port 5173 is taken (an old Vite). Close it |
 | `pnpm dev:backend`: address in use | Port 8765 is taken. Close the old backend or run `uv run aios-backend serve --port 8770` |
 | Electron says `import "electron"` failed | Something set `ELECTRON_RUN_AS_NODE` (VS Code does). `pnpm dev:desktop` clears it; when starting Electron another way, clear it yourself |
-| `pnpm package:win`: "cannot execute" while extracting winCodeSign | Windows blocks symlinks. Turn on Settings > System > For developers > Developer Mode, or run the terminal as administrator once |
-| Health shows `"database":"locked"` | A `chats.db` exists but its key is not in Credential Manager. Restore the key, or (test machines only) delete `%LOCALAPPDATA%\AIOS\data\chats.db` |
+
+OS-specific problems are in each OS's guide.
 
 ## Repository layout
 
@@ -210,13 +114,13 @@ Dev database: `services/backend/.dev/chats.db` (fixed dev key, throw-away data).
 | `apps/ui/` | React renderer (Vite, Tailwind). One folder per feature in `src/features/` ([README](apps/ui/README.md)) |
 | `packages/ts/bridge-contract/` | Types + zod schemas of the `window.aios` bridge ([README](packages/ts/bridge-contract/README.md)) |
 | `packages/ts/config/` | Shared tsconfig and eslint rules (renderer: no network, no Node) |
-| `services/backend/` | `backend.exe`: `aios_backend/` (FastAPI app: `main.py`, `routes.py`, `config.py`, `cli.py`, `__main__.py`, one package per feature in `apps/`) and `db/` (chats.db) ([README](services/backend/README.md)) |
-| `services/evidence-writer/` | `evidence-writer.exe`: its own process, the only one that opens `evidence.db` (hash chain, signed checkpoints, export; ADR 0014) |
+| `services/backend/` | The backend program: `aios_backend/` (FastAPI app: `main.py`, `routes.py`, `config.py`, `cli.py`, `__main__.py`, one package per feature in `apps/`) and `db/` (chats.db) ([README](services/backend/README.md)) |
+| `services/evidence-writer/` | The evidence writer: its own process, the only one that opens `evidence.db` (hash chain, signed checkpoints, export; ADR 0014) |
 | `packages/py/aios-common/` | Token handshake, loopback/token middleware, keystore, content-free logging, canonical JSON, paths, the platform layer ([README](packages/py/aios-common/README.md)) |
 | `apps/verifier-cli/` | `aios-verify`: checks an evidence export on its own; shares no code with the rest ([README](apps/verifier-cli/README.md)) |
 | `contracts/` | The six versioned contracts (process IPC, evidence wire format, recovery package, model catalogue, project package, network allowlist) with golden vectors, and the generated OpenAPI file ([README](contracts/README.md)) |
 | `catalogue/` | The unsigned draft of the model catalogue (A-04) and its manifests ([README](catalogue/README.md)) |
-| `build/` | PyInstaller specs, installer assets, signing scripts, SQLCipher, llama.cpp and whisper.cpp pins |
+| `build/` | Build targets, packaging, engine builds (llama.cpp, whisper.cpp), PyInstaller specs, SQLCipher pins; OS-specific installer and signing files in `build/platforms/<os>/` ([README](build/README.md)) |
 | `tools/` | Test runner, contract vector generators, catalogue tools, benchmarks, drills, release (SBOM, update feed) |
 | `tests/` | Cross-process suites: the real engine, whisper-server, repository security checks |
 | `licenses/` | Third-party and model licences shipped with the app |

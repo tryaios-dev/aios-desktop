@@ -12,7 +12,7 @@ Last checked against the code on 2026-11-12.
 | Before any schema migration, `chats.db` is copied to `backups\chats-<time>.db` with SQLite's online backup, still encrypted, and verified; the 5 newest copies are kept | `services/backend/db/migrate.py` |
 | A failed migration puts the copy back and the app does not start on a half-migrated file | `migrate.upgrade` |
 | An older version refuses data written by a newer one (unknown schema revision): the backend exits with code 4 and the app says "Your data was last opened by a newer version of AIOS… Your data has not been changed", with Quit only | `migrate.check_not_newer`, `apps/desktop/src/main/startup.ts` |
-| Uninstalling keeps the data unless the user explicitly answers Yes to "remove data" (default No; never asked during an update) | `build/installer/installer.nsh` |
+| Uninstalling keeps the data unless the user explicitly answers Yes to "remove data" (default No; never asked during an update) | `build/platforms/windows/installer/installer.nsh` |
 | `evidence.db` is never rolled back: the chain only grows | evidence writer |
 
 ## 2 Preferred path: roll forward

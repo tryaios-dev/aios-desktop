@@ -16,7 +16,7 @@ export type { AnswerKnowledge, Source }
 export type MessageRole = 'user' | 'assistant'
 export type MessageStatus = 'complete' | 'partial' | 'error' | 'stopped' | 'streaming'
 export type ModelTier = 'small' | 'medium' | 'large'
-export type EngineBuild = 'cpu' | 'vulkan'
+export type EngineBuild = 'cpu' | 'vulkan' | 'metal'
 
 /** A set of projects the menu switches between. Nothing in one workspace shows in another. */
 export interface Workspace {
@@ -233,6 +233,8 @@ export interface Hardware {
   benchmark?: Benchmark
   /** Memory type and speed, e.g. "DDR5-5600", when the firmware says. */
   memory?: string | null
+  /** The graphics processor shares the system memory (Apple silicon): no memory of its own. */
+  unified_memory?: boolean
   /** How each catalogue model runs here, worked out by the backend. The app only shows it. */
   models?: ModelFit[]
 }

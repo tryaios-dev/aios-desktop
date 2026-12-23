@@ -22,7 +22,7 @@ Settings shared by both default entries:
 
 - **Conversion:** llama.cpp `convert_hf_to_gguf.py` (to BF16), then `llama-quantize` (to Q4_K_M).
 - **llama.cpp version:** release **b12111**, commit `52e53a76df0298d2c316ae7e704eeec03b0bf478`, as
-  pinned in `build/llama/manifest.json` (B-02 pinned b11960 in week 1; D-03 moved the pin to
+  pinned in `build/engines/llama/manifest.json` (B-02 pinned b11960 in week 1; D-03 moved the pin to
   b12111).
 - **Publisher:** AIOS.
 - **Native context:** 32,768 tokens, per the model card. YaRN can extend this to 131k, but we do not

@@ -73,7 +73,21 @@ export const linux: DesktopPlatform = {
   // The engines and the evidence writer also die with the backend on their own (PR_SET_PDEATHSIG,
   // B6); ending the group covers the moment before they are started.
   stopProcessTree(child) {
-    if (child.pid === undefined || child.exitCode !== null) return;
+    if (child.pid === undefined || child.exitCode !== null) return Promise.resolve();
     if (!killGroup(child.pid)) child.kill("SIGKILL");
+    return Promise.resolve(); // SIGKILL: nothing in the group runs on
+  },
+
+  // Electron's default folder (~/.config/AIOS) is not the AIOS data folder here.
+  userDataDir() {
+    return null;
+  },
+
+  applicationMenu() {
+    return null; // Electron's default menu, as on Windows
+  },
+
+  async askMicrophone() {
+    return true; // no OS prompt for the microphone; the page's own permission check is enough
   },
 };

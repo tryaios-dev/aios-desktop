@@ -17,9 +17,9 @@ release. No Linux package leaves the team before the security review.
 | # | Decision | Needed for | Where it ends up |
 | --- | --- | --- | --- |
 | 1.1 | **Who holds the GPG signing key** (P5: "Management names the key holder") | Signing every `.deb` | The key holder creates the key (step 2.2) |
-| 1.2 | **Legal entity name and a contact address** for the package's Maintainer and Vendor fields. Same entity as Windows' `publisherName` (A-01, `docs/signing/A-01-validation.md`) | The `.deb` metadata, shown by `apt show aios` | `apps/desktop/electron-builder.yml`, step 3.1 |
+| 1.2 | **Legal entity name and a contact address** for the package's Maintainer and Vendor fields. Same entity as Windows' `publisherName` (A-01, `docs/signing/A-01-validation.md`) | The `.deb` metadata, shown by `apt show aios` | `build/platforms/linux/electron-builder.mjs`, step 3.1 |
 | 1.3 | **Where the package is downloaded from**, and the page that publishes the public key and its fingerprint (P5, P6) | The tester guide and the update text in Settings | Steps 3.2, 3.3 |
-| 1.4 | **Whether the Linux package jobs block every merge** (`package-linux`, `deb-install` on 24.04 and 26.04). Recommended: yes, so a broken package cannot merge during the review. The cost is CI time on every PR | The ruleset, step 2.1 | `tools/github/main-ruleset.json` |
+| 1.4 | **Whether the Linux package jobs block every merge** (`linux-x64 package / build`, `deb-install` on 24.04 and 26.04). Recommended: yes, so a broken package cannot merge during the review. The cost is CI time on every PR | The ruleset, step 2.1 | `tools/github/main-ruleset.json` |
 | 1.5 | **Whether the requirements PDF goes into the repository.** ADR 0019 and `docs/platforms.md` cite it by name, and a reviewer needs it | The review | `docs/` |
 
 ## 2. Repository set-up (a repository admin)
@@ -27,18 +27,19 @@ release. No Linux package leaves the team before the security review.
 ### 2.1 Required checks in the `protect-main` ruleset
 
 Required checks match by exact name, and a required name that is never reported blocks every PR
-("Expected — Waiting for status to be reported"). The Linux work renames one check, and the CI
-change that names the supported Ubuntu releases renames three. Both are in the Linux PR.
+("Expected — Waiting for status to be reported"). CI builds per target (ADR 0023): a check is
+named after its target's job, `<target> engines / <engine> <variant>` and `<target> package / build`
+(`docs/github-setup.md`).
 
 | Remove | Add | Why |
 | --- | --- | --- |
-| `backend-linux-build` | — | `package-linux` builds and smoke-tests the backend, so the job is gone |
-| `llama-linux` | `llama-linux (cpu)`, `llama-linux (vulkan)` | The job is now a CPU/Vulkan matrix (both ship in the `.deb`). **Without this the Linux PR cannot merge.** |
-| — | `whisper-linux (cpu)`, `whisper-linux (vulkan)`, `whisper-windows (cpu)`, `whisper-windows (vulkan)` | The package jobs need them. If one fails, those jobs are skipped, and GitHub counts a skipped check as passed |
+| — | `linux-x64 engines / llama vulkan` | Both Linux engine builds ship in the `.deb` |
+| — | `linux-x64 engines / whisper cpu`, `linux-x64 engines / whisper vulkan`, `win-x64 engines / whisper cpu`, `win-x64 engines / whisper vulkan` | The package jobs need them. If one fails, those jobs are skipped, and GitHub counts a skipped check as passed |
+| — | `win-x64 engines / target`, `linux-x64 engines / target`, `win-x64 package / target`, `linux-x64 package / target` | Same: each target's builds need them |
 | `py-unit (ubuntu-latest)` | `py-unit (ubuntu-24.04)`, `py-unit (ubuntu-26.04)` | The supported releases are named, so the tests do not move to 28.04 when `ubuntu-latest` does |
 | `ts-unit (ubuntu-latest)` | `ts-unit (ubuntu-24.04)`, `ts-unit (ubuntu-26.04)` | Same |
 | `e2e (ubuntu-latest)` | `e2e (ubuntu-24.04)`, `e2e (ubuntu-26.04)` | Same |
-| — | `package-linux`, `deb-install (ubuntu:24.04)`, `deb-install (ubuntu:26.04)` | Decision 1.4: a broken package or install cannot merge |
+| — | `deb-install (ubuntu:24.04)`, `deb-install (ubuntu:26.04)` | Decision 1.4: a broken package or install cannot merge (`linux-x64 package / build` is already required) |
 
 How: Settings → Rules → Rulesets → `protect-main` → *Require status checks to pass*, or
 `powershell -File tools/github/apply-main-ruleset.ps1` as an admin. The script **replaces the whole
@@ -56,14 +57,14 @@ names when they merge `main`, which the ruleset already requires.
    - `AIOS_GPG_PRIVATE_KEY`: the output of `gpg --armor --export-secret-keys <fingerprint>`
    - `AIOS_GPG_PASSPHRASE`: its passphrase
 
-   Without them `release-linux` stops at its first step ("Fail early without the signing key"),
+   Without them the Linux release (`package-linux-x64` in `release.yml`) stops at its first step ("Fail early without the signing key"),
    so an unsigned package cannot be released by accident.
 4. Publish the public key (`gpg --armor --export <fingerprint>`) and its full fingerprint on the
    page from 1.3.
 
 ### 2.3 The Linux release switch
 
-`release.yml` skips `release-linux` unless the repository **variable** `AIOS_LINUX_RELEASE` is
+`release.yml` skips the Linux release jobs (`engines-linux-x64`, `package-linux-x64`, `publish-linux-x64`) unless the repository **variable** `AIOS_LINUX_RELEASE` is
 `true` (Settings → Secrets and variables → Actions → *Variables*), so Windows releases stay green
 while Linux is not set up.
 
@@ -77,15 +78,15 @@ The Windows signing secrets (Azure Artifact Signing, A-01) are unchanged and lis
 ## 3. Changes in the code before the release
 
 Small PRs. Each goes through the normal review; files under `.github/`, `build/` and
-`apps/desktop/electron-builder.yml` need the security reviewer (CODEOWNERS).
+`build/platforms/linux/` need the security reviewer (CODEOWNERS).
 
 | # | Change | File |
 | --- | --- | --- |
-| 3.1 | Replace the placeholders: `maintainer: "PLACEHOLDER - legal entity name <placeholder@example.invalid>"` and `vendor: "PLACEHOLDER - legal entity name"` (decision 1.2). The Linux release job refuses to build while they are placeholders. Windows' `publisherName` placeholder in the same file is A-01's | `apps/desktop/electron-builder.yml`, `linux:` section |
+| 3.1 | Replace the placeholders: `maintainer: "PLACEHOLDER - legal entity name <placeholder@example.invalid>"` and `vendor: "PLACEHOLDER - legal entity name"` (decision 1.2). The Linux release job refuses to build while they are placeholders. Windows' `publisherName` placeholder (`build/platforms/windows/electron-builder.mjs`) is A-01's | `build/platforms/linux/electron-builder.mjs`, `linux` part |
 | 3.2 | Say where the key and the package are: the URL and the full key fingerprint, in place of "published on the AIOS website" | `docs/pilot-guide/linux.md`, section 2 |
-| 3.3 | The update text names "the AIOS download page": add its address, or keep the wording if design prefers | `apps/ui/src/lib/platform.ts`, `LINUX.manualUpdate` |
-| 3.4 | Design review of the Ubuntu wording (marked "Final wording with design"). On Ubuntu, Network security reads connections and listening ports only; the firewall and shared folders show as "AIOS for Ubuntu does not read this yet" | `apps/ui/src/lib/platform.ts`, `LINUX` |
-| 3.5 | Optional: the backend bundles the Windows-only `network-check.ps1` on Linux too. It is harmless and never run | `build/pyinstaller/backend.spec` |
+| 3.3 | The update text names "the AIOS download page": add its address, or keep the wording if design prefers | `apps/ui/src/lib/platform/linux.ts`, `LINUX.manualUpdate` |
+| 3.4 | Design review of the Ubuntu wording (marked "Final wording with design"). On Ubuntu, Network security reads connections and listening ports only; the firewall and shared folders show as "AIOS for Ubuntu does not read this yet" | `apps/ui/src/lib/platform/linux.ts`, `LINUX` |
+| 3.5 | Optional: the backend bundles the Windows-only `network-check.ps1` on Linux too. It is harmless and never run | `build/backend/backend.spec` |
 
 ## 4. Security review (B13)
 
@@ -152,12 +153,13 @@ One PR, after the review approves. It touches:
 
 | File | Change |
 | --- | --- |
-| `packages/py/aios-common/src/aios_common/platforms/linux.py` | `shipped = True` |
+| `packages/py/aios-common/src/aios_common/platforms/linux/__init__.py` | `shipped = True` |
+| `build/targets.json` | `linux-x64`: `"shipped": true` (only a shipped target is signed and released) |
 | `apps/desktop/src/main/platform/linux.ts` | `shipped: true` |
 | `apps/desktop/src/main/platform/index.ts` | `UNSUPPORTED_MESSAGE` names Ubuntu 24.04 and 26.04 as well as Windows 10 and 11 |
 | `packages/py/aios-common/tests/test_platforms.py` | Linux is now a shipped platform (the "only Windows ships" assertions) |
 | `apps/desktop/tests/unit/platform.test.ts` | `platformFor("linux")` expects `shipped: true` |
-| `tools/smoke_linux_build.py` | The backend no longer refuses the platform: on a runner without a keyring it now stops with the keyring message (exit code 5) |
+| `tools/smoke_backend.py`, `build/platforms/linux/settings.py` | The backend no longer refuses the platform: on a runner without a keyring it now stops with the keyring message (exit code 5) |
 | `README.md`, `CLAUDE.md`, `docs/platforms.md`, ADR 0019 | Drop "not shipped until its security review" |
 
 ## 7. The release
@@ -165,7 +167,7 @@ One PR, after the review approves. It touches:
 1. Check that `AIOS_LINUX_RELEASE` is `true` (2.3), then tag the version:
    `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` creates one draft release, then runs
    the Windows and Linux jobs, which add their files to it.
-2. `release-linux` builds the engines, backend and package on `ubuntu-24.04`. It attaches four
+2. The Linux release jobs build the engines, backend and package on `ubuntu-24.04` and sign it. They attach four
    files to the draft GitHub release:
    - `aios_X.Y.Z_amd64.deb`
    - `.deb.sha256`

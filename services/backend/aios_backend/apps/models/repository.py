@@ -64,7 +64,8 @@ def latest_benchmark(session: Session) -> Benchmark | None:
 
 
 def latest_benchmark_per_build(session: Session) -> list[Benchmark]:
-    """The latest speed test on each engine build, oldest first."""
+    """The latest speed test on each engine build (cpu, and the GPU build: vulkan, or metal on
+    Apple silicon), oldest first."""
     found = [
         session.scalars(
             select(Benchmark)
@@ -72,7 +73,7 @@ def latest_benchmark_per_build(session: Session) -> list[Benchmark]:
             .order_by(Benchmark.id.desc())
             .limit(1)
         ).first()
-        for build in ("cpu", "vulkan")
+        for build in ("cpu", "vulkan", "metal")
     ]
     return sorted((b for b in found if b is not None), key=lambda b: b.id)
 

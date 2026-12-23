@@ -1,0 +1,172 @@
+# CI on macOS (ADR 0023): the unit and end-to-end suites, the engines and the unsigned test build
+# of macos-arm64. Not a required check until macOS ships.
+#
+# GitHub's macOS arm64 runners are scarce, so this runs on main, nightly and when started by hand,
+# and on a pull request only when it has the ci:macos label: seven pull requests queueing macOS
+# jobs at once got none of them run. Adding the label starts it. It is a workflow of its own so
+# that labelling a pull request never restarts the rest of CI (ci.yml).
+name: macos
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * *"                          # nightly, with ci.yml
+  workflow_dispatch:
+
+concurrency:
+  # Adding another label to a labelled pull request must not cancel its macOS run: such an event
+  # gets a group of its own, and its jobs are skipped (gate).
+  group: macos-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci:macos' && github.run_id || 'run' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then run=true
+          elif [ "$LABELLED" != "true" ]; then run=false
+          elif [ "$ACTION" = "labeled" ] && [ "$LABEL" != "ci:macos" ]; then run=false
+          else run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "macOS CI: $run"
+
+  # Packages made on Linux and Windows, for the macOS job to open (as ci.yml's cross-os jobs).
+  cross-os-make:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/setup
+        with: { node: "false" }
+      - working-directory: services/backend
+        env: { AIOS_CROSS_OS_OUT: "${{ runner.temp }}/cross-os/${{ runner.os }}" }
+        run: uv run pytest -v tests/test_cross_os.py -k made_here
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: cross-os-${{ runner.os }}
+          path: ${{ runner.temp }}/cross-os
+          retention-days: 3
+
+  # The py-unit, ts-unit and e2e suites on macOS 15, the minimum (ADR 0023, D7), in one job: each
+  # extra job is one more request for a scarce runner. Every suite runs even when one fails. The
+  # same job makes macOS's packages for the cross-OS check and opens Linux's and Windows's.
+  checks:
+    name: macos-arm64 checks
+    needs: [gate, cross-os-make]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/setup
+      - name: Python unit tests (as py-unit)
+        run: uv run python tools/run_tests.py
+      - name: TypeScript unit tests (as ts-unit)
+        if: success() || failure()
+        run: pnpm test
+      - name: Desktop security tests (as ts-unit)
+        if: success() || failure()
+        run: pnpm --filter @aios/desktop test:security
+      - name: End to end (as e2e)
+        if: success() || failure()
+        run: pnpm test:e2e
+      - name: Packages made on macOS, for Linux and Windows (cross-os)
+        if: success() || failure()
+        working-directory: services/backend
+        env: { AIOS_CROSS_OS_OUT: "${{ runner.temp }}/cross-os/${{ runner.os }}" }
+        run: uv run pytest -v tests/test_cross_os.py -k made_here
+      - if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: cross-os-${{ runner.os }}
+          path: ${{ runner.temp }}/cross-os
+          retention-days: 3
+      - if: success() || failure()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with: { pattern: cross-os-*, path: "${{ runner.temp }}/cross-os-in", merge-multiple: true }
+      - name: Packages made on Linux and Windows open on macOS (cross-os)
+        if: success() || failure()
+        working-directory: services/backend
+        env: { AIOS_CROSS_OS_IN: "${{ runner.temp }}/cross-os-in" }
+        run: uv run pytest -v tests/test_cross_os.py -k other_operating_systems
+
+  # macOS's packages open on Linux and Windows.
+  cross-os:
+    needs: checks
+    # Only after the checks job ran on a Mac (it uploads cross-os-macOS even when a test in it
+    # fails). When GitHub cancels it for want of a macOS runner there is nothing to open, and
+    # this job would fail on the missing artefact instead of showing the cancelled one.
+    if: ${{ !cancelled() && (needs.checks.result == 'success' || needs.checks.result == 'failure') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: ./.github/actions/setup
+        with: { node: "false" }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with: { name: cross-os-macOS, path: "${{ runner.temp }}/cross-os" }
+      - working-directory: services/backend
+        env: { AIOS_CROSS_OS_IN: "${{ runner.temp }}/cross-os" }
+        run: uv run pytest -v tests/test_cross_os.py -k other_operating_systems
+
+  engines:
+    name: macos-arm64 engines
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/engines.yml
+    with: { target: macos-arm64, one_job: true }   # cpu and metal in one job; the runner may have no usable GPU
+
+  # The unsigned test build (ADR 0023, D2).
+  package:
+    name: macos-arm64 package
+    needs: engines                               # not checks: it runs alongside, one macOS runner fewer to wait for
+    uses: ./.github/workflows/package.yml
+    with: { target: macos-arm64 }
+
+  nightly-alert:                                 # as ci.yml's; a job cancelled for want of a runner is not a failure
+    needs: [gate, cross-os-make, checks, cross-os, engines, package]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the "Nightly macOS CI failed on main" issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly macOS CI failed on main"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number' | head -n1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "The nightly macOS run on main failed: $RUN_URL. Close this issue once main is green again."
+          fi

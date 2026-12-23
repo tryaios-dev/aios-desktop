@@ -40,7 +40,7 @@ FIXED_FLAGS = (
 # type makes no difference to speed and q8_0 takes about half the memory. ``fit.py`` counts
 # the bigger f16 cache for a model that runs on the processor.
 CONTEXT_TOKENS = 16384
-CACHE_TYPE = {"cpu": "f16", "vulkan": "q8_0"}
+CACHE_TYPE = {"cpu": "f16", "vulkan": "q8_0", "metal": "q8_0"}
 # Set here rather than left to llama.cpp's defaults (measured at b12111: 4 slots and an 8 GiB
 # saved-prompt cache). AIOS writes one answer at a time, so one slot holds the conversation. A
 # title or summary in between saves the conversation to the prompt cache in memory, and the next
@@ -58,7 +58,7 @@ DEFAULT_STEP = 512
 
 
 def size_flags(build: str, step: int = DEFAULT_STEP) -> tuple[str, ...]:
-    """IPC-31 sizing flags for ``build`` (cpu | vulkan) and the GPU build's step size."""
+    """IPC-31 sizing flags for ``build`` (cpu | vulkan | metal) and the GPU build's step size."""
     cache = CACHE_TYPE.get(build, "q8_0")
     steps = ("-b", str(step), "-ub", str(step)) if build != "cpu" else ()
     return (
@@ -96,7 +96,8 @@ class Device:
     name: str  # e.g. "Vulkan0"
     total_mib: int
     free_mib: int
-    # Built-in graphics that share system memory (Vulkan "uma: 1"); None if not reported.
+    # Built-in graphics that share system memory (Vulkan "uma: 1", every Metal device);
+    # None if not reported.
     integrated: bool | None = None
 
 
@@ -134,7 +135,11 @@ def probe_devices(engine_dir: Path, temp_dir: Path) -> list[Device]:
         return []
     if proc.returncode != 0:
         return []
-    return parse_devices(stdout.decode("utf-8", "replace"), stderr.decode("utf-8", "replace"))
+    return parse_devices(
+        stdout.decode("utf-8", "replace"),
+        stderr.decode("utf-8", "replace"),
+        platforms.current().gpu_shares_memory,
+    )
 
 
 def list_gpus(engine_dir: Path, temp_dir: Path) -> list[str]:
@@ -146,9 +151,13 @@ _DEVICE = re.compile(r"^\s*(\w+):\s.*\((\d+) MiB, (\d+) MiB free\)\s*$")
 _VULKAN_INFO = re.compile(r"ggml_vulkan: (\d+) = .*\|\s*uma: ([01])\b")
 
 
-def parse_devices(listing: str, log_text: str = "") -> list[Device]:
+def parse_devices(
+    listing: str, log_text: str = "", shares_memory: bool | None = None
+) -> list[Device]:
     """``  Vulkan0: NVIDIA GeForce ... (8192 MiB, 7000 MiB free)`` lines, plus whether each is
-    built-in graphics from the Vulkan start-up lines (``ggml_vulkan: 0 = ... | uma: 1 | ...``)."""
+    built-in graphics from the Vulkan start-up lines (``ggml_vulkan: 0 = ... | uma: 1 | ...``).
+    ``shares_memory``: what the platform says of every device (``Platform.gpu_shares_memory``);
+    when it is None, the start-up lines decide per device."""
     uma = {
         f"Vulkan{m.group(1)}": m.group(2) == "1"
         for m in map(_VULKAN_INFO.search, (listing + "\n" + log_text).splitlines())
@@ -159,7 +168,8 @@ def parse_devices(listing: str, log_text: str = "") -> list[Device]:
         m = _DEVICE.match(line)
         if m:
             name = m.group(1)
-            devices.append(Device(name, int(m.group(2)), int(m.group(3)), uma.get(name)))
+            integrated = shares_memory if shares_memory is not None else uma.get(name)
+            devices.append(Device(name, int(m.group(2)), int(m.group(3)), integrated))
     return devices
 
 

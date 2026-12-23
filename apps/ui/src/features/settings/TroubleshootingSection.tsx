@@ -6,7 +6,7 @@ import { ArtTile } from '@/components/ui/art'
 import { useStore } from '@/lib/store'
 import { api } from '@/lib/api'
 import type { Health } from '@/lib/types'
-import { modelLabel } from '@/lib/words'
+import { gpuBuildName, modelLabel } from '@/lib/words'
 import { useEngineStatus, useWriterStatus } from '@/app/useEngineStatus'
 import type { DotTone } from '@/components/ui/chips'
 import { Button } from '@/components/ui/button'
@@ -172,7 +172,7 @@ export function TroubleshootingSection() {
             <Ledger
               rows={[
                 { k: 'Backend', v: health.backend, mono: true, hint: 'Local API. Loopback only; it never listens on the network.' },
-                { k: 'Local engine', v: `${health.engine} · ${health.engine_build === 'cpu' ? 'CPU build' : 'GPU build (Vulkan)'}`, mono: true, hint: 'llama-server' },
+                { k: 'Local engine', v: `${health.engine} · ${health.engine_build === 'cpu' ? 'CPU build' : `GPU build (${gpuBuildName(health.engine_build)})`}`, mono: true, hint: 'llama-server' },
                 { k: 'Evidence writer', v: health.writer, mono: true, hint: paused ? `${health.evidence_pending} events waiting in the outbox. Each is appended exactly once when the writer is back.` : 'Every request is appended to the chain.' },
                 ...(companyFlag ? [{ k: 'Company provider', v: health.company.reachable ? 'reachable' : 'unreachable', mono: true, hint: health.company.base_url }] : []),
               ]}

@@ -12,13 +12,22 @@ const app = {
   quit: vi.fn(),
 };
 const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(async () => ({ response: 1 })) }; // Quit
-const platform = { shipped: false, updates: false, keyStoreUnavailable: "locked", logsDir: () => logs };
+const platform = {
+  shipped: false,
+  updates: false,
+  keyStoreUnavailable: "locked",
+  logsDir: () => logs,
+  userDataDir: () => null,
+  applicationMenu: () => null,
+};
 const startBackend = vi.fn(() => Promise.reject(new Error(failure)));
 let failure = "";
 let home = "";
 let logs = "";
 
-vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] }, Menu: {} }));
+// Not a test build of a port (ADR 0023): an unshipped OS refuses to start.
+vi.mock("../../src/main/testBuild.js", () => ({ isTestBuild: () => false, TEST_BUILD_NOTICE: {} }));
 vi.mock("../../src/main/platform/index.js", () => ({ currentPlatform: () => platform, UNSUPPORTED_MESSAGE: "no" }));
 vi.mock("../../src/main/backend/spawn.js", () => ({ startBackend, stopBackend: async () => undefined }));
 vi.mock("../../src/main/ipc/index.js", () => ({ registerIpc: vi.fn() }));

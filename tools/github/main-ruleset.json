@@ -78,39 +78,51 @@
             "integration_id": 15368
           },
           {
-            "context": "llama-linux (cpu)",
+            "context": "linux-x64 engines / target",
             "integration_id": 15368
           },
           {
-            "context": "llama-linux (vulkan)",
+            "context": "linux-x64 engines / llama cpu",
             "integration_id": 15368
           },
           {
-            "context": "llama-windows (cpu)",
+            "context": "linux-x64 engines / llama vulkan",
             "integration_id": 15368
           },
           {
-            "context": "llama-windows (vulkan)",
+            "context": "win-x64 engines / target",
             "integration_id": 15368
           },
           {
-            "context": "whisper-linux (cpu)",
+            "context": "win-x64 engines / llama cpu",
             "integration_id": 15368
           },
           {
-            "context": "whisper-linux (vulkan)",
+            "context": "win-x64 engines / llama vulkan",
             "integration_id": 15368
           },
           {
-            "context": "whisper-windows (cpu)",
+            "context": "linux-x64 engines / whisper cpu",
             "integration_id": 15368
           },
           {
-            "context": "whisper-windows (vulkan)",
+            "context": "linux-x64 engines / whisper vulkan",
             "integration_id": 15368
           },
           {
-            "context": "package-linux",
+            "context": "win-x64 engines / whisper cpu",
+            "integration_id": 15368
+          },
+          {
+            "context": "win-x64 engines / whisper vulkan",
+            "integration_id": 15368
+          },
+          {
+            "context": "linux-x64 package / target",
+            "integration_id": 15368
+          },
+          {
+            "context": "linux-x64 package / build",
             "integration_id": 15368
           },
           {
@@ -122,7 +134,11 @@
             "integration_id": 15368
           },
           {
-            "context": "package-windows",
+            "context": "win-x64 package / target",
+            "integration_id": 15368
+          },
+          {
+            "context": "win-x64 package / build",
             "integration_id": 15368
           },
           {

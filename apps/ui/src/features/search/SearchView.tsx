@@ -6,7 +6,7 @@ import { useStore } from '@/lib/store'
 import type { Conversation, KnowledgeDoc, MessageRole, Project, SearchHit } from '@/lib/types'
 import { cn } from '@/lib/cn'
 import { formatDateTime, pluralise, relativeTime } from '@/lib/format'
-import { KEYS } from '@/lib/words'
+import { platform } from '@/lib/platform'
 import { Button, IconButton } from '@/components/ui/button'
 import { Badge, ClassChip } from '@/components/ui/chips'
 import { Input, Label, Select, Switch } from '@/components/ui/fields'
@@ -186,7 +186,7 @@ export function SearchView() {
         )}
 
         <p className="mt-8 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs leading-4.5 text-ink-50">
-          Press <Kbd>{KEYS.search}</Kbd> to search from anywhere in AIOS.
+          Press <Kbd>{platform.keys.search}</Kbd> to search from anywhere in AIOS.
         </p>
       </div>
     )

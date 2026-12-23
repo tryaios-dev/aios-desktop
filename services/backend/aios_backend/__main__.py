@@ -28,7 +28,7 @@ from aios_backend import linked_config
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.checks import Checks
 from aios_backend.company import CompanyModels
-from aios_backend.config import Profile, Settings, load
+from aios_backend.config import Profile, Settings, is_test_build, load
 from aios_backend.digests import Digests
 from aios_backend.gateway.app import create_gateway_app
 from aios_backend.linked import LinkedResources
@@ -189,7 +189,9 @@ def main() -> None:
     except HandshakeError as exc:
         sys.stderr.write(f"backend: handshake rejected: {exc}\n")
         sys.exit(EXIT_BAD_HANDSHAKE)
-    platforms.require_shipped().secure_process()
+    # Before anything is written: only on an OS AIOS ships for, or a test build of a port
+    # (ADR 0023); then files the backend creates are private where the OS needs telling.
+    platforms.require_shipped(test_build=is_test_build()).secure_process()
     try:
         keystore.ensure_available()
     except keystore.KeystoreUnavailable:

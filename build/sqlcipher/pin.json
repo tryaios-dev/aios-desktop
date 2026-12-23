@@ -1,5 +1,6 @@
 {
-  "_readme": "B-02: pinned SQLCipher build. services/backend/tests/test_database.py fails if the installed build differs. B-05: tools/release/sbom.py lists it. Changing it is a reviewed change (CODEOWNERS) together with uv.lock.",
-  "win32": { "package": "sqlcipher3", "version": "0.6.4", "cipher_version": "4.19.0 community", "ships": true },
-  "linux": { "package": "sqlcipher3", "version": "0.6.4", "cipher_version": "4.19.0 community", "ships": true }
+  "_readme": "B-02: pinned SQLCipher build, one entry per build target (build/targets.json, ADR 0023). services/backend/tests/test_database.py fails if the installed build differs. B-05: tools/release/sbom.py lists it. Changing it is a reviewed change (CODEOWNERS) together with services/backend/pyproject.toml and uv.lock. ships: the pinned build is the one that ships; a shipped target needs it, with its cipher_version recorded. Every target uses the same sqlcipher3 wheel release (ADR 0015).",
+  "win-x64": { "package": "sqlcipher3", "version": "0.6.4", "cipher_version": "4.19.0 community", "ships": true },
+  "macos-arm64": { "package": "sqlcipher3", "version": "0.6.4", "cipher_version": "4.19.0 community", "ships": true },
+  "linux-x64": { "package": "sqlcipher3", "version": "0.6.4", "cipher_version": "4.19.0 community", "ships": true }
 }

@@ -19,6 +19,8 @@ from aios_backend.components import Components, ComponentState
 from aios_backend.engine import Engine, EngineBusy, EngineError, EngineManager, NoModel, launcher
 from aios_backend.engine.job import ChildJob
 from aios_backend.engine.launcher import EXE, Device, parse_device_list, parse_devices
+from aios_backend.engine.manager import Build
+from aios_common.platforms import MacOSPlatform, WindowsPlatform
 
 
 class FakeEngines:
@@ -45,7 +47,7 @@ class FakeEngines:
         assert engine_dir.name == build
         self.started.append(build)
         self.steps.append(step)
-        too_big = build == "vulkan" and self.gpu_step_limit is not None
+        too_big = build != "cpu" and self.gpu_step_limit is not None
         if build in self.fail or (too_big and step > (self.gpu_step_limit or 0)):
             raise EngineError("engine_exit_on_start")
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
@@ -83,6 +85,8 @@ def setup(
         (models / "Qwen3-4B-Q4_K_M.gguf").write_bytes(b"")
     c = Components()
     kw.setdefault("watch_interval_s", 0.05)
+    # The manager's logic, the same on every OS: "vulkan" stands for the platform's GPU build.
+    kw.setdefault("gpu_build", Build.VULKAN)
     m = EngineManager(
         root, models, tmp_path / "engine-tmp", c, start_fn=fakes.start, probe_fn=fakes.probe, **kw
     )
@@ -435,8 +439,8 @@ def test_d06_safe_mode_waits_for_the_answer_in_progress(tmp_path: Path) -> None:
             await m.set_safe_mode(True)
             await asyncio.sleep(0.2)
             assert gpu.alive()  # not cut off mid-answer
-        await until(lambda: not gpu.alive())
-        assert c.engine is ComponentState.NOT_STARTED
+        # The process ends a moment before the manager records it.
+        await until(lambda: not gpu.alive() and c.engine is ComponentState.NOT_STARTED)
 
     run(fakes, m, body)
 
@@ -561,3 +565,53 @@ def test_free_graphics_memory_is_read_only_when_it_means_something(tmp_path: Pat
 
     run(fakes, m, body)
     assert seen == [[card], None, []]
+
+
+def test_metal_is_the_gpu_build_where_the_platform_names_it(tmp_path: Path) -> None:
+    # macOS (ADR 0023): the GPU build is metal/, not vulkan/; everything else is the same.
+    fakes = FakeEngines(gpus=["MTL0"], fail={"metal"})
+    m, c = setup(tmp_path, fakes, gpu_build=Build.METAL)
+    (tmp_path / "llama" / "metal").mkdir()
+    (tmp_path / "llama" / "metal" / EXE).write_bytes(b"")
+
+    async def body() -> None:
+        await m.ensure()
+        assert fakes.started == ["metal", "cpu"]  # the Metal build failed to start
+        assert c.engine_build == "cpu" and c.engine_cpu_fallback
+
+    run(fakes, m, body)
+
+
+def test_metal_reads_in_the_step_size_chosen_for_the_model_too(tmp_path: Path) -> None:
+    """The step size is for the platform's GPU build, whatever it is called; one that does not
+    fit is tried again at the default step, still on Metal."""
+    fakes = FakeEngines(gpus=["MTL0"], gpu_step_limit=2048)
+    m, c = setup(tmp_path, fakes, gpu_build=Build.METAL, step_fn=lambda _model: 4096)
+    (tmp_path / "llama" / "metal").mkdir()
+    (tmp_path / "llama" / "metal" / EXE).write_bytes(b"")
+
+    async def body() -> None:
+        await m.ensure()
+        assert list(zip(fakes.started, fakes.steps, strict=True)) == [
+            ("metal", 4096),
+            ("metal", 512),
+        ]
+        assert c.engine_build == "metal" and not c.engine_cpu_fallback
+
+    run(fakes, m, body)
+
+
+def test_the_gpu_build_comes_from_the_platform_layer(tmp_path: Path) -> None:
+    from aios_common import platforms
+
+    m, _ = setup(tmp_path, FakeEngines(), gpu_build=None)
+    assert m.gpu_build == platforms.current().gpu_build
+
+
+def test_devices_share_the_system_memory_where_the_platform_says_so() -> None:
+    # macOS (ADR 0023): the chip's graphics use the system memory, so its free memory must not
+    # be counted on top of the computer's. The platform layer says so, not the device's name.
+    listing = "Available devices:\n  MTL0: Apple M2 Pro (21845 MiB, 21844 MiB free)\n"
+    assert parse_devices(listing, shares_memory=True) == [Device("MTL0", 21845, 21844, True)]
+    assert parse_devices(listing) == [Device("MTL0", 21845, 21844, None)]  # unknown elsewhere
+    assert MacOSPlatform.gpu_shares_memory is True and WindowsPlatform.gpu_shares_memory is None

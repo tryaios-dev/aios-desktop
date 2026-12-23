@@ -43,7 +43,7 @@ from aios_common.platforms.network_logs import (
     Lookup,
     NetworkLogs,
 )
-from aios_common.platforms.windows_network_logs import (
+from aios_common.platforms.windows.network_logs import (
     ADMIN_SCRIPT,
     LOGS_SCRIPT,
     parse_logs,
@@ -290,8 +290,10 @@ def test_the_record_of_changes_counts_as_off_when_odd() -> None:
 )
 def test_the_version_2_files_ship_as_plain_ascii_files(script: Path) -> None:
     script.read_bytes().decode("ascii")  # Windows PowerShell 5.1 reads no-BOM files as ANSI
-    spec = Path(__file__).resolve().parents[3] / "build" / "pyinstaller" / "backend.spec"
-    assert '"platforms/*.ps1", "platforms/*.xml"' in spec.read_text(encoding="utf-8")
+    spec = Path(__file__).resolve().parents[3] / "build" / "backend" / "backend.spec"
+    assert '"platforms/windows/*.ps1", "platforms/windows/*.xml"' in spec.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_r7_administrator_mode_clears_no_log_and_runs_nothing_afterwards() -> None:
@@ -434,7 +436,7 @@ def test_the_logs_script_reads_no_account_name() -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="runs Windows PowerShell")
 def test_the_logs_script_answers_on_windows() -> None:
     """The real script on the CI runner: each log is read, or says why not."""
-    from aios_common.platforms.windows_network import run_powershell
+    from aios_common.platforms.windows.network import run_powershell
 
     raw, _ = run_powershell(json.dumps({"max": 5}), threading.Event(), script=LOGS_SCRIPT)
     assert raw is not None
@@ -651,7 +653,7 @@ def test_the_platform_base_has_no_administrator_mode() -> None:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="reads the registry")
 def test_the_windows_record_is_off_when_there_is_none() -> None:
-    from aios_common.platforms.windows_network_logs import WindowsNetworkLogs
+    from aios_common.platforms.windows.network_logs import WindowsNetworkLogs
 
     out = WindowsNetworkLogs("SOFTWARE\\AIOS\\NoSuchRecordForTests").read({}, threading.Event())
     assert {u.reason for u in out.unchecked} == {"not_on"}

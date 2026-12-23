@@ -100,12 +100,13 @@ def test_ipc_32_environment_is_built_from_scratch(tmp_path: Path, monkeypatch) -
     monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
     monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "programdata"))
     env = minimal_env(tmp_path / "engine", tmp_path / "tmp")
-    expected = (
-        {"SystemRoot", "PATH", "TEMP", "TMP"}
-        if sys.platform == "win32"
-        # Linux (requirements section 03): the engine's own folder and a private home.
-        else {"PATH", "LD_LIBRARY_PATH", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"}
-    )
+    # Linux (requirements section 03) and macOS: a private home. Only Linux names the engine's
+    # folder for its libraries; on macOS the programs find them by their own rpath.
+    private_home = {"PATH", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"}
+    expected = {
+        "win32": {"SystemRoot", "PATH", "TEMP", "TMP"},
+        "darwin": private_home,
+    }.get(sys.platform, private_home | {"LD_LIBRARY_PATH"})
     assert set(env) == expected
     assert str(tmp_path / "engine") in env["PATH"]
 

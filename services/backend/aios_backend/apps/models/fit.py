@@ -5,8 +5,11 @@ Pure logic, the same on every OS; the hardware comes from the platform layer and
 
 1. Budget. Graphics card: the free memory llama-server reports, minus the 1 GiB it keeps free
    itself (``--fit``). Built-in graphics share system memory and count as no card. System
-   memory: what Windows can use, minus room for Windows, other programs and AIOS. Installed
-   memory is only for the 8 GB minimum.
+   memory: what the OS can use, minus room for the OS, other programs and AIOS. Installed
+   memory is only for the 8 GB minimum. Unified memory (Apple silicon) is one budget, so nothing
+   is counted twice: the whole model must fit the system memory budget. Of it, the graphics
+   processor may use what the OS allows (the free memory the engine reports). What fits there
+   runs on it, and the rest of the layers run on the processor.
 2. Fit. Fully on the card; split (a mixture-of-experts model moves its experts to system
    memory first, any other model moves whole layers); only on the processor; or it does not
    fit. System memory is only needed for what is not on the card.
@@ -100,6 +103,9 @@ class Machine:
     card_free_bytes: int  # free memory on the graphics card the engine uses; 0 = none
     card_gbs: float | None  # the card's peak bandwidth
     card_total_bytes: int = 0  # the card's memory; 0 if not known (then its free memory counts)
+    # The graphics processor shares the system memory (Apple silicon): card and system memory
+    # are one budget, not two.
+    unified: bool = False
 
     @property
     def card_bytes(self) -> int:
@@ -113,7 +119,7 @@ class Measured:
 
     entry_id: str
     tokens_per_second: float
-    build: str  # cpu | vulkan
+    build: str  # cpu | vulkan | metal
     prompt_tokens_per_second: float | None = None  # reading the prompt; None if not measured
 
 
@@ -170,7 +176,24 @@ def _placement(
     dense, expert_read = _active(entry)
     expert = entry.size_bytes - dense
     share = entry.expert_share_per_token
+    on_processor = per_token * PROCESSOR_CACHE_FACTOR * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES
 
+    if m.unified:
+        # One budget: the whole model and its context must fit the system memory. Of it, the
+        # graphics processor may use what the OS allows (``card``); llama-server's --fit puts as
+        # many layers there as fit and runs the rest on the processor, as on a card. A bigger
+        # step's buffers come out of the same budget.
+        if entry.size_bytes + fixed + step_bytes > memory:
+            return None, "memory", 0.0, 0.0
+        if entry.size_bytes + fixed <= card:
+            return "card", None, dense + expert_read, 0.0
+        if card > fixed:
+            layers = (card - fixed) / entry.size_bytes
+            active = dense + expert_read
+            return "split", None, layers * active, (1 - layers) * active
+        if entry.size_bytes + on_processor > memory:  # the CPU build's bigger cache
+            return None, "memory", 0.0, 0.0
+        return "processor", None, 0.0, dense + expert_read
     if entry.size_bytes + fixed <= card:
         return "card", None, dense + expert_read, 0.0
     if card > fixed and expert and dense + fixed <= card:
@@ -185,7 +208,6 @@ def _placement(
             return None, "memory", 0.0, 0.0
         active = dense + expert_read
         return "split", None, layers * active, (1 - layers) * active
-    on_processor = per_token * PROCESSOR_CACHE_FACTOR * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES
     if entry.size_bytes + on_processor > memory:
         return None, "memory", 0.0, 0.0
     return "processor", None, 0.0, dense + expert_read
@@ -307,7 +329,7 @@ def estimate(
         x = found.get(test.entry_id)
         if x is None or x.runs_on is None:
             continue
-        if test.build == "vulkan" or x.runs_on == "processor":
+        if test.build != "cpu" or x.runs_on == "processor":  # a GPU build: Vulkan or Metal
             found[x.entry.id] = replace(x, tokens_per_second=test.tokens_per_second, measured=True)
     return list(found.values())
 

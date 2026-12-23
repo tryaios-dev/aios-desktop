@@ -29,7 +29,8 @@ export function AppLayout() {
     setMenuOpen(false)
   }, [location.pathname])
 
-  // Global shortcuts: ⌘K search, ⌘, settings, ⌘\ toggle sidebar.
+  // Global shortcuts, with Ctrl or Command: K search, comma settings, backslash toggles the sidebar
+  // (the labels the screens show are platform.keys).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey

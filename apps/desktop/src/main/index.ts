@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, Menu } from "electron";
 import { startBackend, stopBackend } from "./backend/spawn.js";
 import { registerIpc } from "./ipc/index.js";
 import { currentPlatform, UNSUPPORTED_MESSAGE } from "./platform/index.js";
@@ -7,9 +7,14 @@ import { createMainWindow, createStartupWindow } from "./window.js";
 import { initUpdater } from "./updater.js";
 import { configureLogFile, log } from "./logging.js";
 import { disableBackgroundNetworking } from "./chromium.js";
+import { isTestBuild, TEST_BUILD_NOTICE } from "./testBuild.js";
+import { stopBackendBeforeQuit } from "./quit.js";
 
 // Before anything else: no Chromium traffic of its own (C-01, AC-21).
 disableBackgroundNetworking(app.commandLine);
+// Electron's own folder, where the OS needs one apart from the AIOS data folder (before ready).
+const userData = currentPlatform().userDataDir();
+if (userData) app.setPath("userData", userData);
 
 // A second launch only wakes the running copy (second-instance below) and exits. app.quit() is
 // not immediate, so it must not reach the start-up below: that would flash "Starting AIOS…"
@@ -38,8 +43,10 @@ app.on("second-instance", () => {
 app.whenReady().then(async () => {
   if (!primary) return;
   // The installed app runs only on an OS AIOS ships for. Development builds may run elsewhere so
-  // the code can be worked on, but they are never shipped.
-  if (app.isPackaged && !currentPlatform().shipped) {
+  // the code can be worked on, and so may a test build of a port (ADR 0023), which says so at
+  // every start.
+  const testBuild = app.isPackaged && !currentPlatform().shipped;
+  if (testBuild && !isTestBuild()) {
     dialog.showErrorBox("AIOS", UNSUPPORTED_MESSAGE);
     app.quit();
     return;
@@ -47,6 +54,12 @@ app.whenReady().then(async () => {
   // Only after that check: a refused start leaves no folder behind (B14).
   const logs = currentPlatform().logsDir(app.isPackaged);
   if (logs) configureLogFile(logs);
+  const menu = currentPlatform().applicationMenu();
+  if (menu) Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+  if (testBuild) {
+    log("app.test_build", { component: "main" });
+    await dialog.showMessageBox({ type: "warning", title: "AIOS", ...TEST_BUILD_NOTICE, buttons: ["OK"] });
+  }
   const backend = await runStartup({
     showStarting: () => void showStarting(),
     startBackend: () => startBackend(),
@@ -119,3 +132,17 @@ app.on("window-all-closed", async () => {
   await stopBackend();
   app.quit();
 });
+
+// Quitting from the menu (Cmd+Q on macOS) or through app.quit() does not close the windows
+// first, so window-all-closed never runs: the backend is stopped here as well, and the app waits
+// for it, so nothing the backend started outlives the app (no kill-on-close job on POSIX yet).
+app.on(
+  "will-quit",
+  stopBackendBeforeQuit({
+    stopBackend,
+    markQuitting: () => {
+      quitting = true;
+    },
+    quit: () => app.quit(),
+  }),
+);

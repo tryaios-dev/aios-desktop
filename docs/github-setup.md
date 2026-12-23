@@ -20,9 +20,11 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
    ```
    This creates the ruleset `protect-main`: no direct pushes or force-pushes, pull request with one
    approval, **code-owner review required**, conversations resolved, and all CI jobs green
-   (`py-lint`, `py-unit` ×3, `ts-lint`, `ts-unit` ×3, `e2e` ×3, `llama-linux` ×2, `llama-windows` ×2,
-   `whisper-linux` ×2, `whisper-windows` ×2, `package-linux`, `deb-install` ×2, `package-windows`,
-   `audit`, `workflow-lint`), with the branch up to date with `main` before it merges.
+   (`py-lint`, `py-unit` ×3, `ts-lint`, `ts-unit` ×3, `e2e` ×3, `win-x64 engines` and
+   `linux-x64 engines` for `llama` and `whisper`, `cpu` and `vulkan` (×8), `linux-x64 package / build`,
+   `deb-install` ×2, `win-x64 package / build`, the `target` job of each of those four callers
+   (×4; a failed one would skip the build and count as passed), `audit`, `workflow-lint`), with the
+   branch up to date with `main` before it merges.
    The same can be done by hand under Settings → Rules → Rulesets.
    **Re-apply the script whenever `tools/github/main-ruleset.json` changes** (a CI job is added or
    renamed): GitHub only reads the file when the script runs. A required check that no job reports
@@ -61,11 +63,13 @@ Settings that cannot live in the repository. Do once, as an organisation owner o
   or the deputy approves.
 - **B-02 step one**: open a PR that breaks a test. `py-unit (ubuntu-24.04)`,
   `py-unit (ubuntu-26.04)` and `py-unit (windows-latest)` go red and the PR cannot merge.
-- **B-02 step two**: the `package-windows` job uploads the artefact `aios-windows-unsigned` with
+- **B-02 step two**: the `win-x64 package` job uploads the artefact `aios-win-x64-unsigned` with
   `backend.exe` and `AIOS Setup x.y.z.exe` (kept 14 days).
 - **B-02 lock files**: add a dependency to a `pyproject.toml` or `package.json` without relocking;
   `py-lint` (`uv lock --check`) or `pnpm install --frozen-lockfile` fails.
-- **B-04**: push a tag `v0.1.0`. `release.yml` signs backend.exe, both llama-server builds, the Electron
-  files and the installer, then `verify-signatures.ps1` fails the job on any unsigned PE file.
+- **B-04**: push a tag `v0.1.0`. `release.yml` builds with the same workflows as CI (`engines.yml`,
+  then `package.yml` with signing on): it signs backend.exe, the evidence writer, every llama-server
+  and whisper-server build, the Electron files and the installer, then `verify-signatures.ps1` fails
+  the job on any unsigned PE file.
 - **B-05**: the release run carries `build/out/sbom/aios-sbom.cdx.json`; the `audit` job is green or
   every finding is in `docs/security/dependency-exceptions.json`.

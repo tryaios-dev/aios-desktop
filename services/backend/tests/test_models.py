@@ -416,3 +416,30 @@ def test_the_latest_speed_test_on_each_build_is_kept(db: Database) -> None:
             ("vulkan", 40.0),
             ("cpu", 6.0),
         ]
+
+
+def test_the_latest_metal_speed_test_is_kept_too(db: Database) -> None:
+    """On Apple silicon the GPU build is Metal: its speed test calibrates the fit like Vulkan's."""
+    from datetime import UTC, datetime
+
+    from aios_backend.apps.models import repository as repo
+    from aios_backend.apps.models.models import Benchmark
+
+    with db.session() as session:
+        for build, tps in (("metal", 30.0), ("cpu", 6.0), ("metal", 35.0)):
+            repo.add(
+                session,
+                Benchmark(
+                    model_id=SMALL,
+                    engine_build=build,
+                    tokens_per_second=tps,
+                    time_to_first_token_ms=500,
+                    run_at=datetime.now(UTC),
+                ),  # fmt: skip
+            )
+        session.flush()
+        found = repo.latest_benchmark_per_build(session)
+        assert [(b.engine_build, b.tokens_per_second) for b in found] == [
+            ("cpu", 6.0),
+            ("metal", 35.0),
+        ]
