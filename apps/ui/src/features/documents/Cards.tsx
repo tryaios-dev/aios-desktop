@@ -874,7 +874,9 @@ export function NoticeCard({ notice }: { notice: DocumentNotice }) {
               variant="secondary"
               onClick={() => {
                 clear(notice.conversationId)
-                void api.conversations.send(notice.conversationId, notice.question)
+                // Answered with what the request had: Use my knowledge, the chosen documents, the files.
+                const { knowledge_ids, knowledge_mode, attachment_ids } = notice.input
+                void api.conversations.send(notice.conversationId, notice.question, knowledge_ids ?? [], false, knowledge_mode, attachment_ids ?? [])
               }}
             >
               Answer normally

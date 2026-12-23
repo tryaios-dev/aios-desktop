@@ -28,7 +28,7 @@ export interface Planning {
 /** A card the window shows in place of a plan (C15, B9 failure) or under a card (C14). */
 export type DocumentNotice =
   | { kind: 'local_only'; conversationId: string; question: string; input: DocumentPlanInput; at: string }
-  | { kind: 'plan_failed'; conversationId: string; question: string; at: string }
+  | { kind: 'plan_failed'; conversationId: string; question: string; input: DocumentPlanInput; at: string }
   | { kind: 'limit'; conversationId: string; documentId: string }
 
 export interface Running {
@@ -295,7 +295,7 @@ export async function planDocument(conversation: Conversation, text: string, inp
       return { handled: true, ok: false, keepText: true }
     }
     if (code === 'plan_unavailable') {
-      patch('notices', conversationId, { kind: 'plan_failed', conversationId, question: text, at: new Date().toISOString() })
+      patch('notices', conversationId, { kind: 'plan_failed', conversationId, question: text, input: { ...input, text }, at: new Date().toISOString() })
       return { handled: true, ok: true }
     }
     if (code === 'busy') {

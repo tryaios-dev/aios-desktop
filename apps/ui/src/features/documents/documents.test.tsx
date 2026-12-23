@@ -6,11 +6,12 @@ import { TooltipProvider } from '@/components/ui/overlays'
 import { describeEvent } from '@/lib/activity'
 import { sentenceParts } from '@/features/activity/activityMeta'
 import type { EvidenceEvent, Message } from '@/lib/types'
-import { DeletedLine, DocumentCard, PlanCard, VersionMenu, changedWords } from './Cards'
+import { DeletedLine, DocumentCard, NoticeCard, PlanCard, VersionMenu, changedWords } from './Cards'
 import { DocumentView } from './DocumentView'
 import { CreateDocumentButton, SaveAsMenu, hasTable } from './Menus'
 import { bridge } from '@/bridge'
 import { refreshConversations, refreshProjects } from '@/bridge/live'
+import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { askForDocument, changeDocument, planDocument, useDocuments } from './store'
 import { useKnowledgeUse } from '@/features/chat/knowledgeUse'
@@ -228,6 +229,18 @@ describe('Documents as output', () => {
     await planDocument(conversation, 'Write a report', { knowledge_ids: ['k1'], knowledge_mode: 'chosen' })
     expect(estimate).not.toHaveBeenCalled()
     expect(useDocuments.getState().notices.c1?.kind).toBe('local_only')
+  })
+
+  it('B9: Answer normally, when no plan came, answers with the documents and files the request had', async () => {
+    vi.spyOn(bridge().documents, 'plan').mockRejectedValue(new Error('plan_unavailable'))
+    const conversation = { id: 'c1', project_id: 'p1', current_provider: 'local' } as never
+    await planDocument(conversation, 'Write a report', { knowledge_ids: ['k1'], knowledge_mode: 'chosen', attachment_ids: ['f1'] })
+    const notice = useDocuments.getState().notices.c1
+    expect(notice?.kind).toBe('plan_failed')
+    const send = vi.spyOn(api.conversations, 'send').mockResolvedValue({ ok: true })
+    show(<NoticeCard notice={notice!} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Answer normally' }))
+    expect(send).toHaveBeenCalledWith('c1', 'Write a report', ['k1'], false, 'chosen', ['f1'])
   })
 
   it('F4: the question keeps the documents it was asked with once the plan is there', async () => {
