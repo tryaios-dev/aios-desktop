@@ -8,6 +8,7 @@ import { CATALOGUE } from '@/data/catalogue'
 import { formatBytes, pluralise } from './format'
 import { sizeWord } from './words'
 import { useExtras } from './extras'
+import { levelLabel, levelRank } from '@/components/ui/chips'
 
 export type ActivityKind = 'questions' | 'knowledge' | 'models' | 'extending' | 'projects' | 'safety' | 'sharing' | 'system'
 
@@ -67,10 +68,12 @@ function modelNameByDigest(digest: string | undefined, installed: InstalledModel
   return m ? `${sizeWord(m.tier)} · ${m.name}` : null
 }
 
-/** Sensitivity labels are written the way the chips show them: Restricted, Internal, Public. */
+/** Sensitivity labels are written the way the chips show them: Sensitive (stored as restricted, Security levels D7), Internal, Public. */
+const CLASS_WORDS: Record<string, string> = { restricted: 'Sensitive', internal: 'Internal', public: 'Public' }
+
 function labelWord(value: unknown): string {
   const v = String(value ?? '')
-  return v ? v.charAt(0).toUpperCase() + v.slice(1) : 'a new one'
+  return CLASS_WORDS[v] ?? (v ? v.charAt(0).toUpperCase() + v.slice(1) : 'a new one')
 }
 
 /**
@@ -281,6 +284,14 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
     }
     case 'knowledge_saved_edited':
       return { ...base, kind: 'knowledge', what: 'Edited a saved result in your secure knowledge' }
+    case 'knowledge_level_changed': {
+      // Security levels R15: levels and a count, never a name.
+      const docs = typeof p.documents === 'number' ? p.documents : 0
+      const raised = levelRank(String(p.to)) > levelRank(String(p.from))
+      const where = p.scope === 'document' ? 'a document' : `a collection of ${pluralise(docs, 'document')}`
+      const who = p.by === 'aios' ? 'AIOS' : undefined
+      return { ...base, kind: 'knowledge', ...(who ? { who } : {}), what: `${raised ? 'Raised' : 'Lowered'} the security level of ${where} from ${levelLabel(p.from)} to ${levelLabel(p.to)}` }
+    }
     case 'skill_installed': {
       const s = skillOf(p)
       return { ...base, kind: 'extending', what: `Added the skill ${s ? `\u201c${s.name}\u201d` : ''} to your AI. AIOS checked it first`.replace('  ', ' '), about: s?.publisher }

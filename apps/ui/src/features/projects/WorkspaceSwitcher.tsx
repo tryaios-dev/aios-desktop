@@ -172,7 +172,7 @@ export function CreateWorkspaceDialog({ open, onOpenChange }: { open: boolean; o
             maxLength={80}
             autoComplete="off"
           />
-          <Hint>Restricted, like every new project. You can add more projects later.</Hint>
+          <Hint>Sensitive, like every new project. You can add more projects later.</Hint>
         </div>
         <button type="submit" hidden />
       </form>

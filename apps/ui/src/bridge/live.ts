@@ -87,6 +87,10 @@ const MESSAGES: Record<string, string> = {
   model_not_found: "That AI model is not installed.",
   catalogue_entry_not_found: "That AI model is not in the list.",
   confirmation_required: "This needs your confirmation first.",
+  // Security levels (v1.0)
+  level_not_allowed: "That security level cannot be chosen here.",
+  below_collection: "A document is never below its collection. To lower documents, lower the collection.",
+  collection_not_found: "That collection is no longer in My secure knowledge.",
   company_provider_disabled: "The company server is not available on this installation.",
   no_model: "No AI model is installed yet. Add one in AI models.",
   model_missing: "No installed AI model can answer. Add one in AI models.",
@@ -411,6 +415,8 @@ export function toKnowledgeDoc(d: LiveKnowledgeDoc): KnowledgeDoc {
     parts_read: d.parts_read ?? undefined,
     parts: d.parts ?? undefined,
     saved: d.saved ?? undefined,
+    level: d.level ?? undefined,
+    own_level: d.own_level ?? null,
   };
 }
 

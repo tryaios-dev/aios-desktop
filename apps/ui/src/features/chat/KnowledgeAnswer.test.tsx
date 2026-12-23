@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerKnowledge } from '@aios/bridge-contract'
-import { coverageLine, notFoundLine, shownSources, suggestionsOf } from './KnowledgeAnswer'
+import { coverageLine, notFoundLine, sendAlongOf, shownSources, suggestionsOf } from './KnowledgeAnswer'
+
+describe('Send this answer too (Security levels F10, R11)', () => {
+  const stays = { kind: 'stays', line: 'This answer is SECRET, so it stays on this computer.' }
+  it('is offered only when the backend says the level allows the model', () => {
+    expect(sendAlongOf({ kind: 'answer', used: true, level: 'restricted', may_add: true }, false)).toEqual({ kind: 'choice', added: false })
+    expect(sendAlongOf({ kind: 'answer', used: true, level: 'secret', may_add: false }, false)).toEqual(stays)
+  })
+
+  it('is not offered when the backend says nothing about it (fails closed)', () => {
+    expect(sendAlongOf({ kind: 'answer', used: true, level: 'secret' }, false)).toEqual(stays)
+  })
+
+  it('says the answer stays when a source was raised after it was sent (T8, R10)', () => {
+    expect(sendAlongOf({ kind: 'answer', used: true, level: 'secret', may_add: false, added: true }, true)).toEqual(stays)
+  })
+
+  it('keeps the choice for an answer with no level (files of the conversation)', () => {
+    expect(sendAlongOf({ kind: 'chosen', used: true }, true)).toEqual({ kind: 'choice', added: true })
+  })
+})
 
 describe('answers from My secure knowledge', () => {
   it('say how much of the library was searched (whole-library F8)', () => {

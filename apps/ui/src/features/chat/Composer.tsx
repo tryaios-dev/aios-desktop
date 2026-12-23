@@ -414,7 +414,10 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
             />
           )}
           {!disabled && <FileChips conversationId={conversation.id} />}
-          {!isCompany && !disabled && <KnowledgeChips conversationId={conversation.id} />}
+          {/* Shown on another model too (Security levels F7, C8): each chosen document then says it
+              stays on this computer, and Answer on this computer is offered. Nothing is sent: the
+              send leaves knowledge_ids out when the conversation is not on this computer. */}
+          {!disabled && <KnowledgeChips conversationId={conversation.id} />}
           <AutoHeight>
             {dictation.phase !== 'idle' && <VoicePanel dictation={dictation} className="animate-fade" />}
             {transcribing && <RecordingPanel job={recording} className="animate-fade" />}

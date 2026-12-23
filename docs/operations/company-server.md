@@ -62,6 +62,7 @@ Exactly these fields; anything else keeps Company off.
 | `company_model_name` | The id `GET /v1/models` lists |
 | `company_context_tokens` | Optional, default 16384: the context one conversation may use on the server (llama-server: `-c` divided by `-np`) |
 | `prompt_masking` | Optional. `false` switches prompt masking off for linked third-party AI models (Claude, ChatGPT, ...) on this computer; anything else, or no field, keeps it on. It does not affect the company server, which is never masked. This is the only way to switch the whole feature off; single categories are in Settings. |
+| `knowledge_lowest_level` | Optional. The organisation's lowest security level in My secure knowledge (Security levels R14): `top_secret`, `secret`, `confidential`, `restricted` or `general_release`. Lower levels cannot be chosen, and collections stored below it count as this level and show a lock. A value AIOS cannot read counts as `secret`. No field, or `null`: no lowest level. Read at start: restart AIOS after changing it. It does not switch Company on, and it can be the only field in the file. |
 
 ### company.json, with the CLI
 

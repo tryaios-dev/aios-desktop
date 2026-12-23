@@ -43,7 +43,7 @@ import { askAllowOnce } from './allowOnce'
 import { searchFirst, searchesItself } from './webSearch'
 import { kindOf } from '@/data/knowledge'
 import type { KnowledgeMode } from '@/features/chat/knowledgeUse'
-import type { AddedChatFiles, ChatFile, KnowledgeCheck, KnowledgeCollectionInfo, LibraryProgress, SearchModel } from '@aios/bridge-contract'
+import type { AddedChatFiles, ChatFile, KnowledgeCheck, KnowledgeCollectionInfo, LibraryProgress, SearchModel, SecurityLevel, SecurityLevels } from '@aios/bridge-contract'
 import type {
   BackupResult,
   Classification,
@@ -1049,6 +1049,37 @@ export const api = {
       } catch (err) {
         reportFailure(err, 'Not changed')
         return null
+      }
+    },
+    /** Security levels: the five levels for the picker, and which can be chosen (F1, F13, C19). */
+    levels: async (): Promise<SecurityLevels | null> => {
+      try {
+        return await bridge().knowledge.levels()
+      } catch {
+        return null
+      }
+    },
+    /** A collection's level (F2, F3): raising at once, lowering after the window asked. */
+    setCollectionLevel: async (name: string, level: SecurityLevel, confirmed = false): Promise<KnowledgeCollectionInfo[] | null> => {
+      try {
+        const out = await bridge().knowledge.setCollectionLevel(name, level, confirmed)
+        // The lists follow in the background: the window does not wait for Activity to reload.
+        void Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        return out
+      } catch (err) {
+        reportFailure(err, 'Security level not changed')
+        return null
+      }
+    },
+    /** Raise one document above its collection, or put it back with null (F5, R13). */
+    setDocLevel: async (id: string, level: SecurityLevel | null, confirmed = false): Promise<boolean> => {
+      try {
+        await bridge().knowledge.setDocLevel(id, level, confirmed)
+        void Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        return true
+      } catch (err) {
+        reportFailure(err, 'Security level not changed')
+        return false
       }
     },
     /** Save to my knowledge (v1.1): what the save window shows. The local AI writes the summary;

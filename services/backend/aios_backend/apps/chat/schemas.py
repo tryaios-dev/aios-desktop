@@ -85,6 +85,8 @@ class SourceOut(BaseModel):
     date_kind: str | None = None
     # The document's kind: "Saved result" for a saved conversation or answer (v1.1 F21).
     kind: str | None = None
+    # Its security level as it is now (Security levels C6: each source shows its own level).
+    level: str | None = None
 
 
 class MessageOut(BaseModel):

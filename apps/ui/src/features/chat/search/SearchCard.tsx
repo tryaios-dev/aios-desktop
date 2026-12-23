@@ -100,7 +100,7 @@ function CheckWords({ card, restricted, linkedModel }: { card: WebSearchCard; re
         <p className="mt-2.5 flex items-start gap-1.5 rounded-md bg-green-wash px-2.5 py-1.5 text-xs leading-4.5 text-green-dark">
           <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
           <span>
-            <span className="font-medium">Restricted.</span> Nothing from this project goes with the search: no documents, no earlier messages, not your question. Only the words below.
+            <span className="font-medium">Sensitive.</span> Nothing from this project goes with the search: no documents, no earlier messages, not your question. Only the words below.
           </span>
         </p>
       )}

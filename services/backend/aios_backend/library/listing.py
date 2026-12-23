@@ -155,6 +155,8 @@ def summary_text(session: Session, where: Scope, cover: Coverage) -> tuple[str, 
         .group_by(KnowledgeDoc.collection)
         .order_by(KnowledgeDoc.collection)
     )
+    if where.off_docs:  # TOP SECRET documents of a collection are left out too (R5)
+        stmt = stmt.where(KnowledgeDoc.id.not_in(where.off_docs))
     rows = [(c, int(n), int(g)) for c, n, g in session.execute(stmt).all() if where.allows(c)]
     made = {s.collection: s for s in session.scalars(select(KnowledgeCollectionSummary))}
     if cover.total == 0:
@@ -176,6 +178,7 @@ def summary_text(session: Session, where: Scope, cover: Coverage) -> tuple[str, 
                     KnowledgeDoc.collection == collection,
                     KnowledgeDoc.status == "ready",
                     KnowledgeDoc.gist.is_not(None),
+                    KnowledgeDoc.id.not_in(where.off_docs),
                 )
                 .order_by(KnowledgeDoc.name)
                 .limit(5)
@@ -198,15 +201,20 @@ def choice_text(labels: Sequence[str]) -> str:
 
 def count_text(session: Session, where: Scope, cover: Coverage) -> str:
     """How many documents the whole library holds, by collection, from the catalogue (R7). A
-    collection left out of automatic use is counted too, and said to be left out."""
-    from aios_backend.library.search import coverage
+    collection left out of automatic use is counted too, and said to be left out. TOP SECRET
+    is neither counted nor named (Security levels R5)."""
+    from aios_backend.library.search import coverage, listable
 
-    whole = coverage(session, Scope())
-    rows = session.execute(
+    shown = listable(session)
+    whole = coverage(session, shown)
+    stmt = (
         select(KnowledgeDoc.collection, func.count())
         .group_by(KnowledgeDoc.collection)
         .order_by(func.count().desc(), KnowledgeDoc.collection)
-    ).all()
+    )
+    if shown.off_docs:
+        stmt = stmt.where(KnowledgeDoc.id.not_in(shown.off_docs))
+    rows = [(c, n) for c, n in session.execute(stmt).all() if shown.allows(c)]
     head = (
         f"My secure knowledge holds **{whole.total}** document{'s' if whole.total != 1 else ''}: "
         f"{whole.ready} ready, {whole.waiting} still being read, {whole.failed} could not be read."

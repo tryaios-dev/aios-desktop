@@ -7,11 +7,14 @@ from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.schemas import (
     AddFilesIn,
     AddFolderIn,
+    CollectionLevelIn,
     CollectionOut,
     CollectionScopeIn,
+    DocLevelIn,
     DocTextOut,
     FolderPreviewOut,
     KnowledgeDocOut,
+    LevelsOut,
     LibraryProgressOut,
     SavedDraftIn,
     SavedDraftOut,
@@ -73,6 +76,27 @@ def collections(session: DbSession) -> list[CollectionOut]:
 )
 def set_auto_use(body: CollectionScopeIn, session: DbSession) -> list[CollectionOut]:
     return service.set_auto_use(session, body.name, body.auto_use)
+
+
+@router.get("/knowledge/levels", summary="The five security levels, and which can be chosen")
+def security_levels() -> LevelsOut:
+    return service.levels_out()
+
+
+@router.put(
+    "/knowledge/collections/level",
+    summary="Set a collection's security level; lowering needs the window's confirmation",
+)
+def set_collection_level(body: CollectionLevelIn, session: DbSession) -> list[CollectionOut]:
+    return service.set_collection_level(session, body.name, body.level, body.confirmed)
+
+
+@router.put(
+    "/knowledge/documents/{doc_id}/level",
+    summary="Raise one document above its collection, or put it back (null)",
+)
+def set_doc_level(doc_id: str, body: DocLevelIn, session: DbSession) -> KnowledgeDocOut:
+    return service.set_doc_level(session, doc_id, body.level, body.confirmed)
 
 
 @router.post("/knowledge", summary="Copy files in to be read; originals are never changed")

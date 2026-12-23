@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { errorCode, type DocumentFileType, type DocumentSaved, type WrittenDocument } from '@aios/bridge-contract'
+import { errorCode, type DocumentFileType, type DocumentSaved, type SecurityLevel, type WrittenDocument } from '@aios/bridge-contract'
 import { bridge } from '@/bridge'
 import { messageFor, refreshEvents } from '@/bridge/live'
 import { useStore } from '@/lib/store'
@@ -10,21 +10,27 @@ import { answerHtml, documentHtml } from './print'
 
 /**
  * Save as (F1) and Save a copy (F8): the system's save window, then the file, written by the
- * backend where the person chose (B14). A Restricted project asks first (C19). Nothing here is
+ * backend where the person chose (B14). A Sensitive project asks first (C19), and so does material
+ * at CONFIDENTIAL or above (Security levels F12). Nothing here is
  * AI: the file is built from what is on screen.
  */
 
-interface Question {
+export interface Question {
   project: string
+  /** A Sensitive project (C19); otherwise the material's level asks (Security levels F12, B11). */
+  sensitive: boolean
+  level: SecurityLevel | null
+  /** Save as for an answer (F1), Save a copy for a document (F8). */
+  action: 'save_as' | 'copy'
   resolve: (yes: boolean) => void
 }
 
-/** The Restricted question (C19), shown by DocumentDialogs. */
+/** The question before a copy leaves AIOS (C19, Security levels F12), shown by DocumentDialogs. */
 export const useSaveQuestion = create<{ question: Question | null }>(() => ({ question: null }))
 
-function askRestricted(project: string): Promise<boolean> {
+function askRestricted(project: string, sensitive: boolean, level: SecurityLevel | null, action: Question['action']): Promise<boolean> {
   useSaveQuestion.getState().question?.resolve(false)
-  return new Promise((resolve) => useSaveQuestion.setState({ question: { project, resolve } }))
+  return new Promise((resolve) => useSaveQuestion.setState({ question: { project, sensitive, level, action, resolve } }))
 }
 
 export function answerRestricted(yes: boolean): void {
@@ -83,8 +89,8 @@ export async function saveAnswer(message: Message, fileType: DocumentFileType): 
     return
   }
   let confirmed = false
-  if (target.restricted) {
-    confirmed = await askRestricted(projectName(message.conversation_id))
+  if (target.restricted || target.asks_first) {
+    confirmed = await askRestricted(projectName(message.conversation_id), target.restricted, target.level ?? null, 'save_as')
     if (!confirmed) return
   }
   try {
@@ -122,8 +128,8 @@ export async function saveCopy(doc: WrittenDocument, fileType?: DocumentFileType
     return
   }
   let confirmed = false
-  if (target.restricted) {
-    confirmed = await askRestricted(projectName(doc.conversation_id))
+  if (target.restricted || target.asks_first) {
+    confirmed = await askRestricted(projectName(doc.conversation_id), target.restricted, target.level ?? null, 'copy')
     if (!confirmed) return
   }
   try {

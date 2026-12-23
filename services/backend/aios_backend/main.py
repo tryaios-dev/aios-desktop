@@ -48,7 +48,7 @@ from aios_backend.errors import AppError
 from aios_backend.evidence import process as writer_process
 from aios_backend.evidence import pump
 from aios_backend.evidence.client import WriterClient
-from aios_backend.library import meaning
+from aios_backend.library import levels, meaning
 from aios_backend.local import LocalModels
 from aios_backend.media import MediaSource
 from aios_backend.origin import HuggingFaceOrigin
@@ -209,6 +209,8 @@ def create_app(
         c for c in settings.masking_locked if c in privacy_rules.SWITCHABLE
     )
     privacy_rules.ORG_HIDE = settings.masking_hide
+    # Security levels (R14): the organisation's lowest level, from operator.json.
+    levels.LOWEST = settings.knowledge_lowest_level
     components = Components()
     local_models: LocalModels | None = None
     engine = EngineManager(

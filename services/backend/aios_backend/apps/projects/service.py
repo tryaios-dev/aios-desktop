@@ -35,7 +35,9 @@ from aios_common.canonical import sha256_hex, utc_time
 from db.models import Conversation, Message, Project, Summary, Workspace
 
 CLASS_ORDER = {"restricted": 0, "internal": 1, "public": 2}
-LABEL = {"restricted": "Restricted", "internal": "Internal", "public": "Public"}
+# How a class reads on screen. The stored value ``restricted`` reads Sensitive (Security levels
+# D7, B17), so that RESTRICTED means one thing in AIOS: the level of My secure knowledge.
+LABEL = {"restricted": "Sensitive", "internal": "Internal", "public": "Public"}
 UNTITLED = "Untitled project"
 # The workspace made for projects that name none (first run, upgrades, older callers).
 FIRST_WORKSPACE = "My Workspace"

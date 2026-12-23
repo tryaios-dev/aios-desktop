@@ -28,9 +28,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Classification, EventType, EvidenceEvent } from '@/lib/types'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, pluralise } from '@/lib/format'
 import { shortHash } from '@/lib/hash'
-import { CLASS_META } from '@/components/ui/chips'
+import { CLASS_META, levelLabel } from '@/components/ui/chips'
 
 export interface EventMeta {
   label: string
@@ -67,6 +67,7 @@ export const EVENT_META: Record<EventType, EventMeta> = {
   knowledge_check_ended: { label: 'Knowledge check ended', icon: Database },
   knowledge_saved: { label: 'Knowledge saved', icon: Database },
   knowledge_saved_edited: { label: 'Saved result edited', icon: Database },
+  knowledge_level_changed: { label: 'Security level changed', icon: Database },
   file_added: { label: 'File added', icon: FileUp },
   document_created: { label: 'Document written', icon: FileText },
   document_changed: { label: 'Document changed', icon: FileText },
@@ -140,7 +141,7 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
     case 'model_deleted':
       return `${model ?? 'Model'} · removed from this computer`
     case 'project_created':
-      return `${project ?? 'Project removed'} · ${classLabel(p.classification) || 'Restricted'}${p.default === true ? ' · default project' : ''}`
+      return `${project ?? 'Project removed'} · ${classLabel(p.classification) || 'Sensitive'}${p.default === true ? ' · default project' : ''}`
     case 'project_reclassified': {
       const from = classLabel(p.from_class)
       const to = classLabel(p.to_class)
@@ -219,6 +220,9 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       return [str(p.kind), p.update ? 'update' : 'new', `${num(p.answers) ?? 0} answers kept`, `${num(p.documents) ?? 0} documents`, `${num(p.web_pages) ?? 0} web pages`, `summary by ${str(p.summary_by) ?? 'none'}`].filter(Boolean).join(' · ')
     case 'knowledge_saved_edited':
       return 'saved result edited'
+    case 'knowledge_level_changed':
+      // R15: the scope, the two levels, how many documents and who; no names.
+      return [str(p.scope), `${levelLabel(p.from)} → ${levelLabel(p.to)}`, pluralise(num(p.documents) ?? 0, 'document'), str(p.by) ? `by ${str(p.by)}` : ''].filter(Boolean).join(' · ')
     case 'file_added':
       return `${num(p.files) ?? 0} added · ${num(p.refused) ?? 0} refused`
     case 'file_used':

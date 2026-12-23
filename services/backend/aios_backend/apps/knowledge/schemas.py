@@ -5,6 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+# The five security levels (Security levels spec B2), strictest first.
+Level = Literal["top_secret", "secret", "confidential", "restricted", "general_release"]
+
 
 class SavedOriginOut(BaseModel):
     """Where a saved result came from, for its row in the library (v1.1 F20)."""
@@ -46,6 +49,10 @@ class KnowledgeDocOut(BaseModel):
     parts: int = 0
     # A saved conversation or answer (v1.1 F20): where it came from. None for other documents.
     saved: SavedOriginOut | None = None
+    # Security levels (F5, R3): the level that counts, and the document's own level when it was
+    # raised above its collection (None: Same as the collection).
+    level: Level = "secret"
+    own_level: Level | None = None
 
 
 class AddFilesIn(BaseModel):
@@ -90,6 +97,11 @@ class CollectionOut(BaseModel):
     ready: int
     auto_use: bool
     summary: str | None = None  # what it holds, written in the background (B11)
+    # Security levels (F1, F13, R14): the level that counts, the one the person gave it, and
+    # whether the organisation's lowest level holds it above that.
+    level: Level = "secret"
+    own_level: Level = "secret"
+    set_by_organisation: bool = False
 
 
 class CollectionScopeIn(BaseModel):
@@ -98,6 +110,39 @@ class CollectionScopeIn(BaseModel):
 
     name: str = Field(min_length=1, max_length=260)
     auto_use: bool
+
+
+class CollectionLevelIn(BaseModel):
+    """Set a collection's level (Security levels F2, F3, B12). Raising takes effect at once;
+    lowering needs ``confirmed``, set by the window after it asked (R12)."""
+
+    name: str = Field(min_length=1, max_length=260)
+    level: Level
+    confirmed: bool = False
+
+
+class DocLevelIn(BaseModel):
+    """Raise one document above its collection, or put it back (None: Same as the collection,
+    F5, R13). A lowering needs ``confirmed``."""
+
+    level: Level | None = None
+    confirmed: bool = False
+
+
+class LevelOut(BaseModel):
+    level: Level
+    label: str
+    words: str  # the one sentence of the picker (F1)
+    choosable: bool
+    why_not: str | None = None  # F13, C19: why it cannot be chosen
+
+
+class LevelsOut(BaseModel):
+    """The five levels as the picker shows them, strictest first, and the organisation's lowest
+    level (R14) if it set one."""
+
+    levels: list[LevelOut]
+    lowest: Level | None = None
 
 
 class SearchModelOut(BaseModel):
@@ -201,6 +246,8 @@ class SavedDraftOut(BaseModel):
     messages: int = 0
     project_name: str = ""
     saved: SavedBriefOut | None = None
+    # Security levels C13, F11: the level the result gets, said before it is saved.
+    level: Level = "secret"
 
 
 class SavedIn(BaseModel):
@@ -246,6 +293,7 @@ class SavedResultOut(BaseModel):
     answers: list[SavedAnswerOut]
     sources: list[SavedSourceOut]
     covers: int  # messages the save covers
+    level: Level = "secret"  # Security levels R9, F11: the level the result has
 
 
 class SavedLinksOut(BaseModel):
