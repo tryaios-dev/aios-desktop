@@ -1063,7 +1063,8 @@ export const api = {
     setCollectionLevel: async (name: string, level: SecurityLevel, confirmed = false): Promise<KnowledgeCollectionInfo[] | null> => {
       try {
         const out = await bridge().knowledge.setCollectionLevel(name, level, confirmed)
-        await Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        // The lists follow in the background: the window does not wait for Activity to reload.
+        void Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
         return out
       } catch (err) {
         reportFailure(err, 'Security level not changed')
@@ -1074,7 +1075,7 @@ export const api = {
     setDocLevel: async (id: string, level: SecurityLevel | null, confirmed = false): Promise<boolean> => {
       try {
         await bridge().knowledge.setDocLevel(id, level, confirmed)
-        await Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        void Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
         return true
       } catch (err) {
         reportFailure(err, 'Security level not changed')

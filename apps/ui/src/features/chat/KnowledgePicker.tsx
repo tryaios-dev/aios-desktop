@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { LibraryBig, MonitorSmartphone, Search, X } from 'lucide-react'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useStore } from '@/lib/store'
-import { LevelChip, LEVEL_META, levelRank, type SecurityLevel } from '@/components/ui/chips'
+import { LevelChip, LEVEL_META, type SecurityLevel } from '@/components/ui/chips'
 import { pluralise } from '@/lib/format'
 import type { KnowledgeDoc } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -75,10 +75,21 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
     for (const d of shown) byFolder.set(d.collection, [...(byFolder.get(d.collection) ?? []), d])
     return [...byFolder.entries()]
   }, [ready, q])
-  // Security levels F6: each collection shows its level (the lowest level of its documents is the
-  // collection's, as a document is never below it; R13).
-  const folderLevel = (docs: KnowledgeDoc[]): SecurityLevel | null =>
-    docs.reduce<SecurityLevel | null>((low, d) => (d.level && (!low || levelRank(d.level) < levelRank(low)) ? d.level : low), null)
+  // Security levels F6: each collection shows its own level, asked when the list opens. A raised
+  // document says its own level beside its name, so every document raised does not change it.
+  const [collectionLevels, setCollectionLevels] = useState<Record<string, SecurityLevel>>({})
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    void api.knowledge.collections().then((list) => {
+      if (live) setCollectionLevels(Object.fromEntries(list.flatMap((c) => (c.level ? [[c.name, c.level] as const] : []))))
+    })
+    return () => {
+      live = false
+    }
+  }, [open])
+  const folderLevel = (folder: string, docs: KnowledgeDoc[]): SecurityLevel | null =>
+    collectionLevels[folder] ?? docs.find((d) => !d.own_level && d.level)?.level ?? null
 
   const notReady = total - ready.length
   const toggle = (id: string) => useKnowledgeUse.getState().toggle(conversationId, id)
@@ -168,7 +179,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
                   <div key={folder} role="group" aria-label={folder}>
                     <div className="flex items-center gap-2 px-2 pb-1 pt-2">
                       <span className="label-mono min-w-0 truncate">{folder}</span>
-                      {folderLevel(docs) && <LevelChip level={folderLevel(docs) as SecurityLevel} size="xs" />}
+                      {folderLevel(folder, docs) && <LevelChip level={folderLevel(folder, docs) as SecurityLevel} size="xs" />}
                     </div>
                     {docs.map((d) => {
                       const picked = chosen.some((c) => c.id === d.id)
