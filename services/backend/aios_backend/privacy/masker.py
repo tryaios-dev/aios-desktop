@@ -14,7 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 import aios_backend.privacy.rules as rules_module
-from aios_backend.privacy.detect import CATEGORIES, Span, find, generalised_age
+from aios_backend.privacy import names
+from aios_backend.privacy.detect import CATEGORIES, ENTITY_CATEGORIES, Span, find, generalised_age
 from aios_backend.privacy.rules import Policy, switched_off
 
 INSTRUCTION = (
@@ -27,6 +28,8 @@ _NAMES = "|".join(CATEGORIES)
 _PLACEHOLDER = re.compile(rf"\[?\b({_NAMES})_(\d+)\b\]?", re.IGNORECASE)
 # The longest a placeholder can be, with its brackets ([DATE_OF_BIRTH_123] and some room).
 HOLD = 30
+# Where letter case makes another value: two such values never share a placeholder.
+CASED = frozenset({"PASSWORD", "SECRET", "URL"})
 
 
 @dataclass(frozen=True)
@@ -143,9 +146,21 @@ def mask(
     contents = [str(m.get("content", "")) for m in messages]
     send = {v.strip().casefold() for v in rules.send if v.strip()}
     stored = {k: v for k, v in (table or {}).items() if _category_of(k) in CATEGORIES}
+    # The spelling a placeholder stands for: the first one seen of a value, whatever its case
+    # (outside ``CASED``), and for a linked form ("Ms Bianchi") the full name (B9). The answer
+    # gets it back.
+    spelling: dict[tuple[str, str], str] = {}
+
+    def fold(category: str, value: str) -> tuple[str, str]:
+        return category, value if category in CASED else value.strip().casefold()
+
+    def canon(category: str, value: str) -> str:
+        return spelling.get(fold(category, value), value)
 
     def sendable(category: str, value: str) -> bool:
-        return not rules.fixed(category, value) and value.strip().casefold() in send
+        return not rules.fixed(category, value) and (
+            value.strip().casefold() in send or canon(category, value).strip().casefold() in send
+        )
 
     # The entity model reads each text once per request, however often it is searched.
     read: dict[str, list[tuple[int, int, str]]] = {}
@@ -170,15 +185,29 @@ def mask(
         )
 
     # What the conversation already hides is found wherever it appears; so is every value found
-    # once in this request (a second pass), so no copy of it goes out.
-    known = {v: _category_of(k) for k, v in stored.items() if not sendable(_category_of(k), v)}
+    # once in this request (a second pass), so no copy of it goes out, and every form of a name
+    # (B9). A single word only the entity model found is hidden where it stands (B10).
+    seen = {v: _category_of(k) for k, v in stored.items()}
+    known = {v: c for v, c in seen.items() if not sendable(c, v)}
     found = [spans_of(text, known) for text in contents]
-    more = dict(known)
     for text, spans in zip(contents, found, strict=True):
         for span in spans:
-            value = text[span.start : span.end]
-            if span.category != "AGE" and not sendable(span.category, value):
-                more.setdefault(value, span.category)
+            if span.category != "AGE":
+                seen.setdefault(text[span.start : span.end], span.category)
+    # The conversation's own values keep their placeholder (voice R6); a value first found in
+    # this request may be a form of a name and get that name's.
+    for key, value in stored.items():
+        spelling.setdefault(fold(_category_of(key), value), value)
+    forms = names.linked(seen, contents, stored.values())
+    for form, (name, category) in forms.items():
+        spelling.setdefault(fold(category, form), canon(category, name))
+    for value, category in seen.items():
+        spelling.setdefault(fold(category, value), value)
+    more = dict(known)
+    for value, category in (*seen.items(), *((f, c) for f, (_n, c) in forms.items())):
+        lone = category in ENTITY_CATEGORIES and len(value.split()) == 1 and value not in forms
+        if not lone and not sendable(category, value):
+            more.setdefault(value, category)
     if len(more) > len(known):
         found = [spans_of(text, more) for text in contents]
 
@@ -190,6 +219,7 @@ def mask(
     out = Masked(messages=[])
 
     def placeholder(category: str, value: str) -> str:
+        value = canon(category, value)
         pair = (category, value)
         if pair not in by_value:
             taken = used.setdefault(category, set())
@@ -210,7 +240,7 @@ def mask(
                 continue
             if not sendable(span.category, value):
                 placeholder(span.category, value)
-            elif (span.category, value) not in by_value:
+            elif (span.category, canon(span.category, value)) not in by_value:
                 taken = used.setdefault(span.category, set())
                 n = 1
                 while n in taken:
@@ -240,7 +270,7 @@ def mask(
                 )
             else:
                 key = placeholder(span.category, value)
-                out.table[key] = value
+                out.table[key] = canon(span.category, value)
                 if key not in counted:
                     counted.add(key)
                     out.counts[span.category] += 1

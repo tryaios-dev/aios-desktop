@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator
 from functools import cache
 from typing import Any
 
+from aios_backend.privacy.detect import LEGAL_FORM
 from aios_common.logging import get_logger, log_event
 
 log = get_logger("privacy")
@@ -86,7 +87,7 @@ _COMMON = frozenset(
 
 
 @cache
-def _not_names() -> frozenset[str]:
+def not_names() -> frozenset[str]:
     """Read when the first find is checked, not at import: importing spaCy holds Python's lock
     for seconds (94 s with the model on a fresh install while the antivirus scanned them), and
     the backend imports this module before it starts."""
@@ -100,13 +101,14 @@ def _not_names() -> frozenset[str]:
 
 def _keep(text: str, category: str) -> bool:
     """False for finds that are not private details: countries, code, lower-case words, and a
-    single common word ("Keep", "Scrivi") the model read as a name."""
-    if _CODE.search(text) or not any(c.isupper() for c in text):
+    single common word ("Keep", "Scrivi") the model read as a name. A legal form is not code
+    (Rossi Industriale S.p.A., Kjærgaard & Søn A/S)."""
+    if _CODE.search(LEGAL_FORM.sub("", text)) or not any(c.isupper() for c in text):
         return False
-    words, not_names = text.split(), _not_names()
-    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in not_names:
+    words, common = text.split(), not_names()
+    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in common:
         return False
-    if text.strip().casefold() in not_names:
+    if text.strip().casefold() in common:
         return False
     return not (category == "PLACE" and text.strip().casefold() in COUNTRIES)
 
@@ -180,7 +182,7 @@ def warm() -> None:
     """Load the model ahead of the first message (in the background: see ``warm_soon``)."""
     try:
         _load()
-        _not_names()
+        not_names()
     except Exception:
         log_event(log, "entity_model_unavailable")
 

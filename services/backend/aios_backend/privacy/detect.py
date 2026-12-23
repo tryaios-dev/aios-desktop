@@ -139,15 +139,28 @@ def always_hidden(category: str, value: str) -> bool:
 
 
 # "password: X", "my password is X.", "the password for the server is X", "password is: X",
-# "pass: X", "PIN code: 1234", 'passphrase: "correct horse battery staple"', "la password è X".
+# "pass: X", "PIN code: 1234", 'passphrase: "correct horse battery staple"', "la password è X",
+# and settings files: any key name that ends in one of them (DB_PASSWORD=X, "smtp_pwd": "X").
 _PASSWORD = re.compile(
-    r"(?i)\b(?:(?:password|passwd|pwd|passcode|passphrase|pin(?:\s+code)?|codice\s+pin)"
-    r"(?:\s+(?:for|of|to|per|di|del|della)\s+[^\n:=\"']{1,40}?)?\s*(?:is\s*:?|è\s*:?|=|:)"
+    r"(?i)\b(?:(?:(?:[a-z0-9]+[_-])*(?:password|passwd|pwd|passcode|passphrase|pin(?:\s+code)?)"
+    r"|codice\s+pin)"
+    r"(?:\s+(?:for|of|to|per|di|del|della)\s+[^\n:=\"']{1,40}?)?[\"']?\s*"
+    r"(?P<sep>is\s*:?|è\s*:?|=|:)"
     r"|pass\s*[:=])\s*"
     r"(?:\"(?P<dq>[^\"\n]{3,100})\"|'(?P<sq>[^'\n]{3,100})'|(?P<v>[^\s\"']{3,}))"
 )
 # Punctuation that ends the sentence, not the password ("My password is hunter22.").
 _TRAILING = ".,;:)]}"
+# After "password is" or "PIN is" the rest of the sentence is the password (Voice masking specs
+# B8, R7): at most 12 words, up to a full stop, ! or ?, a new line, or a word of this list, which
+# also leaves "my password is not working" as written.
+_STOP = frozenset("not wrong expired non sbagliata sbagliato scaduta scaduto".split())
+_NEXT_WORD = re.compile(r"[ \t]+([^\s\"']+)")
+_PASSWORD_WORDS = 12
+
+
+def _plain(word: str) -> str:
+    return word.strip(".,;:!?").casefold()
 
 
 def _passwords(text: str) -> Iterator[tuple[int, int, str]]:
@@ -155,6 +168,17 @@ def _passwords(text: str) -> Iterator[tuple[int, int, str]]:
         group = next(g for g in ("dq", "sq", "v") if m.group(g) is not None)
         start, end = m.start(group), m.end(group)
         if group == "v":
+            if (m.group("sep") or "")[:1].casefold() in ("i", "è"):
+                word, words = m.group(group), 1
+                if _plain(word) in _STOP:
+                    continue
+                while (
+                    words < _PASSWORD_WORDS
+                    and word[-1] not in ".!?"
+                    and (w := _NEXT_WORD.match(text, end)) is not None
+                    and _plain(w.group(1)) not in _STOP
+                ):
+                    end, word, words = w.end(), w.group(1), words + 1
             while end - start > 3 and text[end - 1] in _TRAILING:
                 end -= 1
         yield start, end, "PASSWORD"
@@ -193,7 +217,8 @@ _IDS = [
     re.compile(r"\b[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z]\b"),  # Italian codice fiscale
     re.compile(r"\b\d{5}-\d{7}-\d\b"),  # Pakistani CNIC
     re.compile(
-        r"(?i)\b(?:passport|licen[cs]e)(?:\s+(?:no\.?|number))?\s*[:#]?\s*(?P<v>[A-Z0-9]{6,12})\b"
+        r"(?i)\b(?:passport|passaporto|licen[cs]e|patente)(?:\s+(?:no\.?|number|numero|n\.?))?"
+        r"\s*(?:[:#]|is|è)?\s*(?P<v>[A-Z0-9]{6,16})\b"
     ),
 ]
 
@@ -201,7 +226,8 @@ _IDS = [
 # Account numbers and SWIFT/BIC codes only next to the words that name them (spec section 5).
 _BANK = [
     re.compile(
-        r"(?i)\b(?:account|acct|a/c|conto|c/c)(?:\s+(?:no\.?|number|num|n\.?|#))?\s*[:#]?\s*"
+        r"(?i)\b(?:account|acct|a/c|conto|c/c)(?:\s+(?:no\.?|number|num|n\.?|#))?"
+        r"\s*(?:[:#]|is|è)?\s*"
         r"(?P<v>\d[\d -]{4,20}\d)\b"
     ),
     re.compile(
@@ -240,18 +266,27 @@ _PHONES = [
     # International: +39 333 123 4567, +44 7700 900123
     re.compile(r"(?<![\w+])\+\d{1,3}(?:[ .-]?\(?\d{1,4}\)?){2,5}(?!\w)"),
     # Italian landline with its area code: 02 1234 5678, 02 12345678, 06-1234567, (011) 123 4567
-    re.compile(r"(?<![\w+.-])\(?0\d{1,4}\)?[ .-]\d{3,4}[ .-]?\d{3,4}(?![\w.-])"),
+    re.compile(r"(?<![\w+.-])\(?0\d{1,4}\)?[ .-]\d{3,4}[ .-]?\d{3,4}(?![\w-]|\.\d)"),
     # Italian mobile: 333 1234567, 333 123 4567, 3331234567
-    re.compile(r"(?<![\w+.-])3\d{2}(?:[ .-]?\d{6,7}|[ .-]\d{3}[ .-]\d{3,4})(?![\w.-])"),
+    re.compile(r"(?<![\w+.-])3\d{2}(?:[ .-]?\d{6,7}|[ .-]\d{3}[ .-]\d{3,4})(?![\w-]|\.\d)"),
     # US: (555) 123-4567, 555-123-4567, 555.123.4567
-    re.compile(r"(?<![\w+.-])(?:\(\d{3}\)\s?|\d{3}[.-])\d{3}[.-]\d{4}(?![\w.-])"),
+    re.compile(r"(?<![\w+.-])(?:\(\d{3}\)\s?|\d{3}[.-])\d{3}[.-]\d{4}(?![\w-]|\.\d)"),
 ]
 _IPV4 = re.compile(
     r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"
 )
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|gennaio|febbraio|marzo"
+    r"|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b"
+)
+# "born 04/07/1990", "my date of birth is the 12th of July 1985", "born on the 5th of March",
+# "nata il 14 marzo 1984" (Voice masking specs B6).
 _DOB = re.compile(
-    r"(?i)\b(?:born(?:\s+on)?|dob|date\s+of\s+birth|birthday)\b[:\s]*"
-    r"(?P<v>\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})"
+    r"(?i)\b(?:born(?:\s+on)?|dob|date\s+of\s+birth|birthday|data\s+di\s+nascita|nat[oa]\s+il)\b"
+    r"[:\s]*(?:(?:is|was|è)\s*:?\s*)?(?:(?:the|il)\s+)?"
+    r"(?P<v>\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?(?:\s+of)?\s+{_MONTH}(?:,?\s+\d{{4}})?)"
 )
 
 
@@ -308,6 +343,33 @@ _HEALTH = re.compile(
 )
 
 
+# Companies with a legal form (Document masking specs, section 06, "to start"): one to four
+# capitalised words before it, "&" or a particle between them (Kjærgaard & Søn A/S).
+_LEGAL = (
+    r"(?:(?i:s\.p\.a\.?|s\.r\.l\.?)|SpA|SPA|Srl|SRL|GmbH|AG|Ltd\.?|LTD\.?|LLC|ApS|A/S|AB)"
+    r"(?![\w/])"
+)
+LEGAL_FORM = re.compile(rf",?\s+{_LEGAL}$")
+_NAME_WORD = r"[A-ZÀ-ÖØ-Þ][\w'’&-]*"
+_COMPANY = re.compile(
+    rf"(?P<name>{_NAME_WORD}(?:\s+(?:(?:&|and|e|of|di|de|del|della)\s+)?{_NAME_WORD}){{0,3}})"
+    rf",?\s+{_LEGAL}"
+)
+# Capitalised words that start a sentence or a greeting, not a company's name ("The AG").
+_LEAD = frozenset(
+    "the a an dear to from with and for by il lo la le gli i un una uno spett.le gentile per da "
+    "con e presso tra fra".split()
+)
+
+
+def _companies(text: str) -> Iterator[tuple[int, int, str]]:
+    for m in _COMPANY.finditer(text):
+        words = re.finditer(r"\S+", m.group("name"))
+        first = next((w for w in words if w.group().casefold() not in _LEAD), None)
+        if first is not None:
+            yield m.start("name") + first.start(), m.end(), "COMPANY"
+
+
 def _health(text: str) -> Iterator[tuple[int, int, str]]:
     for m in _HEALTH.finditer(text):
         yield m.start(), m.end(), "HEALTH"
@@ -333,17 +395,22 @@ FINDERS: list[Callable[[str], Iterator[tuple[int, int, str]]]] = [
     _passwords,
     _checked,
     _contacts,
+    _companies,
     _health,
     _ages,
 ]
 
 
-def _word_list(terms: Iterable[str]) -> re.Pattern[str] | None:
-    """Exact, case-insensitive, whole-word matches of the terms (longest first)."""
-    clean = sorted({t.strip() for t in terms if t.strip()}, key=len, reverse=True)
+def _word_list(terms: Iterable[str], cased: bool = False) -> re.Pattern[str] | None:
+    """Exact, case-insensitive, whole-word matches of the terms (longest first). ``cased``: only
+    as written, capitalised or in capitals (a name that is also a word: Rose, not "a rose")."""
+    clean = {t.strip() for t in terms if t.strip()}
+    if cased:
+        clean = {f for t in clean for f in (t, t.upper(), t[:1].upper() + t[1:].lower())}
     if not clean:
         return None
-    return re.compile(r"(?i)(?<![\w])(?:" + "|".join(re.escape(t) for t in clean) + r")(?![\w])")
+    words = "|".join(re.escape(t) for t in sorted(clean, key=len, reverse=True))
+    return re.compile(("" if cased else "(?i)") + r"(?<![\w])(?:" + words + r")(?![\w])")
 
 
 def _known_finder(
@@ -398,8 +465,10 @@ def find(
         if category in TIER:
             by_category.setdefault(category, []).append(value)
     for category, values in by_category.items():
-        if (pattern := _word_list(values)) is not None:
-            finders.append((_known_finder(pattern, category), True))
+        word = {v for v in values if category in ENTITY_CATEGORIES and v.strip().isalpha()}
+        for group, cased in (([v for v in values if v not in word], False), (word, True)):
+            if (pattern := _word_list(group, cased)) is not None:
+                finders.append((_known_finder(pattern, category), True))
     skip = set(off)
     fresh_skip = set(light_off)
     kept_categories = set(keep)
