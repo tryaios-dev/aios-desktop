@@ -954,6 +954,39 @@
         "title": "Checkpoint",
         "type": "object"
       },
+      "CollectionLevelIn": {
+        "description": "Set a collection's level (Security levels F2, F3, B12). Raising takes effect at once;\nlowering needs ``confirmed``, set by the window after it asked (R12).",
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 260,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "level"
+        ],
+        "title": "CollectionLevelIn",
+        "type": "object"
+      },
       "CollectionOut": {
         "description": "A collection of My secure knowledge and whether Auto may use it (whole-library spec R11).",
         "properties": {
@@ -965,13 +998,42 @@
             "title": "Documents",
             "type": "integer"
           },
+          "level": {
+            "default": "secret",
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "own_level": {
+            "default": "secret",
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Own Level",
             "type": "string"
           },
           "ready": {
             "title": "Ready",
             "type": "integer"
+          },
+          "set_by_organisation": {
+            "default": false,
+            "title": "Set By Organisation",
+            "type": "boolean"
           },
           "summary": {
             "anyOf": [
@@ -1553,6 +1615,36 @@
         "title": "DeviationApproval",
         "type": "object"
       },
+      "DocLevelIn": {
+        "description": "Raise one document above its collection, or put it back (None: Same as the collection,\nF5, R13). A lowering needs ``confirmed``.",
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "top_secret",
+                  "secret",
+                  "confidential",
+                  "restricted",
+                  "general_release"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          }
+        },
+        "title": "DocLevelIn",
+        "type": "object"
+      },
       "DocTextOut": {
         "properties": {
           "id": {
@@ -1995,6 +2087,17 @@
           },
           "left_out": {
             "$ref": "#/components/schemas/LeftOutOut"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
           },
           "message_id": {
             "anyOf": [
@@ -4187,6 +4290,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "level": {
+            "default": "secret",
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4194,6 +4309,24 @@
           "origin": {
             "title": "Origin",
             "type": "string"
+          },
+          "own_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "top_secret",
+                  "secret",
+                  "confidential",
+                  "restricted",
+                  "general_release"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Level"
           },
           "pages": {
             "anyOf": [
@@ -4366,6 +4499,87 @@
           }
         },
         "title": "LeftOutOut",
+        "type": "object"
+      },
+      "LevelOut": {
+        "properties": {
+          "choosable": {
+            "title": "Choosable",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "label",
+          "words",
+          "choosable"
+        ],
+        "title": "LevelOut",
+        "type": "object"
+      },
+      "LevelsOut": {
+        "description": "The five levels as the picker shows them, strictest first, and the organisation's lowest\nlevel (R14) if it set one.",
+        "properties": {
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/LevelOut"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "lowest": {
+            "anyOf": [
+              {
+                "enum": [
+                  "top_secret",
+                  "secret",
+                  "confidential",
+                  "restricted",
+                  "general_release"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest"
+          }
+        },
+        "required": [
+          "levels"
+        ],
+        "title": "LevelsOut",
         "type": "object"
       },
       "LibraryProgressOut": {
@@ -7584,6 +7798,11 @@
       "SaveTargetOut": {
         "description": "What the save window offers (B14, C1): the title cleaned for a file name.",
         "properties": {
+          "asks_first": {
+            "default": false,
+            "title": "Asks First",
+            "type": "boolean"
+          },
           "file_name": {
             "title": "File Name",
             "type": "string"
@@ -7600,6 +7819,17 @@
             },
             "title": "File Types",
             "type": "array"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
           },
           "restricted": {
             "title": "Restricted",
@@ -7723,6 +7953,18 @@
               "answer"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "default": "secret",
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
             "type": "string"
           },
           "message_id": {
@@ -8112,6 +8354,18 @@
               "answer"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "default": "secret",
+            "enum": [
+              "top_secret",
+              "secret",
+              "confidential",
+              "restricted",
+              "general_release"
+            ],
+            "title": "Level",
             "type": "string"
           },
           "message_id": {
@@ -9448,6 +9702,17 @@
               }
             ],
             "title": "Kind"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
           },
           "n": {
             "title": "N",
@@ -13169,6 +13434,103 @@
         ]
       }
     },
+    "/knowledge/collections/level": {
+      "put": {
+        "operationId": "set_collection_level_knowledge_collections_level_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionLevelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionOut"
+                  },
+                  "title": "Response Set Collection Level Knowledge Collections Level Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set a collection's security level; lowering needs the window's confirmation",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/documents/{doc_id}/level": {
+      "put": {
+        "operationId": "set_doc_level_knowledge_documents__doc_id__level_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocLevelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Raise one document above its collection, or put it back (null)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/knowledge/folder": {
       "post": {
         "operationId": "add_folder_knowledge_folder_post",
@@ -13250,6 +13612,27 @@
           }
         },
         "summary": "What adding a folder would copy; adds nothing",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/levels": {
+      "get": {
+        "operationId": "security_levels_knowledge_levels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The five security levels, and which can be chosen",
         "tags": [
           "knowledge"
         ]

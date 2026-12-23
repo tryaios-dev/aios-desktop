@@ -31,10 +31,14 @@ export function Badge({ tone = 'neutral', className, children, mono, icon }: { t
 /** One note for every label (docs/GLOSSARY.md, "Sensitivity note"). */
 const SENSITIVITY_NOTE = 'In this version this is a label. All projects stay on this computer.'
 
+/**
+ * A project's class as it reads on screen. The stored value `restricted` reads Sensitive (Security
+ * levels D7, B17): RESTRICTED then means one thing in AIOS, the level of My secure knowledge.
+ */
 export const CLASS_META: Record<Classification, { label: string; short: string; icon: React.ComponentType<{ className?: string }>; summary: string; detail: string }> = {
   restricted: {
-    label: 'Restricted',
-    short: 'Restricted',
+    label: 'Sensitive',
+    short: 'Sensitive',
     icon: Lock,
     summary: 'For your eyes only. The default.',
     detail: SENSITIVITY_NOTE,
@@ -69,6 +73,51 @@ export function ClassChip({ value, size = 'sm', className, labelled = true }: { 
     <span className={cn('inline-flex shrink-0 items-center rounded-sm border font-medium leading-none tracking-[0.01em] whitespace-nowrap', toneClass, sizeClass, className)} title={`${meta.label}: ${meta.summary}`}>
       <Icon aria-hidden />
       {labelled ? meta.label : <span className="sr-only">{meta.label}</span>}
+    </span>
+  )
+}
+
+/* ---------------- Security level (My secure knowledge) ---------------- */
+
+export type SecurityLevel = 'top_secret' | 'secret' | 'confidential' | 'restricted' | 'general_release'
+
+/** Strictest first, as the picker lists them (Security levels F1). */
+export const LEVELS: SecurityLevel[] = ['top_secret', 'secret', 'confidential', 'restricted', 'general_release']
+
+/**
+ * The five levels and the words on screen (Security levels section 04). The marks follow the
+ * colours of section 02: green for what stays, brass for what leaves with care, slate for what is
+ * open; TOP SECRET is dark. The levels are the person's or the organisation's own marking (R16).
+ */
+export const LEVEL_META: Record<SecurityLevel, { label: string; words: string; tone: string }> = {
+  top_secret: { label: 'TOP SECRET', words: 'Only the AI on this computer, and only when you choose the document.', tone: 'bg-ink text-paper border-ink' },
+  secret: { label: 'SECRET', words: 'Only the AI on this computer.', tone: 'bg-green text-white border-green' },
+  confidential: { label: 'CONFIDENTIAL', words: 'Also your organisation\u2019s own AI server.', tone: 'bg-green-tint text-green-dark border-green/35' },
+  restricted: { label: 'RESTRICTED', words: 'Also linked AI models, with private details hidden.', tone: 'bg-brass-soft text-brass-text border-brass/50' },
+  general_release: { label: 'GENERAL RELEASE', words: 'Also linked AI models, with names sent as written.', tone: 'bg-slate-soft text-slate border-slate/35' },
+}
+
+/** The rank of a level: higher is stricter. A level the window does not know counts as SECRET (C20). */
+export function levelRank(level: string | null | undefined): number {
+  const i = LEVELS.indexOf((level ?? 'secret') as SecurityLevel)
+  return LEVELS.length - 1 - (i < 0 ? 1 : i)
+}
+
+/** The mark of a level (Security levels B16): a short monospace chip in the level's colour. */
+export function LevelChip({ level, size = 'sm', className, locked }: { level: SecurityLevel; size?: 'xs' | 'sm'; className?: string; /** Held there by the organisation (F13). */ locked?: boolean }) {
+  const meta = LEVEL_META[level] ?? LEVEL_META.secret
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-sm border font-mono font-medium leading-none tracking-[0.06em] whitespace-nowrap',
+        size === 'xs' ? 'h-4.5 px-1 text-[0.625rem]' : 'h-5 px-1.5 text-2xs',
+        meta.tone,
+        className,
+      )}
+      title={`${meta.label}: ${meta.words}`}
+    >
+      {locked && <Lock className="size-2.5" aria-label="Set by your organisation" />}
+      {meta.label}
     </span>
   )
 }

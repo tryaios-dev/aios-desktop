@@ -147,6 +147,26 @@ export const Restored = z.object({
 });
 export type Restored = z.infer<typeof Restored>;
 
+/** Security levels of My secure knowledge (Security levels spec v1.0, B2), strictest first.
+ * Never mixed with a project's class, where `restricted` is the strictest. */
+export const SecurityLevel = z.enum(["top_secret", "secret", "confidential", "restricted", "general_release"]);
+export type SecurityLevel = z.infer<typeof SecurityLevel>;
+
+/** The five levels as the picker shows them (F1, F13, C19), and the organisation's lowest level (R14). */
+export const SecurityLevels = z.object({
+  levels: z.array(
+    z.object({
+      level: SecurityLevel,
+      label: z.string(),
+      words: z.string(),
+      choosable: z.boolean(),
+      why_not: z.string().nullable().optional(),
+    }),
+  ),
+  lowest: SecurityLevel.nullable().optional(),
+});
+export type SecurityLevels = z.infer<typeof SecurityLevels>;
+
 /** One document in My secure knowledge: an encrypted copy in chats.db; the original is never changed. */
 export const KnowledgeDoc = z.object({
   id: z.string(),
@@ -184,6 +204,10 @@ export const KnowledgeDoc = z.object({
     })
     .nullable()
     .optional(),
+  /** Security levels (F5, R3): the level that counts, and its own level when it was raised above
+   * its collection (null: Same as the collection). */
+  level: SecurityLevel.optional(),
+  own_level: SecurityLevel.nullable().optional(),
 });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
 
@@ -217,6 +241,11 @@ export const KnowledgeCollectionInfo = z.object({
   ready: z.number().int(),
   auto_use: z.boolean(),
   summary: z.string().nullable().optional(),
+  /** Security levels (F1, F13): the level that counts, the one the person gave it, and whether
+   * the organisation's lowest level holds it above that. */
+  level: SecurityLevel.optional(),
+  own_level: SecurityLevel.optional(),
+  set_by_organisation: z.boolean().optional(),
 });
 export type KnowledgeCollectionInfo = z.infer<typeof KnowledgeCollectionInfo>;
 
@@ -289,6 +318,8 @@ export const SavedDraft = z.object({
   messages: z.number().int(),
   project_name: z.string().optional(),
   saved: z.object({ doc_id: z.string(), at: z.string(), newer: z.number().int() }).nullable().optional(),
+  /** Security levels C13, F11: the level the result gets, said before it is saved. */
+  level: SecurityLevel.optional(),
 });
 export type SavedDraft = z.infer<typeof SavedDraft>;
 
@@ -331,6 +362,8 @@ export const SavedResult = z.object({
   answers: z.array(SavedAnswer),
   sources: z.array(SavedSource),
   covers: z.number().int(),
+  /** Security levels R9, F11: the level the saved result has. */
+  level: SecurityLevel.optional(),
 });
 export type SavedResult = z.infer<typeof SavedResult>;
 
@@ -903,6 +936,8 @@ export const Source = z.object({
   date_kind: z.string().nullable().optional(),
   /** The document's kind: "Saved result" for a saved conversation or answer (v1.1 F21). */
   kind: z.string().nullable().optional(),
+  /** Its security level as it is now (Security levels C6). */
+  level: SecurityLevel.nullable().optional(),
 });
 export type Source = z.infer<typeof Source>;
 
@@ -953,6 +988,10 @@ export const AnswerKnowledge = z
     not_found: z.boolean().optional(),
     /** Normal chat, but these documents seem to hold the answer: "Answer from" each (found in QA). */
     suggest: z.array(z.object({ doc_id: z.string(), name: z.string() })).optional(),
+    /** Security levels F9, R10: the answer's level as it is now (the highest of its sources). */
+    level: SecurityLevel.optional(),
+    /** F10, R11: Send this answer too may be offered for the model the conversation is on. */
+    may_add: z.boolean().optional(),
   })
   .passthrough();
 export type AnswerKnowledge = z.infer<typeof AnswerKnowledge>;
@@ -1136,6 +1175,8 @@ export const WrittenDocument = z.object({
   provider: z.string().nullable().optional(),
   model_id: z.string().nullable().optional(),
   from_knowledge: z.boolean().optional(),
+  /** Security levels F11: the level of its material (null: nothing from My secure knowledge). */
+  level: SecurityLevel.nullable().optional(),
   from_document: z.object({ id: z.string(), title: z.string(), version: z.number().int() }).nullable().optional(),
   plan_details_hidden: z.number().int().optional(),
   plan_library_documents: z.number().int().optional(),
@@ -1252,6 +1293,9 @@ export const DocumentSaveTarget = z.object({
   file_name: z.string(),
   file_types: z.array(DocumentFileType),
   restricted: z.boolean(),
+  /** Security levels F12, B11: the level of the material, and whether to ask before writing. */
+  level: SecurityLevel.nullable().optional(),
+  asks_first: z.boolean().optional(),
 });
 export type DocumentSaveTarget = z.infer<typeof DocumentSaveTarget>;
 
@@ -2058,6 +2102,13 @@ export interface AiosBridge {
     collections(): Promise<KnowledgeCollectionInfo[]>;
     /** Leave a collection out of automatic use, or use it again. Chosen files still work. */
     setAutoUse(name: string, autoUse: boolean): Promise<KnowledgeCollectionInfo[]>;
+    /** Security levels: the five levels for the picker, and which can be chosen (F1, F13, C19). */
+    levels(): Promise<SecurityLevels>;
+    /** A collection's level (F2, F3). Raising takes effect at once; lowering needs `confirmed`, set
+     * after the window asked (R12). */
+    setCollectionLevel(name: string, level: SecurityLevel, confirmed?: boolean): Promise<KnowledgeCollectionInfo[]>;
+    /** Raise one document above its collection, or put it back with null (F5, R13). */
+    setDocLevel(id: string, level: SecurityLevel | null, confirmed?: boolean): Promise<KnowledgeDoc>;
     /** The search model for meaning search, and how far the library is indexed. */
     searchModel(): Promise<SearchModel>;
     /** Download the pinned search model (about 120 MB) through the network door. */

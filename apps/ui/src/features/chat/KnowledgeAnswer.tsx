@@ -9,6 +9,8 @@ import type { Message, Source } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays'
 import { Markdown } from './Markdown'
+import { LevelChip, type SecurityLevel } from '@/components/ui/chips'
+import { LEVEL_LINES } from '@/features/knowledge/Levels'
 
 /**
  * What an answer from My secure knowledge shows under it (whole-library spec v1.0): its sources,
@@ -112,6 +114,8 @@ function SourceChip({ source, onRemove }: { source: Source; onRemove?: () => voi
             {saved && <span className="shrink-0 text-ink-50">Saved result ·</span>}
             <span className="max-w-56 truncate leading-4">{source.name}</span>
             <span className="shrink-0 text-ink-50">· {where}</span>
+            {/* Security levels C6: each source shows its own level; the answer takes the highest. */}
+            {source.level && <LevelChip level={source.level as SecurityLevel} size="xs" className="ml-0.5" />}
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="max-h-80 w-[min(480px,calc(100vw-2rem))] overflow-y-auto">
@@ -220,6 +224,13 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
 
   return (
     <div className="mt-2 flex max-w-[760px] flex-col gap-1.5">
+      {k.used && k.level && (
+        // Security levels F9: the answer's level, the highest of its sources (R9, R10).
+        <div className="flex items-center gap-1.5 text-2xs leading-4 text-ink-50">
+          <span>Security level</span>
+          <LevelChip level={k.level} size="xs" />
+        </div>
+      )}
       {shownSources(k, sources).length > 0 && <SourceList sources={sources} onRemove={canRemove ? (s) => onAskAgainWith(remaining(s)) : undefined} />}
       {notFoundLine(k, sources) && <p className="text-xs leading-4.5 text-ink-soft">{notFoundLine(k, sources)}</p>}
 
@@ -315,6 +326,11 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
 function SendAlong({ message, added }: { message: Message; added: boolean }) {
   const provider = useStore((s) => s.conversations.find((c) => c.id === message.conversation_id)?.current_provider)
   if (!provider || provider === 'local') return null
+  const level = message.knowledge?.level
+  // Security levels F10, R11: an answer whose level may not go where the conversation now is
+  // stays here, and Send this answer too is not offered.
+  if (level && message.knowledge?.may_add === false && !added)
+    return <p className="text-xs leading-4.5 text-ink-soft">{LEVEL_LINES.stays(level)}</p>
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
       <span>{added ? 'This answer is sent to the AI model this conversation now uses.' : 'This answer came from your documents, so it stays on this computer.'}</span>

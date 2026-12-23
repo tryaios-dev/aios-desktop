@@ -133,14 +133,61 @@ def collection_summaries(session: Session) -> dict[str, str]:
     return {s.collection: s.summary for s in session.scalars(select(KnowledgeCollectionSummary))}
 
 
-def set_scope(session: Session, collection: str, auto_use: bool) -> None:
+def _put_scope(session: Session, collection: str, auto_use: bool, level: str | None) -> None:
+    """A row that says nothing (used by Auto, SECRET) is not kept: no row means just that."""
     row = session.get(KnowledgeScope, collection)
-    if auto_use:
+    if auto_use and level is None:
         if row is not None:
             session.delete(row)
     elif row is None:
-        session.add(KnowledgeScope(collection=collection, auto_use=False))
+        session.add(KnowledgeScope(collection=collection, auto_use=auto_use, level=level))
+    else:
+        row.auto_use = auto_use
+        row.level = level
     session.flush()
+
+
+def set_scope(session: Session, collection: str, auto_use: bool) -> None:
+    row = session.get(KnowledgeScope, collection)
+    _put_scope(session, collection, auto_use, row.level if row is not None else None)
+
+
+def set_collection_level(session: Session, collection: str, level: str | None) -> None:
+    """A collection's level (Security levels B3); None is SECRET."""
+    row = session.get(KnowledgeScope, collection)
+    _put_scope(session, collection, row.auto_use if row is not None else True, level)
+
+
+def collection_docs(session: Session, collection: str) -> Sequence[KnowledgeDoc]:
+    return session.scalars(select(KnowledgeDoc).where(KnowledgeDoc.collection == collection)).all()
+
+
+def count_in(session: Session, collection: str) -> int:
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(KnowledgeDoc)
+            .where(KnowledgeDoc.collection == collection)
+        )
+        or 0
+    )
+
+
+def drop_collection_summary(session: Session, collection: str) -> None:
+    """Written again in the background, from the documents it may hold (Security levels B15)."""
+    session.execute(
+        delete_(KnowledgeCollectionSummary).where(
+            KnowledgeCollectionSummary.collection == collection
+        )
+    )
+
+
+def saved_made_from(session: Session, doc_ids: Sequence[str]) -> Sequence[KnowledgeDoc]:
+    """The saved results that name any of these documents as a source (Security levels B10)."""
+    if not doc_ids:
+        return []
+    saved_ids = select(SavedResultSource.saved_id).where(SavedResultSource.doc_id.in_(doc_ids))
+    return session.scalars(select(KnowledgeDoc).where(KnowledgeDoc.id.in_(saved_ids))).all()
 
 
 def stage_counts(session: Session) -> dict[str, int]:

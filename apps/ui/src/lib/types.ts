@@ -280,6 +280,8 @@ export type EventType =
   /* My secure knowledge v1.1 (Save to my knowledge). Proposed, like the ones above. */
   | 'knowledge_saved'
   | 'knowledge_saved_edited'
+  /* Security levels v1.0 (R15). Proposed, like the ones above. */
+  | 'knowledge_level_changed'
   /* Files in a conversation v1.0 (B14). Proposed, like the ones above. */
   | 'file_added'
   | 'file_used'
@@ -535,6 +537,10 @@ export interface KnowledgeDoc {
     conversation_deleted: boolean
     covers: number
   }
+  /** Security levels (F5, R3): the level that counts, and its own level when it was raised
+   * above its collection (null: Same as the collection). */
+  level?: 'top_secret' | 'secret' | 'confidential' | 'restricted' | 'general_release'
+  own_level?: 'top_secret' | 'secret' | 'confidential' | 'restricted' | 'general_release' | null
 }
 
 export interface SkillEntry {

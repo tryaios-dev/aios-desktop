@@ -38,7 +38,7 @@ from aios_backend.apps.knowledge.schemas import (
     SavedSummary,
 )
 from aios_backend.errors import AppError, not_found
-from aios_backend.library import saving
+from aios_backend.library import levels, saving
 from aios_common.logging import get_logger, log_event
 from db.lookups import default_model_id
 from db.models import Conversation, KnowledgeDoc, Message, SavedResult, SavedResultSource
@@ -320,6 +320,24 @@ def _held(session: Session, messages: Sequence[Message]) -> str:
     return "\n".join([m.content for m in messages] + [s.text for s, _, _ in sources])
 
 
+# ------------------------------------------------------------------ the level (Security levels)
+def _level(
+    session: Session,
+    conv: Conversation,
+    answers: Sequence[_Answer],
+    sources: Sequence[SavedSourceOut],
+) -> str:
+    """The level a saved result gets (R9, B9, C13, C14): the highest of the answers it holds and
+    the documents it is based on, never below its collection, and never below SECRET when it is
+    saved from a Sensitive project (stored class ``restricted``)."""
+    found = [levels.of_answer(session, a.message) for a in answers]
+    found += list(levels.of_docs(session, [s.doc_id for s in sources if s.doc_id]).values())
+    if conv.classification_effective == "restricted":
+        found.append(levels.SECRET)
+    found.append(levels.collection_level(session, saving.SAVED_COLLECTION))
+    return levels.floored(levels.highest(found))
+
+
 # ------------------------------------------------------------------ the window (F14)
 def draft(
     session: Session,
@@ -378,6 +396,16 @@ def draft(
             for a in target
         ],
         sources=_shown(_sources(session, target, existing.doc_id if existing else None), unticked),
+        level=_level(
+            session,
+            conv,
+            target,
+            [
+                s
+                for s in _sources(session, target, existing.doc_id if existing else None)
+                if s.key not in unticked
+            ],
+        ),
         messages=len(messages),
         project_name=repo.project_name(session, conv.project_id),
         saved=SavedBriefOut(doc_id=existing.doc_id, at=existing.updated_at, newer=newer)
@@ -461,6 +489,11 @@ def save(session: Session, body: SavedIn) -> SavedResultOut:
             raise not_found("document")
         doc = found
     _write(session, doc, title, text)
+    # Security levels B9: the level from its sources, kept on the document (above its
+    # collection's; otherwise it follows the collection).
+    level = _level(session, conv, target, chosen)
+    above = levels.rank(level) > levels.rank(levels.collection_level(session, doc.collection))
+    doc.level, doc.level_by = (level, "aios") if above else (None, None)
     saved.conversation_id = conv.id
     saved.message_id = body.message_id
     saved.project_id = conv.project_id
@@ -605,6 +638,7 @@ def result_out(session: Session, saved: SavedResult) -> SavedResultOut:
         ],
         sources=sources,
         covers=saved.covers_count,
+        level=levels.effective(levels.collection_level(session, doc.collection), doc.level),
     )
 
 

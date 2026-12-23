@@ -552,6 +552,14 @@ def test_c9_the_summary_of_a_long_document_has_it_read_in_full(
 def test_r3_the_person_can_add_an_answer_from_documents(
     app_client: TestClient, library: dict[str, str], db: Database, model: FakeAnswers
 ) -> None:
+    # Security levels R11: only an answer at CONFIDENTIAL or below may go to the company server, so
+    # the library is lowered first (asked and confirmed, R12). A SECRET answer stays behind.
+    for c in app_client.get("/knowledge/collections").json():
+        lowered = app_client.put(
+            "/knowledge/collections/level",
+            json={"name": c["name"], "level": "confidential", "confirmed": True},
+        )
+        assert lowered.status_code == 200
     conv = conversation(app_client)
     answer = ask(app_client, conv, "What does the contract say about the notice period?")
     resp = app_client.put(

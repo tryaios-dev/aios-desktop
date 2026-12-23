@@ -280,16 +280,24 @@ class KnowledgeDoc(Timestamps, Base):
     # How the text was read: 2 keeps headings, sheets and rows (whole-library spec B3, F5). A
     # document read before is read again once, at start-up, from its encrypted copy.
     text_format: Mapped[int] = mapped_column(Integer, default=3, server_default="1")
+    # Security levels (spec v1.0, B4): the document's own level when it was raised above its
+    # collection (R13: never below it); None while it follows the collection. ``level_by``: who
+    # set it, person (the window) or aios (a saved result from its sources, B9, B10).
+    level: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    level_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
 class KnowledgeScope(Base):
-    """A collection left out of automatic use (whole-library spec R11). A collection with no row
-    is used automatically. Chosen files can still use its documents."""
+    """A collection's settings: left out of automatic use (whole-library spec R11) and its
+    security level (Security levels spec B3). A collection with no row is used automatically and
+    is SECRET. Chosen files can still use its documents."""
 
     __tablename__ = "knowledge_scopes"
 
     collection: Mapped[str] = mapped_column(String(260), primary_key=True)
     auto_use: Mapped[bool] = mapped_column(Boolean, default=False)
+    # One of the five codes of ``aios_backend.library.levels``; None is SECRET (R2).
+    level: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class KnowledgeCollectionSummary(Base):

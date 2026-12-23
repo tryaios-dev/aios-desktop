@@ -153,7 +153,9 @@ class Checks:
 
     def _passages(self, session: Any, question: str, doc_id: str) -> str:
         match = search.match_query(question, search.ASKING_WORDS)
-        found = search.keyword(session, match, search.Scope(), 20, [doc_id]) if match else []
+        # A file raised to TOP SECRET since the check started is skipped (Security levels C4).
+        where = search.listable(session)
+        found = search.keyword(session, match, where, 20, [doc_id]) if match else []
         lines, size = [], 0
         for f in sorted(found, key=lambda f: f.seq):
             body = "\n".join(f.text.splitlines()[1:]).strip() or f.text

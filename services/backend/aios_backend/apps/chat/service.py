@@ -53,7 +53,7 @@ from aios_backend.apps.chat.schemas import (
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
 from aios_backend.library import answers as library_answers
-from aios_backend.library import catalogue
+from aios_backend.library import catalogue, levels
 from aios_backend.library import search as library_search
 from aios_backend.privacy import detect as privacy_detect
 from aios_backend.privacy import rules as _masking_rules
@@ -448,6 +448,9 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
     kept = repo.saved_answers(session, [m.id for m in messages if m.role == "assistant"])
     asked = repo.message_files(session, [m.id for m in messages if m.role == "user"])
     cards = repo.documents_for_messages(session, [m.id for m in messages if m.role == "assistant"])
+    conv = session.get(Conversation, messages[0].conversation_id) if messages else None
+    provider = conv.current_provider if conv is not None else "local"
+    doc_levels = levels.of_docs(session, [s.doc_id for rows in saved.values() for s, *_ in rows])
     out = []
     for m in messages:
         seq = seqs.get(m.evidence_outbox_id) if m.evidence_outbox_id else None
@@ -463,8 +466,8 @@ def message_out(session: Session, messages: list[Message]) -> list[MessageOut]:
                     "hidden": shown[0] if shown else None,
                     "sent_as_is": shown[1] if shown else None,
                     "web": web.get(m.id),
-                    "knowledge": _shown_knowledge(m),
-                    "sources": _sources_out(saved.get(m.id, [])),
+                    "knowledge": _leveled(session, m, _shown_knowledge(m), provider),
+                    "sources": _sources_out(saved.get(m.id, []), doc_levels),
                     "saved_doc_id": kept.get(m.id),
                     "files": [
                         {"file_id": f.file_id, "name": f.name, "kind": f.kind, "read": f.read}
@@ -518,7 +521,21 @@ def _knowledge_of(m: Message) -> dict[str, object] | None:
     return meta if isinstance(meta, dict) else None
 
 
-def _sources_out(rows: list[repo.SourceRow]) -> list[SourceOut]:
+def _leveled(
+    session: Session, m: Message, meta: dict[str, object] | None, provider: str
+) -> dict[str, object] | None:
+    """An answer from documents with its level as it is now (Security levels F9, R10) and
+    whether Send this answer too may be offered for the model the conversation is on (F10)."""
+    if meta is None or not meta.get("used"):
+        return meta
+    level = documents.answer_level(session, m) or levels.SECRET
+    route = levels.route_of(provider)
+    return {**meta, "level": level, "may_add": levels.answer_allows(level, route)}
+
+
+def _sources_out(
+    rows: list[repo.SourceRow], doc_levels: dict[str, str] | None = None
+) -> list[SourceOut]:
     out = []
     for s, name, doc_date, file_date, doc_kind in rows:
         # The date each source is shown with: sources that disagree are told apart (C6).
@@ -534,6 +551,7 @@ def _sources_out(rows: list[repo.SourceRow]) -> list[SourceOut]:
                 date=catalogue.shown_day(when, doc_kind).isoformat() if when else None,
                 date_kind=kind if when else None,
                 kind=doc_kind,
+                level=(doc_levels or {}).get(s.doc_id),
             )
         )
     return out
@@ -545,9 +563,10 @@ def _knowledge_started(session: Session, message: Message) -> dict[str, object]:
     if meta is None:
         return {}
     rows = repo.sources(session, [message.id]).get(message.id, [])
+    doc_levels = levels.of_docs(session, [s.doc_id for s, *_ in rows])
     return {
         "knowledge": meta,
-        "sources": [s.model_dump(mode="json") for s in _sources_out(rows)],
+        "sources": [s.model_dump(mode="json") for s in _sources_out(rows, doc_levels)],
     }
 
 
@@ -1068,29 +1087,30 @@ def _fit_history(
     """
     count = count or token_counter(answers, conv.current_provider, info.model_id)
     budget = max(context_budget(info.context_length) - reserve, 0)
-    summary, after = _after_summary(session, conv, history, conv.current_provider == "local")
+    summary, after = _after_summary(session, conv, history, conv.current_provider)
     note = count(SUMMARY_NOTE + summary.content) if summary else 0
     keep = _newest_within(after, budget - note, count)
     return _summary_note(summary) + _context(keep)
 
 
 def _after_summary(
-    session: Session, conv: Conversation, history: list[Message], local: bool = True
+    session: Session, conv: Conversation, history: list[Message], provider: str = "local"
 ) -> tuple[Summary | None, list[Message]]:
     """The latest summary and the usable messages it does not cover. For a model off this
-    computer (``local`` False), answers written from documents stay behind, and so does a summary
-    made from them (whole-library spec R3, T15). A summary made off this computer never read
-    them (they stayed behind then too), so it is kept."""
+    computer, answers written from documents stay behind, and so does a summary made from them
+    (whole-library spec R3, T15), unless the person added them and their level allows that
+    model (Security levels R11, B8; checked at the level they have now, R10, C11). A summary
+    made off this computer never read them (they stayed behind then too), so it is kept."""
     usable = _usable(history)
     summary = repo.latest_summary(session, conv.id)
-    if not local:
+    if provider != "local":
         ids = [m.id for m in usable]
         if summary is not None and summary.provider == "local":
             until = summary.covers_until_message_id
             covered = usable[: ids.index(until) + 1] if until in ids else usable
-            if any(documents.marked(m) for m in covered):
+            if any(documents.stays_behind(session, m, provider) for m in covered):
                 summary = None
-        usable = [m for m in usable if not documents.marked(m)]
+        usable = [m for m in usable if not documents.stays_behind(session, m, provider)]
     if summary is None:
         return None, usable
     ids = [m.id for m in usable]
@@ -1152,8 +1172,9 @@ def _summary_due(
         return None  # a list or summary written by code: no model to summarise with
     count = token_counter(answers, conv.current_provider, info.model_id)
     budget = context_budget(info.context_length)
-    local = conv.current_provider == "local"
-    summary, after = _after_summary(session, conv, list(repo.messages(session, conv.id)), local)
+    summary, after = _after_summary(
+        session, conv, list(repo.messages(session, conv.id)), conv.current_provider
+    )
     note = count(SUMMARY_NOTE + summary.content) if summary else 0
     if note + _tokens(after, count) <= budget * 3 // 4:
         return None
@@ -1653,7 +1674,8 @@ def _document_step(
     chosen = _knowledge_note(session, info, knowledge_ids, question, conv.current_provider)
     if chosen is not None:
         ids = list(dict.fromkeys(knowledge_ids or []))
-        return chosen, documents.Plan(documents.Kind.ANSWER, meta=documents.chosen_meta(ids))
+        level = levels.of_sources(session, ids)  # Security levels R9, C5
+        return chosen, documents.Plan(documents.Kind.ANSWER, meta=documents.chosen_meta(ids, level))
     if knowledge_ids:
         return None, None
     p = documents.plan(
@@ -2849,6 +2871,10 @@ def add_answer(session: Session, conversation_id: str, message_id: str, added: b
     meta = _knowledge_of(message)
     if meta is None or not meta.get("used"):
         raise AppError("not_from_documents", 409)
+    # Security levels R11, T7: refused when the model the conversation is on may not have it.
+    level = documents.answer_level(session, message) or levels.SECRET
+    if added and not levels.answer_allows(level, levels.route_of(conv.current_provider)):
+        raise AppError("level_not_allowed", 409)
     meta["added"] = added
     message.knowledge = json.dumps(meta, separators=(",", ":"))
     repo.record_event(
