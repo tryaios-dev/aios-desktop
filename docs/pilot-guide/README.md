@@ -38,12 +38,20 @@ answers come from an AI model that runs here too. Nothing leaves the computer un
 
 ## 5. Everyday use
 
-- **Projects and conversations:** create a project (Public, Internal or Confidential), then a
+- **Projects and conversations:** create a project (Public, Internal or Sensitive), then a
   conversation in it. Answers appear while they are written; **Stop** ends an answer and keeps
   the words so far.
 - **My secure knowledge:** add files or a whole folder (PDF, Word, Excel, PowerPoint, text). A
   copy is stored encrypted; your original is never changed. Pick documents in the chat box to
   ask questions about them.
+- **Security level:** each collection in My secure knowledge has one, shown beside **Used by
+  Auto**. Every collection starts at SECRET: only the AI on this computer reads it. TOP SECRET
+  is never used by Auto; choose its documents yourself. CONFIDENTIAL also lets answers written
+  from it go to your organisation's AI server. Raising a level takes effect at once; lowering
+  asks first and is listed in Activity. One document can be raised above its collection from its
+  row menu. RESTRICTED and GENERAL RELEASE are shown but cannot be chosen in this version. The
+  levels are your own or your organisation's marking: AIOS is not approved to hold government
+  classified information.
 - **Add skills to my AI:** add a skill (for example Meeting minutes or Chart maker) and switch
   it on or off. You can also add your own `.aios-skill` file.
 - **Search (Ctrl K):** finds words in every conversation, and documents by name.

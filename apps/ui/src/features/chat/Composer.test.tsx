@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/overlays'
 import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
-import type { Conversation, InstalledModel, Message } from '@/lib/types'
+import type { Conversation, InstalledModel, KnowledgeDoc, Message } from '@/lib/types'
+import { useExtras } from '@/lib/extras'
 import { Composer } from './Composer'
 import { useKnowledgeUse } from './knowledgeUse'
 import { useChatFiles } from '@/features/attachments/store'
@@ -267,6 +268,49 @@ describe('Files in a conversation in the message box', () => {
     expect(add).toHaveBeenCalledWith('c1', [file])
     fireEvent.paste(box, { clipboardData: { files: [], getData: () => 'hello' } })
     expect(add).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Security levels: a chosen document on another model (F7, C8)', () => {
+  const DOC: KnowledgeDoc = {
+    id: 'd1',
+    name: 'Board minutes.pdf',
+    kind: 'PDF',
+    size_bytes: 1,
+    collection: 'Board papers',
+    origin: 'C:/x',
+    added_at: '2026-12-02T10:00:00Z',
+    status: 'ready',
+    level: 'secret',
+  }
+  const AWAY: Conversation = { ...CONVERSATION, current_provider: 'company', provider_mode: 'company' }
+
+  afterEach(() => {
+    useKnowledgeUse.setState({ mode: {}, chosen: {} })
+    useExtras.setState({ knowledge: [] })
+  })
+
+  it('f7: its chip names the level and says Stays on this computer; Answer on this computer is offered, and nothing is sent', async () => {
+    const send = vi.spyOn(api.conversations, 'send').mockResolvedValue({ ok: true })
+    useStore.setState({ conversations: [AWAY] })
+    useExtras.setState({ knowledge: [DOC] })
+    useKnowledgeUse.getState().setMode('c1', 'chosen')
+    useKnowledgeUse.getState().setChosen('c1', ['d1'])
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <Composer conversation={AWAY} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+    const chips = screen.getByRole('list', { name: 'Documents this conversation is using' })
+    expect(chips.textContent).toContain('SECRET')
+    expect(chips.textContent).toContain('Stays on this computer')
+    expect(screen.getByRole('button', { name: 'Answer on this computer' })).toBeTruthy()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'what was decided' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send.mock.calls[0]?.[2]).toEqual([]) // no knowledge_ids leave this computer
   })
 })
 
