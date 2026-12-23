@@ -15,6 +15,7 @@ import { useStore } from '@/lib/store'
 import { askForDocument, changeDocument, planDocument, useDocuments } from './store'
 import { useKnowledgeUse } from '@/features/chat/knowledgeUse'
 import { titleLine } from './saving'
+import { saveQuestionWords } from './DocumentDialogs'
 import { splitSlide } from './print'
 
 // jsdom has no PointerEvent: without it a pointer down carries no button, and Radix ignores it.
@@ -280,5 +281,28 @@ describe('Documents as output', () => {
     expect(describeEvent(changed, lookups).what).toBe('Asked for a change. The AI wrote section 2 of a document again (Word, version 2)')
     const saved = { seq: 3, event_type: 'document_exported', actor: 'user', payload: { file_type: 'docx', size_bytes: 24_000, source: 'answer' } } as unknown as EvidenceEvent
     expect(describeEvent(saved, lookups).what).toBe('Saved a copy of an answer outside AIOS (Word, 23 KB)')
+  })
+})
+
+describe('The question before a copy leaves AIOS (C19, Security levels F12)', () => {
+  it('names Save as and Save a copy for what they are', () => {
+    const asAnswer = saveQuestionWords({ project: 'Board', sensitive: false, level: 'confidential', action: 'save_as' })
+    expect(asAnswer.title).toBe('Save this answer outside AIOS?')
+    expect(asAnswer.confirmLabel).toBe('Save as a file')
+    const copy = saveQuestionWords({ project: 'Board', sensitive: false, level: 'confidential', action: 'copy' })
+    expect(copy.title).toBe('Save a copy outside AIOS?')
+    expect(copy.confirmLabel).toBe('Save a copy')
+    expect(copy.description).toContain('What it holds is CONFIDENTIAL.')
+    expect(copy.description).toContain('Keep it somewhere that suits the level CONFIDENTIAL.')
+  })
+
+  it('reads plainly when no level is given', () => {
+    const plain = saveQuestionWords({ project: 'Board', sensitive: false, level: null, action: 'copy' })
+    expect(plain.description).toContain('It holds material from your documents.')
+    expect(plain.description).toContain('Keep it somewhere that suits what it holds.')
+    expect(plain.description).not.toContain('the level it has')
+    const sensitive = saveQuestionWords({ project: 'Board', sensitive: true, level: null, action: 'copy' })
+    expect(sensitive.description).toContain('Board is a Sensitive project.')
+    expect(sensitive.description).toContain('Keep it somewhere that suits its Sensitive label.')
   })
 })

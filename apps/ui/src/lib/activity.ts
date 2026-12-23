@@ -8,7 +8,7 @@ import { CATALOGUE } from '@/data/catalogue'
 import { formatBytes, pluralise } from './format'
 import { sizeWord } from './words'
 import { useExtras } from './extras'
-import { LEVEL_META, levelRank, type SecurityLevel } from '@/components/ui/chips'
+import { levelLabel, levelRank } from '@/components/ui/chips'
 
 export type ActivityKind = 'questions' | 'knowledge' | 'models' | 'extending' | 'projects' | 'safety' | 'sharing' | 'system'
 
@@ -286,12 +286,11 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
       return { ...base, kind: 'knowledge', what: 'Edited a saved result in your secure knowledge' }
     case 'knowledge_level_changed': {
       // Security levels R15: levels and a count, never a name.
-      const label = (v: unknown) => (typeof v === 'string' && v in LEVEL_META ? LEVEL_META[v as SecurityLevel].label : 'SECRET')
       const docs = typeof p.documents === 'number' ? p.documents : 0
       const raised = levelRank(String(p.to)) > levelRank(String(p.from))
       const where = p.scope === 'document' ? 'a document' : `a collection of ${pluralise(docs, 'document')}`
       const who = p.by === 'aios' ? 'AIOS' : undefined
-      return { ...base, kind: 'knowledge', ...(who ? { who } : {}), what: `${raised ? 'Raised' : 'Lowered'} the security level of ${where} from ${label(p.from)} to ${label(p.to)}` }
+      return { ...base, kind: 'knowledge', ...(who ? { who } : {}), what: `${raised ? 'Raised' : 'Lowered'} the security level of ${where} from ${levelLabel(p.from)} to ${levelLabel(p.to)}` }
     }
     case 'skill_installed': {
       const s = skillOf(p)

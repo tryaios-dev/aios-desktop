@@ -1,12 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SecurityLevels } from '@aios/bridge-contract'
+import type { KnowledgeCollectionInfo, SecurityLevels } from '@aios/bridge-contract'
 import { CLASS_META, LEVELS, levelRank } from '@/components/ui/chips'
 import { TooltipProvider } from '@/components/ui/overlays'
 import { api } from '@/lib/api'
 import { describeEvent } from '@/lib/activity'
-import type { EvidenceEvent } from '@/lib/types'
-import { DocLevelDialog, LEVEL_LINES, optionsFor } from './Levels'
+import type { EvidenceEvent, KnowledgeDoc } from '@/lib/types'
+import { eventContext } from '@/features/activity/verification/eventMeta'
+import { autoAgainLine, collectionLevelOf, DocLevelDialog, LEVEL_LINES, optionsFor } from './Levels'
+import { Library } from './Library'
 
 afterEach(() => {
   cleanup()
@@ -59,6 +62,36 @@ describe('Security levels', () => {
     expect(describeEvent(lowered, { projects: [], conversations: [], installed: [] } as never).what).toBe('Lowered the security level of a document from TOP SECRET to SECRET')
   })
 
+  it('F14: Verification details name the levels, not their stored values', () => {
+    const event = { seq: 9, event_type: 'knowledge_level_changed', actor: 'user', payload: { scope: 'collection', from: 'secret', to: 'top_secret', documents: 4, by: 'user' } } as unknown as EvidenceEvent
+    const none = { conversationTitle: () => undefined, projectName: () => undefined, modelName: () => undefined }
+    expect(eventContext(event, none)).toBe('collection · SECRET → TOP SECRET · 4 documents · by user')
+    const odd = { ...event, payload: { scope: 'document', from: 'nonsense', documents: 1, by: 'user' } } as unknown as EvidenceEvent
+    expect(eventContext(odd, none)).toBe('document · SECRET → SECRET · 1 document · by user')
+  })
+
+  it('F4, C1: leaving TOP SECRET says when Auto can use the collection again', () => {
+    expect(autoAgainLine('top_secret', 'secret', true)).toBe('Auto can use this collection again.')
+    expect(autoAgainLine('top_secret', 'secret', false)).toBeNull() // left out of Auto, as the person set it
+    expect(autoAgainLine('secret', 'confidential', true)).toBeNull()
+    expect(autoAgainLine(undefined, 'secret', true)).toBeNull() // the first load is no change
+    expect(autoAgainLine('secret', 'top_secret', true)).toBeNull()
+  })
+
+  it('F6, R13: a collection shows its own level, not one of its raised documents', () => {
+    const raised = [{ level: 'top_secret' }, { level: 'top_secret' }] as const
+    const info = { name: 'Board', documents: 2, ready: 2, auto_use: true, summary: null, level: 'secret', own_level: 'secret', set_by_organisation: false } as const
+    expect(collectionLevelOf(info, raised)).toBe('secret')
+    // Held above its own level by the organisation (C17): the level it has, not the one it was given.
+    expect(collectionLevelOf({ ...info, level: 'confidential', own_level: 'restricted', set_by_organisation: true }, raised)).toBe('confidential')
+    // Until the collections load: the lowest of its documents (never below the collection), else SECRET.
+    expect(collectionLevelOf(undefined, [{ level: 'top_secret', own_level: 'top_secret' }, { level: 'confidential', own_level: 'confidential' }])).toBe('confidential')
+    expect(collectionLevelOf(undefined, [])).toBe('secret')
+    // A document that was not raised has the collection's level (the fallback from 4735199).
+    expect(collectionLevelOf(undefined, [{ level: 'top_secret', own_level: 'top_secret' }, { level: 'confidential', own_level: null }])).toBe('confidential')
+    expect(collectionLevelOf(undefined, [{ level: 'top_secret', own_level: 'top_secret' }, { level: 'secret' }])).toBe('secret')
+  })
+
   it('F10: the line for an answer that stays on this computer names its level', () => {
     expect(LEVEL_LINES.stays('secret')).toBe('This answer is SECRET, so it stays on this computer.')
   })
@@ -100,5 +133,86 @@ describe('Security levels', () => {
     const confirm = within(ask.closest('[role="alertdialog"], [role="dialog"]') as HTMLElement).getByRole('button', { name: 'Lower the level' })
     fireEvent.click(confirm)
     await waitFor(() => expect(set).toHaveBeenCalledWith('d1', null, true))
+  })
+})
+
+describe('Collection levels in the library (F1 to F4, F13, C1)', () => {
+  const doc = (id: string): KnowledgeDoc => ({ id, name: `${id}.txt`, kind: 'txt', size_bytes: 100, collection: 'Board', origin: '', added_at: '2026-12-20T10:00:00Z', status: 'ready', level: 'secret' })
+  const info = (over: Partial<KnowledgeCollectionInfo> = {}): KnowledgeCollectionInfo => ({ name: 'Board', documents: 3, ready: 3, auto_use: true, summary: null, level: 'secret', own_level: 'secret', set_by_organisation: false, ...over })
+  // Opened from the keyboard: ArrowDown opens a Radix menu.
+  const open = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'ArrowDown' })
+  const none = () => undefined
+
+  function showLibrary(...lists: KnowledgeCollectionInfo[][]) {
+    vi.spyOn(api.knowledge, 'levels').mockResolvedValue(LIST)
+    const collections = vi.spyOn(api.knowledge, 'collections')
+    for (const list of lists.slice(0, -1)) collections.mockResolvedValueOnce(list)
+    collections.mockResolvedValue(lists[lists.length - 1])
+    const set = vi.spyOn(api.knowledge, 'setCollectionLevel').mockResolvedValue([])
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <Library docs={['a', 'b', 'c'].map(doc)} query="" onQuery={none} filter="all" onFilter={none} run={null} leaving={new Set()} onAddFiles={none} onAsk={none} onOriginal={none} onRemove={none} onRemoveNow={none} onRetry={none} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+    return set
+  }
+  const levelButton = () => screen.findByRole('button', { name: /^Security level of Board/ })
+  const item = async (label: string) => (await screen.findAllByRole('menuitemcheckbox')).find((i) => i.textContent?.startsWith(label))!
+
+  it('F1, F2: the level sits after Used by Auto, and raising takes effect at once', async () => {
+    const set = showLibrary([info()])
+    const trigger = await levelButton()
+    const auto = screen.getByRole('switch', { name: 'Use Board automatically' })
+    expect(auto.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    open(trigger)
+    fireEvent.click(await item('TOP SECRET'))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('Board', 'top_secret'))
+    expect(screen.queryByText(/^Lower Board/)).toBeNull()
+  })
+
+  it('F3, C1: lowering asks first with the count, and then says Auto can use it again', async () => {
+    const set = showLibrary([info({ level: 'top_secret', own_level: 'top_secret' })], [info()])
+    await screen.findByText(LEVEL_LINES.topSecretAuto)
+    open(await levelButton())
+    fireEvent.click(await item('SECRET'))
+    expect(set).not.toHaveBeenCalled()
+    const ask = await screen.findByText('Lower Board to SECRET?')
+    const dialog = ask.closest('[role="alertdialog"], [role="dialog"]') as HTMLElement
+    expect(within(dialog).getByText(/This applies to 3 documents\./)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lower the level' }))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('Board', 'secret', true))
+    expect(await screen.findByText(LEVEL_LINES.autoAgain)).toBeTruthy()
+  })
+
+  it('F4: a TOP SECRET collection locks Auto off and says why', async () => {
+    showLibrary([info({ level: 'top_secret', own_level: 'top_secret' })])
+    expect(await screen.findByText(LEVEL_LINES.topSecretAuto)).toBeTruthy()
+    const auto = screen.getByRole('switch', { name: 'Use Board automatically' })
+    expect(auto.getAttribute('aria-checked')).toBe('false')
+    expect((auto as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Left out of Auto')).toBeTruthy()
+  })
+
+  it('F13, C17: a level the organisation holds up shows a lock and says so', async () => {
+    showLibrary([info({ level: 'confidential', own_level: 'restricted', set_by_organisation: true })])
+    expect(await screen.findByText('Your organisation keeps documents at CONFIDENTIAL or above.')).toBeTruthy()
+    expect((await levelButton()).getAttribute('aria-label')).toBe('Security level of Board: CONFIDENTIAL')
+  })
+})
+
+describe('T16, D7: no screen calls a project Restricted', () => {
+  const sources = import.meta.glob(['/src/**/*.tsx', '/src/**/*.ts', '!/src/**/*.test.*'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+  it('the project label reads Sensitive everywhere', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(50)
+    const shown = Object.entries(sources).flatMap(([file, text]) =>
+      text
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .filter((line) => /(['"`>]|:\s)Restricted\b/.test(line))
+        .map((line) => `${file}: ${line.trim()}`),
+    )
+    expect(shown).toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, ShieldCheck, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
@@ -22,7 +22,7 @@ import { api } from '@/lib/api'
 import { Switch } from '@/components/ui/fields'
 import type { KnowledgeCollectionInfo } from '@aios/bridge-contract'
 import { LevelChip, type SecurityLevel } from '@/components/ui/chips'
-import { CollectionLevel, DocLevelDialog, LEVEL_LINES } from './Levels'
+import { autoAgainLine, CollectionLevel, collectionLevelOf, DocLevelDialog, LEVEL_LINES } from './Levels'
 
 /** Everything, one kind of document, or the ones AIOS could not read. */
 export type LibraryFilter = 'all' | 'failed' | `kind:${string}`
@@ -413,9 +413,18 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
   const where = group.origin === null ? null : isPath(group.origin) ? group.origin : group.origin === DROPPED ? 'Dragged in' : null
-  const level: SecurityLevel = info?.level ?? group.all[0]?.level ?? 'secret'
+  const level: SecurityLevel = collectionLevelOf(info, group.all)
   // F4: a TOP SECRET collection locks Auto. The switch shows off and cannot be pressed.
   const topSecret = level === 'top_secret'
+  // F4, C1: once it leaves TOP SECRET, say so when Auto is on again (only for a change the
+  // backend reported, not the first load).
+  const before = useRef(info?.level)
+  const [again, setAgain] = useState<string | null>(null)
+  useEffect(() => {
+    if (!info?.level || before.current === info.level) return
+    setAgain(autoAgainLine(before.current, info.level, autoUse))
+    before.current = info.level
+  }, [info?.level, autoUse])
   return (
     <section aria-label={group.name} className={cn('flex flex-col gap-2', arrived && 'animate-fade')}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1">
@@ -436,6 +445,12 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
         )}
       </header>
 
+      {again && !topSecret && (
+        <p className="flex items-center gap-1.5 px-1 text-xs leading-4.5 text-ink-50" role="status">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
+          {again}
+        </p>
+      )}
       {(topSecret || info?.set_by_organisation) && (
         <p className="flex items-center gap-1.5 px-1 text-xs leading-4.5 text-ink-50">
           <ShieldCheck className="size-3.5 shrink-0" aria-hidden />

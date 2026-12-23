@@ -15,20 +15,22 @@ import { answerHtml, documentHtml } from './print'
  * AI: the file is built from what is on screen.
  */
 
-interface Question {
+export interface Question {
   project: string
   /** A Sensitive project (C19); otherwise the material's level asks (Security levels F12, B11). */
   sensitive: boolean
   level: SecurityLevel | null
+  /** Save as for an answer (F1), Save a copy for a document (F8). */
+  action: 'save_as' | 'copy'
   resolve: (yes: boolean) => void
 }
 
 /** The question before a copy leaves AIOS (C19, Security levels F12), shown by DocumentDialogs. */
 export const useSaveQuestion = create<{ question: Question | null }>(() => ({ question: null }))
 
-function askRestricted(project: string, sensitive: boolean, level: SecurityLevel | null): Promise<boolean> {
+function askRestricted(project: string, sensitive: boolean, level: SecurityLevel | null, action: Question['action']): Promise<boolean> {
   useSaveQuestion.getState().question?.resolve(false)
-  return new Promise((resolve) => useSaveQuestion.setState({ question: { project, sensitive, level, resolve } }))
+  return new Promise((resolve) => useSaveQuestion.setState({ question: { project, sensitive, level, action, resolve } }))
 }
 
 export function answerRestricted(yes: boolean): void {
@@ -88,7 +90,7 @@ export async function saveAnswer(message: Message, fileType: DocumentFileType): 
   }
   let confirmed = false
   if (target.restricted || target.asks_first) {
-    confirmed = await askRestricted(projectName(message.conversation_id), target.restricted, target.level ?? null)
+    confirmed = await askRestricted(projectName(message.conversation_id), target.restricted, target.level ?? null, 'save_as')
     if (!confirmed) return
   }
   try {
@@ -127,7 +129,7 @@ export async function saveCopy(doc: WrittenDocument, fileType?: DocumentFileType
   }
   let confirmed = false
   if (target.restricted || target.asks_first) {
-    confirmed = await askRestricted(projectName(doc.conversation_id), target.restricted, target.level ?? null)
+    confirmed = await askRestricted(projectName(doc.conversation_id), target.restricted, target.level ?? null, 'copy')
     if (!confirmed) return
   }
   try {

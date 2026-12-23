@@ -103,6 +103,11 @@ export function levelRank(level: string | null | undefined): number {
   return LEVELS.length - 1 - (i < 0 ? 1 : i)
 }
 
+/** How a stored level reads on screen. A level the window does not know reads SECRET (C20). */
+export function levelLabel(level: unknown): string {
+  return typeof level === 'string' && level in LEVEL_META ? LEVEL_META[level as SecurityLevel].label : LEVEL_META.secret.label
+}
+
 /** The mark of a level (Security levels B16): a short monospace chip in the level's colour. */
 export function LevelChip({ level, size = 'sm', className, locked }: { level: SecurityLevel; size?: 'xs' | 'sm'; className?: string; /** Held there by the organisation (F13). */ locked?: boolean }) {
   const meta = LEVEL_META[level] ?? LEVEL_META.secret

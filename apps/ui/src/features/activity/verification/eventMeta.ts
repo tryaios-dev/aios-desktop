@@ -28,9 +28,9 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Classification, EventType, EvidenceEvent } from '@/lib/types'
-import { formatBytes } from '@/lib/format'
+import { formatBytes, pluralise } from '@/lib/format'
 import { shortHash } from '@/lib/hash'
-import { CLASS_META } from '@/components/ui/chips'
+import { CLASS_META, levelLabel } from '@/components/ui/chips'
 
 export interface EventMeta {
   label: string
@@ -222,7 +222,7 @@ export function eventContext(e: EvidenceEvent, lookups: ContextLookups): string 
       return 'saved result edited'
     case 'knowledge_level_changed':
       // R15: the scope, the two levels, how many documents and who; no names.
-      return [str(p.scope), `${str(p.from) ?? 'secret'} → ${str(p.to) ?? 'secret'}`, `${num(p.documents) ?? 0} documents`, str(p.by) ? `by ${str(p.by)}` : ''].filter(Boolean).join(' · ')
+      return [str(p.scope), `${levelLabel(p.from)} → ${levelLabel(p.to)}`, pluralise(num(p.documents) ?? 0, 'document'), str(p.by) ? `by ${str(p.by)}` : ''].filter(Boolean).join(' · ')
     case 'file_added':
       return `${num(p.files) ?? 0} added · ${num(p.refused) ?? 0} refused`
     case 'file_used':

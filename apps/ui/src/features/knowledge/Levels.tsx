@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronDown, Lock } from 'lucide-react'
-import type { SecurityLevels } from '@aios/bridge-contract'
+import type { KnowledgeCollectionInfo, SecurityLevels } from '@aios/bridge-contract'
 import { cn } from '@/lib/cn'
 import { pluralise } from '@/lib/format'
 import { api } from '@/lib/api'
@@ -44,11 +44,34 @@ export function useSecurityLevels(): SecurityLevels {
   return levels
 }
 
+/**
+ * The level a collection shows (F1, F6): the one the backend gives it, which already holds the
+ * organisation's lowest level (C17). Until the collections load, the level of a document that was
+ * not raised (it has the collection's), else the lowest level of its documents, as a document is
+ * never below its collection (R13); SECRET when it has none (B3).
+ */
+export function collectionLevelOf(info: KnowledgeCollectionInfo | undefined, docs: readonly { level?: SecurityLevel | null; own_level?: SecurityLevel | null }[]): SecurityLevel {
+  if (info?.level) return info.level
+  const followsIt = docs.find((d) => !d.own_level && d.level)?.level
+  if (followsIt) return followsIt
+  return docs.reduce<SecurityLevel | null>((low, d) => (d.level && (!low || levelRank(d.level) < levelRank(low)) ? d.level : low), null) ?? 'secret'
+}
+
 /** The fixed lines of section 04. */
 export const LEVEL_LINES = {
   topSecretAuto: 'Auto never uses it. Choose its documents under Use my knowledge.',
   organisation: (lowest: SecurityLevel) => `Your organisation keeps documents at ${LEVEL_META[lowest].label} or above.`,
   stays: (level: SecurityLevel) => `This answer is ${LEVEL_META[level].label}, so it stays on this computer.`,
+  autoAgain: 'Auto can use this collection again.',
+}
+
+/**
+ * The line after a collection leaves TOP SECRET (F4, C1): Auto keeps the setting the person gave
+ * it, so when that is on, say that Auto can use the collection again. Null otherwise, and on the
+ * first load (no change).
+ */
+export function autoAgainLine(before: SecurityLevel | undefined, after: SecurityLevel, autoUse: boolean): string | null {
+  return before === 'top_secret' && after !== 'top_secret' && autoUse ? LEVEL_LINES.autoAgain : null
 }
 
 interface Option {

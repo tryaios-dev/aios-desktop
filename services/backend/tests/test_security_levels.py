@@ -633,6 +633,38 @@ def test_b10_raising_a_source_raises_the_saved_results_made_from_it(
     assert row["level"] == "top_secret"
 
 
+def test_r12_update_keeps_a_level_the_person_raised(
+    app_client: TestClient, tmp_path: Path, model: FakeAnswers, db: Database
+) -> None:
+    """Saving a result again (Update) never lowers its level by itself (D5, R10, R12): a level
+    the person raised stays, the window says so first (C13), and nothing is recorded."""
+    doc = add(app_client, tmp_path, "A.txt", sentence("secret", 1), "Board")
+    conv = conversation(app_client)
+    answer = ask(app_client, conv, "What does the quarterly plan say about the supplier?")
+    body = {
+        "conversation_id": conv,
+        "message_id": answer["id"],
+        "title": "Plan answer",
+        "keep": [answer["id"]],
+        "sources": [f"doc:{doc}"],
+    }
+    saved = app_client.post("/knowledge/saved", json=body).json()
+    assert saved["level"] == "secret"
+    assert set_doc(app_client, saved["doc_id"], "top_secret").status_code == 200  # type: ignore[attr-defined]
+    recorded = len(events(db, "knowledge_level_changed"))
+    draft = app_client.post(
+        "/knowledge/saved/draft", json={"conversation_id": conv, "message_id": answer["id"]}
+    ).json()
+    assert draft["level"] == "top_secret"
+    again = app_client.post("/knowledge/saved", json=body)
+    assert again.status_code == 200, again.text
+    assert again.json()["level"] == "top_secret"
+    row = next(d for d in app_client.get("/knowledge").json() if d["id"] == saved["doc_id"])
+    assert row["level"] == "top_secret"
+    assert row["own_level"] == "top_secret"
+    assert len(events(db, "knowledge_level_changed")) == recorded
+
+
 # ------------------------------------------------------------------ T9, R12, R15, F14
 def test_t9_lowering_asks_first_and_is_recorded_without_a_name(
     app_client: TestClient, tmp_path: Path, db: Database

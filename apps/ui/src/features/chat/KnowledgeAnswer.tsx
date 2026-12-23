@@ -320,17 +320,25 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
 }
 
 /**
+ * What an answer from documents shows once the conversation is on another model (Security levels
+ * F10, R11). An answer with a level is offered only when the backend says its level allows that
+ * model. Without that word it stays (fails closed), and so does an answer sent before one of its
+ * sources was raised (R10, T8).
+ */
+export function sendAlongOf(k: NonNullable<Message['knowledge']>, added: boolean): { kind: 'stays'; line: string } | { kind: 'choice'; added: boolean } {
+  if (k.level && k.may_add !== true) return { kind: 'stays', line: LEVEL_LINES.stays(k.level) }
+  return { kind: 'choice', added }
+}
+
+/**
  * An answer written from documents stays on this computer when the conversation moves to another
  * AI model, unless the person adds it (whole-library spec R3). Shown only after such a move.
  */
 function SendAlong({ message, added }: { message: Message; added: boolean }) {
   const provider = useStore((s) => s.conversations.find((c) => c.id === message.conversation_id)?.current_provider)
-  if (!provider || provider === 'local') return null
-  const level = message.knowledge?.level
-  // Security levels F10, R11: an answer whose level may not go where the conversation now is
-  // stays here, and Send this answer too is not offered.
-  if (level && message.knowledge?.may_add === false && !added)
-    return <p className="text-xs leading-4.5 text-ink-soft">{LEVEL_LINES.stays(level)}</p>
+  if (!provider || provider === 'local' || !message.knowledge) return null
+  const along = sendAlongOf(message.knowledge, added)
+  if (along.kind === 'stays') return <p className="text-xs leading-4.5 text-ink-soft">{along.line}</p>
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
       <span>{added ? 'This answer is sent to the AI model this conversation now uses.' : 'This answer came from your documents, so it stays on this computer.'}</span>
