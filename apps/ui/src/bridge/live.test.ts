@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiosBridge, DownloadState, Exchange, Health, InstalledModel, Settings, SetupStatus } from "@aios/bridge-contract";
 import { RECOVERY_KEY_LENGTH, api } from "@/lib/api";
-import { ANSWER_POLL_MS, applySystemStatus, hydrate, refreshDownloads, refreshEvents, refreshHealth, resetCaughtUpForTests, resetEngineMemory, stopWatchingDownloads, watchAnswer } from "./live";
+import { ANSWER_POLL_MS, applySystemStatus, hydrate, refreshDownloads, refreshEvents, refreshHealth, refreshKnowledge, resetCaughtUpForTests, resetEngineMemory, stopWatchingDownloads, watchAnswer } from "./live";
+import { useExtras } from "@/lib/extras";
 import { selectRecommendedEntry, useStore } from "@/lib/store";
 
 const STATUS: SetupStatus = {
@@ -592,6 +593,59 @@ describe("desktop app: live answers and Stop", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("ready for testing s5: a poll with no new words changes nothing, so nothing is drawn again", async () => {
+    vi.useFakeTimers();
+    try {
+      const conv = {
+        id: "c-1",
+        project_id: "p-1",
+        title: "Prices",
+        classification_effective: "internal" as const,
+        classification_source: "project" as const,
+        provider_mode: "local" as const,
+        current_provider: "local" as const,
+        model_id: null,
+        archived: false,
+        created_at: "2026-11-16T09:00:00Z",
+        updated_at: "2026-11-16T09:00:00Z",
+      };
+      useStore.setState({ conversations: [conv], messages: [], generation: null });
+      let text = "The first words";
+      // Each poll brings new objects, as the bridge does, with the same sources in them.
+      fake.bridge.conversations.generation = vi.fn(async () => ({ generating: true, message_id: "m-live", phase: "streaming" as const, provider: "local" as const, text, sources: [{ name: "prices.pdf" }] as never }));
+      const end = watchAnswer("c-1", "Where is the price list?");
+      await vi.advanceTimersByTimeAsync(ANSWER_POLL_MS);
+      const before = useStore.getState();
+      await vi.advanceTimersByTimeAsync(ANSWER_POLL_MS); // the same words again
+      expect(useStore.getState().messages).toBe(before.messages);
+      expect(useStore.getState().generation).toBe(before.generation);
+      text = "The first words and more";
+      await vi.advanceTimersByTimeAsync(ANSWER_POLL_MS);
+      expect(useStore.getState().messages.find((m) => m.id === "m-live")?.content).toBe("The first words and more");
+      end();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ready for testing s6: reading the library again keeps a document that did not change, so its row is not drawn again", async () => {
+    const raw = (status: string) => [
+      { id: "d1", name: "Prices.pdf", kind: "PDF", size_bytes: 10, collection: "Folder", origin: "C:/x", added_at: "2026-12-01T09:00:00Z", status },
+      { id: "d2", name: "Plan.docx", kind: "Word", size_bytes: 20, collection: "Folder", origin: "C:/x", added_at: "2026-12-01T09:00:00Z", status: "ready" },
+    ];
+    let status = "reading";
+    // Each read brings new objects, as the bridge does.
+    fake.bridge.knowledge.list = vi.fn(async () => raw(status) as never);
+    await refreshKnowledge();
+    const [d1, d2] = useExtras.getState().knowledge;
+    status = "ready";
+    await refreshKnowledge();
+    const [n1, n2] = useExtras.getState().knowledge;
+    expect(n2).toBe(d2);
+    expect(n1).not.toBe(d1);
+    expect(n1?.status).toBe("ready");
   });
 
   it("Ask again clears the earlier answer at once, not when the new one starts arriving", async () => {

@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { errorCode, type AddedChatFiles, type ChatFile, type RefusedFile } from '@aios/bridge-contract'
 import { api } from '@/lib/api'
 import { messageFor } from '@/bridge/live'
+import { whenShown } from '@/lib/visible'
 
 /**
  * Files in a conversation v1.0. The files of each conversation, as the backend has them (B10:
@@ -103,7 +104,7 @@ export function useConversationFiles(conversationId: string): ChatFile[] {
   }, [conversationId])
   useEffect(() => {
     if (!reading) return
-    const timer = window.setInterval(() => void useChatFiles.getState().load(conversationId), 1000)
+    const timer = window.setInterval(whenShown(() => void useChatFiles.getState().load(conversationId)), 1000)
     return () => window.clearInterval(timer)
   }, [conversationId, reading])
   return files

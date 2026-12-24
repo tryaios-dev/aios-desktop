@@ -9,6 +9,7 @@ import type { Message, Source } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays'
 import { Markdown } from './Markdown'
+import { whenShown } from '@/lib/visible'
 
 /**
  * What an answer from My secure knowledge shows under it (whole-library spec v1.0): its sources,
@@ -156,11 +157,12 @@ function CheckPanel({ conversationId, check: first }: { conversationId: string; 
   const [check, setCheck] = useState(first)
   useEffect(() => {
     if (check.status !== 'running') return
-    const timer = window.setInterval(async () => {
+    const look = async () => {
       const all = await api.checks.list(conversationId)
       const now = all.find((c) => c.id === check.id)
       if (now) setCheck(now)
-    }, 2_000)
+    }
+    const timer = window.setInterval(whenShown(() => void look()), 2_000)
     return () => window.clearInterval(timer)
   }, [conversationId, check.id, check.status])
   const running = check.status === 'running'

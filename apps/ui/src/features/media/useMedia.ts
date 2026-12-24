@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { MediaContent, MediaItem, MediaStatus } from '@aios/bridge-contract'
 import { api } from '@/lib/api'
 import { isPending } from './options'
+import { whenShown } from '@/lib/visible'
 
 export const POLL_MS = 3000
 
@@ -44,7 +45,7 @@ export function useMedia(projectId: string | undefined) {
   const running = items.some(isPending)
   useEffect(() => {
     if (!running) return
-    const timer = setInterval(() => void refresh(), POLL_MS)
+    const timer = setInterval(whenShown(() => void refresh()), POLL_MS)
     return () => clearInterval(timer)
   }, [running, refresh])
 

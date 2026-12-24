@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, startTransition, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
@@ -54,6 +54,10 @@ interface Group {
 
 const sum = (docs: KnowledgeDoc[]) => docs.reduce((n, d) => n + d.size_bytes, 0)
 
+/** Rows drawn at once when the page opens; the rest follow without holding the window (ready for
+ * testing S6: 400 rows held it for 670 ms). More than a window shows. */
+const FIRST_ROWS = 30
+
 /**
  * Everything the person has added: a summary, the addition under way, a
  * search box, and the documents grouped by the folder they came in with.
@@ -86,7 +90,30 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
 
   // A filter whose documents have all gone falls back to everything.
   const active: LibraryFilter = filter === 'failed' ? (totals.failed ? filter : 'all') : kinds.some(([kind]) => `kind:${kind}` === filter) ? filter : 'all'
-  const q = query.trim().toLowerCase()
+  // The box shows each key at once; the list follows when React has time (ready for testing S6:
+  // with 400 documents a key took half a second to show).
+  const listQuery = useDeferredValue(query)
+  const q = listQuery.trim().toLowerCase()
+  const [allRows, setAllRows] = useState(false)
+  useEffect(() => {
+    startTransition(() => setAllRows(true))
+  }, [])
+  // The same functions for every row from one render to the next, so a row that did not change
+  // is not drawn again; each calls the latest one it was given.
+  const latest = useRef<RowActions>({ onAsk, onOriginal, onRemove, onRemoveNow, onRetry })
+  useLayoutEffect(() => {
+    latest.current = { onAsk, onOriginal, onRemove, onRemoveNow, onRetry }
+  })
+  const actions = useMemo<RowActions>(
+    () => ({
+      onAsk: (doc) => latest.current.onAsk(doc),
+      onOriginal: (doc) => latest.current.onOriginal(doc),
+      onRemove: (doc) => latest.current.onRemove(doc),
+      onRemoveNow: (doc) => latest.current.onRemoveNow(doc),
+      onRetry: (doc) => latest.current.onRetry(doc),
+    }),
+    [],
+  )
 
   const groups = useMemo<Group[]>(() => {
     const byName = new Map<string, KnowledgeDoc[]>()
@@ -106,6 +133,15 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
   }, [docs, q, active])
 
   const shown = groups.reduce((n, g) => n + g.shown.length, 0)
+  let budget = allRows ? Infinity : FIRST_ROWS
+  const drawn = groups
+    .filter((g) => g.shown.length)
+    .map((group) => {
+      const rows = budget >= group.shown.length ? group.shown : group.shown.slice(0, budget)
+      budget -= rows.length
+      return { group, rows }
+    })
+    .filter((d) => d.rows.length)
   const narrowed = !!q || active !== 'all'
   const activeLabel = active === 'failed' ? 'documents AIOS could not read' : active.startsWith('kind:') ? `${active.slice(5)} documents` : ''
 
@@ -170,7 +206,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
             <EmptyState
               compact
               icon={<SearchX />}
-              title={q ? `No document has “${query.trim()}” in its name` : 'Nothing to show here'}
+              title={q ? `No document has “${listQuery.trim()}” in its name` : 'Nothing to show here'}
               description={
                 q
                   ? `${activeLabel ? `Only ${activeLabel} are showing. ` : ''}Search looks at file names. To find something written inside a document, ask your AI about it.`
@@ -194,11 +230,9 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
           </div>
         ) : (
           <div className="flex flex-col gap-6">
-            {groups
-              .filter((g) => g.shown.length)
-              .map((group, i) => (
-                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
-              ))}
+            {drawn.map(({ group, rows }, i) => (
+              <GroupBlock key={group.name} group={group} rows={rows} heads={i === 0} narrowed={narrowed} query={listQuery} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} {...actions} />
+            ))}
           </div>
         )}
       </section>
@@ -398,7 +432,7 @@ interface RowActions {
   onRetry: (doc: KnowledgeDoc) => void
 }
 
-function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
+function GroupBlock({ group, rows, heads, narrowed, query, leaving, autoUse, onAutoUse, ...actions }: { group: Group; /** The rows drawn so far (all of group.shown once the page has settled). */ rows: KnowledgeDoc[]; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
   // A folder that has only now been added fades in; one that was here already does not.
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
@@ -434,7 +468,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
       )}
 
       <ul className="overflow-hidden rounded-xl border border-line bg-white">
-        {group.shown.map((doc) => (
+        {rows.map((doc) => (
           <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} {...actions} />
         ))}
       </ul>
@@ -444,7 +478,8 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
 /* ---------------- One document ---------------- */
 
-function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean } & RowActions) {
+// Drawn again only when its document, the search or its leaving changes (ready for testing S6).
+const DocRow = memo(function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean } & RowActions) {
   // A document added a moment ago opens into the list. One that was already here is simply there.
   const [entered, setEntered] = useState(() => !isFresh(doc.added_at))
   // The tick is drawn only when this row watched the document become ready.
@@ -554,7 +589,7 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
       </div>
     </li>
   )
-}
+})
 
 /** Where a saved result came from (v1.1 F20): "Saved result · 12 Dec 2026 · project Contracts",
  * then "From the conversation Notice periods · Open", or that the conversation was deleted (C18). */
