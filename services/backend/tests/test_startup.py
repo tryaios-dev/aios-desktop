@@ -15,10 +15,11 @@ import pytest
 from tests.conftest import LAUNCH_TOKEN
 
 from aios_backend import linked_config
-from aios_backend.__main__ import EXIT_BAD_HANDSHAKE, serve
+from aios_backend.__main__ import EXIT_BAD_HANDSHAKE
 from aios_backend.config import Settings
 from aios_backend.gateway.app import GATEWAY_PURPOSE
 from aios_backend.privacy import entities as privacy_entities
+from aios_backend.serving import serve
 from aios_common.handshake import derive
 from db.session import Database
 
@@ -70,7 +71,7 @@ def test_ready_is_announced_only_once_requests_are_served(settings: Settings, db
 
 
 def test_ac_10_api_is_reachable_on_loopback_only() -> None:
-    from aios_backend.__main__ import bind_loopback
+    from aios_backend.serving import bind_loopback
 
     sock = bind_loopback(0)
     try:
@@ -96,7 +97,7 @@ def test_bad_handshake_exits_2_before_opening_any_database(tmp_path: Path) -> No
 
 
 def test_port_taken_by_another_socket_is_not_shared() -> None:
-    from aios_backend.__main__ import bind_loopback
+    from aios_backend.serving import bind_loopback
 
     first = bind_loopback(0)
     try:
@@ -116,7 +117,7 @@ def test_port_taken_by_another_socket_is_not_shared() -> None:
 
 
 def test_ready_line_matches_the_canonical_golden_vector(capsys) -> None:  # type: ignore[no-untyped-def]
-    from aios_backend.__main__ import print_ready
+    from aios_backend.serving import print_ready
 
     vectors = json.loads(
         (
@@ -155,18 +156,27 @@ def test_ipc_51_backend_exits_when_its_parent_is_gone(settings: Settings, db: Da
 
 
 # ------------------------------------------------------------------ names model after READY
-def test_importing_the_backend_does_not_import_spacy() -> None:
-    """spaCy is imported only when the names model loads (in the background, after READY). Its
-    import held Python's lock for seconds on a fresh install, while the antivirus scanned the files."""
-    out = subprocess.run(
-        [sys.executable, "-c", "import sys, aios_backend.__main__; print('spacy' in sys.modules)"],
+# Imported only when they are used, never at start-up: spaCy when the names model loads (in the
+# background, after READY; its import held Python's lock for seconds on a fresh install, while the
+# antivirus scanned the files), and the Word, Excel, PowerPoint and PDF libraries when a document
+# is made or saved (Ready for testing S3: about 600 modules at every start before).
+NOT_AT_START = ("spacy", "openpyxl", "docx", "pptx", "pypdf")
+
+
+def test_importing_the_backend_does_not_import_spacy_or_the_document_libraries() -> None:
+    code = (
+        "import sys, aios_backend.__main__, aios_backend.serving; "
+        f"print([m for m in {NOT_AT_START!r} if m in sys.modules])"
+    )
+    out = subprocess.run(  # noqa: S603 - this interpreter, fixed code
+        [sys.executable, "-c", code],
         capture_output=True,
         text=True,
         timeout=120,
         cwd=Path(__file__).resolve().parents[1],
     )
     assert out.returncode == 0, out.stderr
-    assert out.stdout.strip() == "False"
+    assert out.stdout.strip() == "[]"
 
 
 @pytest.mark.parametrize(
@@ -281,3 +291,65 @@ def test_r3_backend_stops_with_its_own_code_when_the_key_store_is_unavailable(
         backend_main.main()
     assert exit_.value.code == backend_main.EXIT_KEYSTORE == 5
     assert Shipped.secured  # umask before anything else (R4)
+
+
+def test_s2_the_writer_starts_after_the_key_store_and_stops_when_the_migration_refuses(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    """Ready for testing S2: backend.exe starts the evidence writer once the key store answered
+    and the settings are loaded, before it loads the rest of the backend and migrates chats.db.
+    A start that then ends (here: chats.db is newer than this build) leaves no writer behind."""
+    from concurrent.futures import Future
+
+    from aios_backend import __main__ as backend_main
+    from aios_common import keystore
+    from aios_common.platforms import WindowsPlatform
+    from db import migrate
+
+    order: list[str] = []
+
+    class Shipped(WindowsPlatform):
+        def secure_process(self) -> None:
+            order.append("secured")
+
+    class Writer:
+        def stop(self) -> None:
+            order.append("writer stopped")
+
+    class Job:
+        def close(self) -> None:
+            order.append("job closed")
+
+    def start_early(_settings: Settings, _job: object) -> "Future[Writer]":
+        order.append("writer started")
+        started: Future[Writer] = Future()
+        started.set_result(Writer())
+        return started
+
+    def newer(_db: object) -> None:
+        order.append("migrate")
+        raise migrate.NewerSchema("9999", None)
+
+    monkeypatch.setattr(backend_main, "read_handshake", lambda: None)
+    monkeypatch.setattr(backend_main.platforms, "require_shipped", lambda: Shipped())
+    monkeypatch.setattr(
+        backend_main.keystore, "ensure_available", lambda: order.append("key store")
+    )
+    monkeypatch.setattr(backend_main, "load", lambda _profile: order.append("settings") or settings)
+    monkeypatch.setattr(backend_main, "configure_logging", lambda _s: None)
+    monkeypatch.setattr(backend_main, "kill_on_close_job", lambda: Job())
+    monkeypatch.setattr(backend_main, "start_writer_early", start_early)
+    monkeypatch.setattr(migrate, "upgrade", newer)
+    assert keystore  # the real module is replaced only where main looks it up
+    with pytest.raises(SystemExit) as exit_:
+        backend_main.main()
+    assert exit_.value.code == backend_main.EXIT_SCHEMA
+    assert order == [
+        "secured",
+        "key store",
+        "settings",
+        "writer started",
+        "migrate",
+        "writer stopped",
+        "job closed",
+    ]

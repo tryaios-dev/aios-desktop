@@ -11,7 +11,7 @@ import base64
 import binascii
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
@@ -37,8 +37,13 @@ from aios_backend.apps.documents.schemas import (
     WorkbookOut,
 )
 from aios_backend.errors import AppError, not_found
-from aios_backend.office import blocks, excel, pdf, props, slides, word, words
+from aios_backend.office import blocks, props, words
 from db.models import Conversation, Document, DocumentVersion, Message
+
+# Word, Excel, PowerPoint and PDF (about 600 modules) load when a document is made or saved, not
+# at every start of the backend (Ready for testing S3).
+if TYPE_CHECKING:
+    from aios_backend.office import excel
 
 WORDS_A_PAGE = 450
 EXTENSIONS = ("docx", "pdf", "xlsx", "pptx")
@@ -104,7 +109,9 @@ def _from_document(value: Any) -> FromDocumentOut | None:
 
 def _workbook(
     sections: list[SectionOut], language: str | None, sources: list[DocumentSourceOut]
-) -> excel.Preview:
+) -> "excel.Preview":
+    from aios_backend.office import excel
+
     return excel.preview(
         blocks.read(markdown(sections, numbered=False)),
         language=language,
@@ -286,6 +293,8 @@ def _types_for(document_kind: str, text: str) -> list[str]:
     if document_kind == "presentation":
         return ["pptx"]
     types = ["docx", "pdf"]
+    from aios_backend.office import excel
+
     if excel.has_tables(blocks.read(text)):
         types.append("xlsx")
     return types
@@ -335,6 +344,8 @@ def _build(
     show_title: bool,
     subtitle: str | None = None,
 ) -> tuple[bytes, LeftOutOut]:
+    from aios_backend.office import excel, pdf, slides, word
+
     found = blocks.read(text)
     left = LeftOutOut(pictures=blocks.pictures(found))
     if file_type == "docx":
