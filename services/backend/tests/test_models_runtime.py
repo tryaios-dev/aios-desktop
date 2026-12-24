@@ -229,6 +229,47 @@ def test_cancel_deletes_the_partial_file(
     assert missing.status_code == 404 and missing.json() == {"error": "download_not_found"}
 
 
+def test_r6_installing_the_model_another_way_removes_its_paused_download(
+    runtime: TestClient,
+    mirror: FakeMirror,
+    tiny_entry: catalogue.Entry,  # noqa: F811
+    settings: Settings,
+    tmp_path: Path,
+) -> None:
+    """Ready for testing R6: a paused download could never finish once the same model was
+    imported (a new download is refused with model_installed), and its part stayed on disk."""
+    pause_midway(runtime, mirror, tiny_entry.id)
+    assert list(settings.models_dir.glob("*.download"))
+    imported = runtime.post("/models/import", json={"path": str(gguf(tmp_path))})
+    assert imported.status_code == 201, imported.text
+    assert runtime.get("/models/downloads").json() == []
+    assert not list(settings.models_dir.glob("*.download"))
+    assert [m["id"] for m in runtime.get("/models").json()] == [tiny_entry.id]
+
+
+def test_r6_at_start_a_part_left_beside_an_installed_model_is_removed(
+    runtime: TestClient,
+    settings: Settings,
+    db: Database,
+    mirror: FakeMirror,
+    engine: FakeEngine,
+    tiny_entry: catalogue.Entry,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    assert runtime.post("/models/import", json={"path": str(gguf(tmp_path))}).status_code == 201
+    left = settings.models_dir / (tiny_entry.file_name + ".download")
+    left.write_bytes(CONTENT[: 2 * CHUNK])  # from an earlier version, with no download row
+    headers = {"Authorization": f"Bearer {LAUNCH_TOKEN}"}
+    with TestClient(
+        create_app(settings, db, local_engine=engine, mirror=mirror),
+        client=LOOPBACK,
+        headers=headers,
+    ) as again:
+        assert again.get("/models/downloads").json() == []
+    assert not left.exists()
+    assert (settings.models_dir / tiny_entry.file_name).read_bytes() == CONTENT
+
+
 def test_a_wrong_file_fails_and_can_be_retried(
     runtime: TestClient,
     mirror: FakeMirror,
