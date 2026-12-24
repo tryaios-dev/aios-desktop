@@ -294,19 +294,25 @@ class Digests:
         """A collection's summary from its gists, once every ready document in it has one and
         the summary was made from fewer (B11: kept ready for a library summary)."""
         with self._db.session() as session:
-            counts = session.execute(
-                select(
-                    KnowledgeDoc.collection,
-                    func.count(KnowledgeDoc.gist),
-                    func.count(),
-                )
+            totals = session.execute(
+                select(KnowledgeDoc.collection, func.count())
                 .where(KnowledgeDoc.status == "ready")
                 .group_by(KnowledgeDoc.collection)
             ).all()
+            # "Has no gist" is read from each row's header. Counting the gists themselves made
+            # SQLite read every document's file stored before them: about 60 ms every 15 s at
+            # rest with 400 documents (ready for testing A5).
+            lacking = set(
+                session.scalars(
+                    select(KnowledgeDoc.collection)
+                    .where(KnowledgeDoc.status == "ready", KnowledgeDoc.gist.is_(None))
+                    .distinct()
+                )
+            )
             made = {
                 c.collection: c.docs for c in session.scalars(select(KnowledgeCollectionSummary))
             }
-            due = [c for c, gisted, total in counts if gisted == total and made.get(c) != gisted]
+            due = [c for c, total in totals if c not in lacking and made.get(c) != total]
             if not due:
                 return False
             collection = sorted(due)[0]

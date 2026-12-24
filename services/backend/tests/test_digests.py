@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from tests.conftest import LAUNCH_TOKEN, LOOPBACK, FakeAnswers
 
 from aios_backend import digests
@@ -85,6 +85,48 @@ def test_b11_every_document_gets_its_gist_first_then_its_collection_a_summary(
         rows = {r.collection: r for r in session.scalars(select(KnowledgeCollectionSummary))}
     assert rows["Contracts"].docs == 2 and rows["Contracts"].summary
     assert client.get("/knowledge").json()[0]["stage"] in ("summarised", "read_in_full")
+
+
+def test_a5_with_nothing_to_do_the_look_does_not_load_every_gist(
+    setup: tuple[TestClient, FakeAnswers, str], db: Database, tmp_path: Path
+) -> None:
+    """Ready for testing A5: counting the gists made SQLite read every document's file behind
+    them (a gist is stored after the text and the file), about 60 ms every 15 s at rest with 400
+    documents. Asking which collections still lack one reads only the row headers."""
+    client, model, _ = setup
+    folder = tmp_path / "Contracts"
+    folder.mkdir()
+    (folder / "a.txt").write_text("The contract ends in March.", "utf-8")
+    client.post("/knowledge/folder", json={"path": str(folder)})
+    _read_all(db, model)
+    seen: list[str] = []
+
+    def capture(conn: object, cursor: object, statement: str, *rest: object) -> None:
+        seen.append(statement.lower())
+
+    event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        assert Digests(db, lambda: model, Generations()).step() is False
+    finally:
+        event.remove(db.engine, "before_cursor_execute", capture)
+    assert seen and not any("count(knowledge_docs.gist)" in s for s in seen)
+
+
+def test_b11_a_collection_is_summarised_again_once_its_new_document_has_a_gist(
+    setup: tuple[TestClient, FakeAnswers, str], db: Database, tmp_path: Path
+) -> None:
+    client, model, _ = setup
+    folder = tmp_path / "Contracts"
+    folder.mkdir()
+    (folder / "a.txt").write_text("The contract a ends in March.", "utf-8")
+    client.post("/knowledge/folder", json={"path": str(folder)})
+    _read_all(db, model)
+    (folder / "b.txt").write_text("The contract b ends in May.", "utf-8")
+    client.post("/knowledge", json={"paths": [str(folder / "b.txt")], "collection": "Contracts"})
+    _read_all(db, model)
+    with db.session() as session:
+        row = session.get(KnowledgeCollectionSummary, "Contracts")
+    assert row is not None and row.docs == 2
 
 
 def test_c9_a_document_over_50_pages_gets_a_gist_but_is_not_read_in_full(
