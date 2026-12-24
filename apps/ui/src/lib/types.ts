@@ -606,9 +606,6 @@ export interface ResourceEntry {
 /** A linked resource a conversation can be moved to (not a video resource). */
 export const isChatResource = (r: { kind?: string }) => r.kind !== 'video' && r.kind !== 'search'
 
-/** A linked web search service (Staan, Brave Search). */
-export const isSearchResource = (r: { kind?: string }) => r.kind === 'search'
-
 /** One model of a linked resource (Claude Opus, GPT-6.2 Sol, ...) with its usage this month. */
 export interface ResourceModel {
   id: string

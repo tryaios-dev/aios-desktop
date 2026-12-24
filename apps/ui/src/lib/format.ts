@@ -65,11 +65,6 @@ export function pluralise(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-/** Approximate token count the way the context builder falls back to: characters / 3.5. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3.5)
-}
-
 export function truncate(text: string, max: number): string {
   const clean = text.replace(/\s+/g, ' ').trim()
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean

@@ -29,14 +29,6 @@ export function stem(name: string): string {
 /** A document that arrived a moment ago, so its row may slide in. Anything older is simply there. */
 export const isFresh = (iso: string) => Date.now() - Date.parse(iso) < 1200
 
-const sameKey = (collection: string, name: string) => `${collection}/${name}`.toLowerCase()
-
-/** The same test the store uses to avoid copying a file twice. */
-export function alreadyHere(docs: KnowledgeDoc[]): (collection: string, name: string) => boolean {
-  const have = new Set(docs.map((d) => sameKey(d.collection, d.name)))
-  return (collection, name) => have.has(sameKey(collection, name))
-}
-
 /* ---------------- "Add files" ---------------- */
 
 /* ---------------- Dropped files ---------------- */

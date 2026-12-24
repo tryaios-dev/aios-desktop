@@ -3,37 +3,6 @@
  * Wording is fixed in docs/GLOSSARY.md.
  */
 
-/**
- * One line of the install checklist, and one thing a person has once setup
- * is done. The list and its order follow the 12 November review: the screen
- * shows everything that comes with AIOS, not only the AI model.
- *
- * Only what this build really puts in place is listed (document reading, the knowledge base and
- * memory come later; secure storage is created on the next step). A line must not read "ready"
- * for something the build does not include. Voice has its own line in the setting-up step,
- * driven by the real download of its speech model (features/voice).
- */
-export interface AiosPart {
-  id: 'storage' | 'documents' | 'knowledge' | 'voice' | 'memory' | 'rules' | 'activity' | 'model'
-  name: string
-  /** While it is being put in place. */
-  adding: string
-  /** Once it is there. */
-  ready: string
-  /** The few words that follow the ready line. */
-  detail: string
-  /** One sentence on what it gives you, shown beside its drawing while it is added. */
-  why: string
-  /** How far through setup this line is ticked, as a percentage. The AI model is the real, long job and finishes last. */
-  at: number
-}
-
-export const AIOS_PARTS: AiosPart[] = [
-  { id: 'rules', name: 'Rules', adding: 'Turning on the rules', ready: 'Rules are on', detail: 'Nothing leaves this computer unless you say so', why: 'Built-in rules decide what your AI may do. The first: nothing leaves this computer unless you say so.', at: 6 },
-  { id: 'activity', name: 'Activity log', adding: 'Starting the activity log', ready: 'Activity log is on', detail: 'You can see everything your AI does', why: 'Every action is written down in plain words, in order, so you can always see what your AI did.', at: 18 },
-  { id: 'model', name: 'AI model', adding: 'Downloading your AI model', ready: 'Your AI model is downloaded and checked', detail: 'It runs on this computer, even with no internet', why: 'The AI itself. It runs on this computer and keeps working with no internet.', at: 100 },
-]
-
 /** The four built-in rules, exact wording. Enforced by the application in this version. */
 export const BUILT_IN_RULES: string[] = [
   'Nothing leaves this computer unless you say so.',
