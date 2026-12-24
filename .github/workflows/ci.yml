@@ -74,6 +74,7 @@ jobs:
       - run: uv run python tools/contracts/gen_recovery_reference.py --check    # reference Recovery Package current (E-03)
       - run: uv run python tools/contracts/gen_model_catalogue_vectors.py --check  # model catalogue golden vectors current (A-03)
       - run: uv run python tools/sigma/gen_known_patterns.py --check   # Network security checks made from the reviewed Sigma rules (F10)
+      - run: uv run python tools/ci/check_budgets.py backend   # start-up modules within 10% of tools/ci/budgets.json (M6)
 
   py-unit:
     timeout-minutes: 30
@@ -99,6 +100,8 @@ jobs:
       - run: pnpm install --frozen-lockfile        # unlocked dependency -> fail
       - run: pnpm typecheck
       - run: pnpm lint
+      - run: pnpm --filter @aios/ui... build             # the window's script, then its size (M6)
+      - run: python3 tools/ci/check_budgets.py ui         # within 10% of tools/ci/budgets.json
 
   ts-unit:
     timeout-minutes: 20
