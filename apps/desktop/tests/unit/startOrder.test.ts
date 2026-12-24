@@ -12,13 +12,14 @@ const app = {
   quit: vi.fn(),
 };
 const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(async () => ({ response: 1 })) }; // Quit
-const platform = { shipped: false, updates: false, keyStoreUnavailable: "locked", logsDir: () => logs };
+const platform = { shipped: false, updates: false, keyStoreUnavailable: "locked", menu: "none", logsDir: () => logs };
+const Menu = { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn((t: unknown) => t) };
 const startBackend = vi.fn(() => Promise.reject(new Error(failure)));
 let failure = "";
 let home = "";
 let logs = "";
 
-vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock("electron", () => ({ app, dialog, Menu, BrowserWindow: { getAllWindows: () => [] } }));
 vi.mock("../../src/main/platform/index.js", () => ({ currentPlatform: () => platform, UNSUPPORTED_MESSAGE: "no" }));
 vi.mock("../../src/main/backend/spawn.js", () => ({ startBackend, stopBackend: async () => undefined }));
 vi.mock("../../src/main/ipc/index.js", () => ({ registerIpc: vi.fn() }));

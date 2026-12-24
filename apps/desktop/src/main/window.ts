@@ -2,6 +2,7 @@ import { BrowserWindow, app, shell } from "electron";
 import path from "node:path";
 import { PLATFORM_ARG } from "@aios/bridge-contract";
 import { currentPlatform } from "./platform/index.js";
+import { nextZoomLevel, zoomStep } from "./menu.js";
 
 /** Strict CSP: no remote scripts, no inline script, no network from the renderer. */
 export const CSP = [
@@ -82,6 +83,13 @@ export async function createMainWindow(): Promise<BrowserWindow> {
   );
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Zoom keys, which came from the default menu that AIOS no longer sets (S8).
+  win.webContents.on("before-input-event", (event, input) => {
+    const step = zoomStep(input);
+    if (!step) return;
+    event.preventDefault();
+    win.webContents.setZoomLevel(nextZoomLevel(win.webContents.getZoomLevel(), step));
+  });
   const session = win.webContents.session;
   session.setPermissionRequestHandler((wc, perm, cb, details) =>
     cb(wc === win.webContents && allowPermission(perm, details as MediaDetails)),

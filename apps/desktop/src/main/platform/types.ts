@@ -1,3 +1,4 @@
+import type { MenuKind } from "../menu.js";
 import type { ChildProcess } from "node:child_process";
 
 /** How main starts the backend: program, arguments and the (minimal) environment it gets. */
@@ -32,6 +33,9 @@ export interface DesktopPlatform {
   readonly updates: boolean;
   /** The "could not start" text when the backend found the OS key store locked or missing. */
   readonly keyStoreUnavailable: string;
+  /** The application menu (S8): "none" where copy and paste work without one, "edit" where they
+   * come from an Edit menu. See ../menu.ts. */
+  readonly menu: MenuKind;
   backendCommand(where: BackendLocation): BackendCommand;
   /** The shared log folder of the installed app (backend, evidence writer, main); null in development. */
   logsDir(packaged: boolean): string | null;
