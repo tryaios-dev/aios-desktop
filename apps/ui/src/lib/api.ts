@@ -6,7 +6,7 @@
  *
  * Not in the backend yet, so refused with a plain message and nothing changed: resources.
  */
-import { errorCode, type FolderPreview, type MaskChoice, type MaskPreview, type MaskPreviewInput, type MaskRecord, type MaskingSettings, type MaskingTerm, type MediaCreate, type MediaItem, type PackageFile, type SavedDraft, type SavedInput, type SavedPatch, type SavedResult, type SkillFileCheck } from '@aios/bridge-contract'
+import { errorCode, type FolderPreview, type MaskChoice, type MaskPreview, type MaskPreviewInput, type MaskRecord, type MaskingSettings, type MaskingTerm, type NamesModel, type MediaCreate, type MediaItem, type PackageFile, type SavedDraft, type SavedInput, type SavedPatch, type SavedResult, type SkillFileCheck } from '@aios/bridge-contract'
 import { bridge } from '@/bridge'
 import {
   applySettings,
@@ -39,11 +39,12 @@ import {
 import { useStore } from './store'
 import { useExtras } from './extras'
 import { networkActions } from './networkSecurity'
-import { askAllowOnce } from './allowOnce'
+import { askAllowOnce, NOT_AS_SHOWN, type AllowOnceAnswer, type AskedAgain } from './allowOnce'
+import { askHeld } from './webSearch'
 import { searchFirst, searchesItself } from './webSearch'
 import { kindOf } from '@/data/knowledge'
 import type { KnowledgeMode } from '@/features/chat/knowledgeUse'
-import type { AddedChatFiles, ChatFile, KnowledgeCheck, KnowledgeCollectionInfo, LibraryProgress, SearchModel } from '@aios/bridge-contract'
+import type { AddedChatFiles, ChatFile, KnowledgeCheck, KnowledgeCollectionInfo, KnowledgeDetails, LibraryProgress, SearchModel } from '@aios/bridge-contract'
 import type {
   BackupResult,
   Classification,
@@ -59,6 +60,19 @@ import type {
 } from './types'
 
 const s = () => useStore.getState()
+
+/**
+ * Search results about a detail the conversation hides go nowhere until the person chooses
+ * (Document masking R16): the local AI reads them, or the detail is always sent here. What to send
+ * again with, or null when nothing is sent. ``names``: empty when only the backend knew.
+ */
+async function afterHeld(id: string, names: string[], searchId: string | undefined): Promise<AskedAgain | null> {
+  const choice = await askHeld(id, names)
+  if (choice === 'cancel' || (choice === 'here' && !(await api.conversations.moveBack(id)))) return null
+  if (choice === 'send') for (const name of names) if (!(await api.masking.choose(id, name, 'send'))) return null
+  const why = choice === 'send' ? `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} now sent as written in this conversation, with the search results. Check what goes.` : ''
+  return { why, searchId }
+}
 
 /** The refusal shown above the box goes once the conversation is answered or moves. */
 function clearRefusal(id: string): void {
@@ -389,6 +403,7 @@ export const api = {
     /** ``review``: open the question on Review (the line under the message box). */
     /** ``mode``: Use my knowledge (Auto, Chosen files or Off). */
     /** ``attachmentIds``: the files of this conversation that go with it (Files in a conversation B10). */
+    /** ``askedAgain``: the last try was refused because it was no longer as shown. */
     send: async (
       id: string,
       text: string,
@@ -396,23 +411,31 @@ export const api = {
       review = false,
       mode?: KnowledgeMode,
       attachmentIds: string[] = [],
+      askedAgain?: AskedAgain,
     ): Promise<SendResult> => {
       // A linked cloud AI model asks every time ("Allow once"); nothing is sent until it is allowed.
       // The question says which private details will be hidden; if that check cannot be made,
       // nothing is asked and nothing is sent.
       const toResource = s().conversations.find((c) => c.id === id)?.current_provider === 'resource'
-      const answer = toResource ? await askAllowOnce(id, false, text, review) : { allowed: false, sendOnce: [] }
+      const answer: AllowOnceAnswer | 'failed' = toResource ? await askAllowOnce(id, false, text, review, { ids: knowledgeIds, mode, files: attachmentIds }, askedAgain?.why) : { allowed: false, sendOnce: [] }
       if (answer === 'failed') return { ok: false, reason: 'masking_failed', detail: 'Nothing was sent.' }
+      // "Answer on this computer" (F11): the conversation comes back here, which never asks.
+      const here = !!answer.here && (await api.conversations.moveBack(id))
       const allowed = answer.allowed
-      if (toResource && !allowed) return { ok: false, reason: 'not_allowed', detail: 'Nothing was sent.' }
+      if (toResource && !allowed && !here && !answer.own) return { ok: false, reason: 'not_allowed', detail: 'Nothing was sent.' }
+      const held = async (names: string[], sid: string | undefined): Promise<SendResult> => {
+        const again = await afterHeld(id, names, sid)
+        return again ? api.conversations.send(id, text, knowledgeIds, false, mode, attachmentIds, again) : { ok: false, reason: 'search_cancelled', detail: 'Nothing was sent.' }
+      }
       // Search the web is on: the question is searched for first, each round checked (F3 to F6).
-      let searchId: string | undefined
+      let searchId = askedAgain?.searchId
       const conv = s().conversations.find((c) => c.id === id)
-      if (conv?.web_search && !searchesItself(conv, useExtras.getState().linkedResources)) {
+      if (!askedAgain && !answer.own && conv?.web_search && !searchesItself(conv, useExtras.getState().linkedResources)) {
         const searched = await searchFirst(id, text, allowed, answer.sendOnce, knowledgeIds)
         if (searched === 'cancelled') return { ok: false, reason: 'search_cancelled', detail: 'Nothing was sent.' }
         if ('error' in searched) return { ok: false, reason: searched.error === 'masking_failed' ? 'masking_failed' : 'error', detail: 'Nothing was sent.' }
         searchId = searched.searchId ?? undefined
+        if (searched.held?.length && toResource && !here) return held(searched.held, searchId)
       }
       // The words appear as they are written; the stored messages replace them when it ends.
       const endLive = watchAnswer(id, text)
@@ -426,6 +449,7 @@ export const api = {
           mode,
           searchId,
           attachmentIds.length ? attachmentIds : undefined,
+          answer.preparedId,
         )
         endLive()
         clearRefusal(id)
@@ -455,6 +479,8 @@ export const api = {
           return { ok: false, reason: 'company_unreachable', detail: messageFor(err) }
         }
         if (code === 'masking_failed') return { ok: false, reason: 'masking_failed', detail: messageFor(err) }
+        if (code === 'search_names_hidden') return held([], searchId)
+        if (NOT_AS_SHOWN.has(code)) return api.conversations.send(id, text, knowledgeIds, false, mode, attachmentIds, { why: messageFor(err), searchId })
         if (code && RESOURCE_REFUSALS.has(code)) {
           useStore.setState({ resourceRefusal: { conversation_id: id, code } })
           return { ok: false, reason: code as ResourceRefusal, detail: messageFor(err) }
@@ -473,23 +499,28 @@ export const api = {
         })
     },
     /** ``knowledgeIds``: the documents chosen in the composer, asked with again. */
-    regenerate: async (id: string, knowledgeIds: string[] = [], mode?: KnowledgeMode) => {
+    regenerate: async (id: string, knowledgeIds: string[] = [], mode?: KnowledgeMode, askedAgain?: AskedAgain): Promise<void> => {
       const toResource = s().conversations.find((c) => c.id === id)?.current_provider === 'resource'
-      const answer = toResource ? await askAllowOnce(id, true) : { allowed: false, sendOnce: [] }
+      const answer: AllowOnceAnswer | 'failed' = toResource ? await askAllowOnce(id, true, null, false, { ids: knowledgeIds, mode }, askedAgain?.why) : { allowed: false, sendOnce: [] }
       if (answer === 'failed') {
         useStore.getState().toast({ kind: 'deny', title: 'Not asked again', description: 'AIOS could not check this message, so it did not send it. Nothing left this computer.' })
         return
       }
+      const here = !!answer.here && (await api.conversations.moveBack(id))
       const allowed = answer.allowed
-      if (toResource && !allowed) return
+      if (toResource && !allowed && !here && !answer.own) return
+      const held = async (names: string[], sid: string | undefined): Promise<void> => {
+        const again = await afterHeld(id, names, sid)
+        if (again) return api.conversations.regenerate(id, knowledgeIds, mode, again)
+      }
       // The answer used the web, but its page text is gone (the app was closed, or a day passed;
       // AIOS keeps it only in memory). With Search the web on, search again first, with the check.
-      let searchId: string | undefined
+      let searchId = askedAgain?.searchId
       const conv = s().conversations.find((c) => c.id === id)
       const mine = s().messages.filter((m) => m.conversation_id === id)
       const last = mine[mine.length - 1]
       const question = [...mine].reverse().find((m) => m.role === 'user')
-      if (conv?.web_search && last?.web && !last.web.pages_kept && question && s().settings.allow_web_search !== false && !searchesItself(conv, useExtras.getState().linkedResources)) {
+      if (!askedAgain && !answer.own && conv?.web_search && last?.web && !last.web.pages_kept && question && s().settings.allow_web_search !== false && !searchesItself(conv, useExtras.getState().linkedResources)) {
         const searched = await searchFirst(id, question.content, allowed, answer.sendOnce, knowledgeIds, true)
         if (searched === 'cancelled') return
         if ('error' in searched) {
@@ -497,12 +528,14 @@ export const api = {
           return
         }
         searchId = searched.searchId ?? undefined
+        if (searched.held?.length && toResource && !here) return held(searched.held, searchId)
       }
       const endLive = watchAnswer(id, null, true)
       try {
-        const exchange = searchId
-          ? await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode, searchId)
-          : await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode)
+        const exchange =
+          searchId || answer.preparedId
+            ? await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode, searchId, answer.preparedId)
+            : await bridge().conversations.regenerate(id, allowed, knowledgeIds, answer.sendOnce, mode)
         endLive()
         clearRefusal(id)
         await loadMessages(id)
@@ -516,6 +549,12 @@ export const api = {
           // The earlier answer is back (the backend took the new one back); say why above the box.
           await Promise.all([loadMessages(id), refreshEvents()]).catch(() => undefined)
           useStore.setState({ resourceRefusal: { conversation_id: id, code } })
+        } else if (code === 'search_names_hidden') {
+          await loadMessages(id).catch(() => undefined)
+          return held([], searchId)
+        } else if (NOT_AS_SHOWN.has(code)) {
+          await loadMessages(id).catch(() => undefined)
+          return api.conversations.regenerate(id, knowledgeIds, mode, { why: messageFor(err), searchId })
         } else {
           await loadMessages(id).catch(() => undefined) // the earlier answer, cleared when asked again
           reportFailure(err, 'Not asked again')
@@ -572,6 +611,16 @@ export const api = {
         return false
       }
     },
+    /** "Hide this one": one copy of a name typed in lower case (true), or as written again. */
+    hideCopy: async (id: string, copy: string, hide: boolean): Promise<boolean> => {
+      try {
+        await bridge().conversations.maskingCopy(id, copy, hide)
+        return true
+      } catch (err) {
+        reportFailure(err, 'Not changed')
+        return false
+      }
+    },
     record: async (id: string, messageId: string): Promise<MaskRecord | null> => {
       try {
         return await bridge().conversations.maskingRecord(id, messageId)
@@ -592,6 +641,22 @@ export const api = {
         return await bridge().settings.updateMasking(categories)
       } catch (err) {
         reportFailure(err, 'Not changed')
+        return null
+      }
+    },
+    /** The better names model (Settings, Privacy). */
+    namesModel: async (): Promise<NamesModel | null> => {
+      try {
+        return await bridge().settings.namesModel()
+      } catch {
+        return null
+      }
+    },
+    downloadNamesModel: async (): Promise<NamesModel | null> => {
+      try {
+        return await bridge().settings.downloadNamesModel()
+      } catch (err) {
+        reportFailure(err, 'Not downloaded')
         return null
       }
     },
@@ -1038,6 +1103,48 @@ export const api = {
         return await bridge().knowledge.collections()
       } catch {
         return []
+      }
+    },
+    /** Let linked AI models use a collection, with private details hidden, or keep it here. */
+    setLinkedUse: async (name: string, linkedUse: boolean): Promise<KnowledgeCollectionInfo[] | null> => {
+      try {
+        const out = await bridge().knowledge.setLinkedUse(name, linkedUse)
+        await Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        return out
+      } catch (err) {
+        reportFailure(err, 'Not changed')
+        return null
+      }
+    },
+    /** The private details AIOS found in a document, each in its sentence. */
+    privateDetails: async (id: string): Promise<KnowledgeDetails | null> => {
+      try {
+        return await bridge().knowledge.privateDetails(id)
+      } catch (err) {
+        reportFailure(err, 'Private details not shown')
+        return null
+      }
+    },
+    /** Hide a value in the whole document (true), do not hide it (false), or as AIOS found it. */
+    correctDetail: async (id: string, value: string, hidden: boolean | null): Promise<KnowledgeDetails | null> => {
+      try {
+        const out = await bridge().knowledge.correctDetail(id, value, hidden)
+        void refreshKnowledge().catch(() => undefined)
+        return out
+      } catch (err) {
+        reportFailure(err, 'Not changed')
+        return null
+      }
+    },
+    /** Release a held-back document, or keep a document on this computer. */
+    setLinkedDocument: async (id: string, change: { released?: boolean; kept?: boolean }): Promise<boolean> => {
+      try {
+        await bridge().knowledge.setLinkedDocument(id, change)
+        await Promise.all([refreshKnowledge(), refreshEvents()]).catch(() => undefined)
+        return true
+      } catch (err) {
+        reportFailure(err, 'Not changed')
+        return false
       }
     },
     /** Leave a collection out of automatic use, or use it again. */

@@ -455,6 +455,10 @@ function simCollections() {
       ready: docs.filter((d) => d.status === "ready").length,
       auto_use: !state.offCollections.has(name),
       summary: null,
+      linked_use: false,
+      linked_locked: false,
+      stay_here: 0,
+      checking: 0,
     };
   });
 }
@@ -810,6 +814,8 @@ export const simBridge: AiosBridge = {
       simMasking.categories = simMasking.categories.map((c) => (c.id in categories && !c.locked ? { ...c, on: categories[c.id] } : c));
       return { ...simMasking };
     },
+    namesModel: async () => ({ state: "not_installed" as const, received_bytes: 0, total_bytes: 135_185_195, model: "privaite-pii-minilm-int8" }),
+    downloadNamesModel: async () => fail("names_model_unavailable"),
     maskingTerms: async () => [...simTerms],
     addMaskingTerm: async (workspaceId: string, term: string, kind: "hide" | "allow") => {
       const row = { id: `term-${simTerms.length + 1}-${Date.now()}`, workspace_id: workspaceId, term, kind, created_at: new Date().toISOString() };
@@ -1044,6 +1050,7 @@ export const simBridge: AiosBridge = {
     stop: async () => fail("not_generating"),
     maskingPreview: async () => ({ applies: false, messages: [], details: [], hidden: 0, sent: 0, counts: {}, password: false }),
     maskingChoice: async () => undefined,
+    maskingCopy: async () => undefined,
     maskingRecord: async () => fail("masking_record_not_found"),
     // Checks across many files need the local model and the library: the desktop app only.
     startCheck: async () => fail("no_check_offered"),
@@ -1189,6 +1196,11 @@ export const simBridge: AiosBridge = {
       else state.offCollections.add(name);
       return simCollections();
     },
+    // Linking an AI model and finding private details need the desktop app.
+    setLinkedUse: async () => fail("linked_use_locked"),
+    privateDetails: async (id) => ({ doc_id: id, total: 0, finds: [] }),
+    correctDetail: async () => fail("linked_use_locked"),
+    setLinkedDocument: async () => fail("linked_use_locked"),
     savedDraft: async (conversationId, messageId) => simSavedDraft(conversationId, messageId),
     save: async (input) => {
       const c = conversation(input.conversation_id);

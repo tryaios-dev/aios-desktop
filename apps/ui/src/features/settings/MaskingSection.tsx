@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Building2, Cake, CreditCard, Eye, FileKey, HeartPulse, IdCard, Info, KeyRound, Landmark, Lock, Mail, MapPin, MapPinHouse, Phone, Plus, ShieldCheck, ShieldPlus, UserRound, X, type LucideIcon } from 'lucide-react'
-import type { MaskingSettings, MaskingTerm } from '@aios/bridge-contract'
+import { Building2, Cake, CreditCard, Eye, FileKey, HeartPulse, IdCard, Info, KeyRound, Landmark, Lock, Mail, MapPin, MapPinHouse, Phone, Plus, ShieldCheck, ShieldPlus, UserRound, UserSearch, X, type LucideIcon } from 'lucide-react'
+import type { MaskingSettings, MaskingTerm, NamesModel } from '@aios/bridge-contract'
 import { api } from '@/lib/api'
+import { formatBytes } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/fields'
@@ -126,6 +127,8 @@ export function MaskingSection() {
         </div>
       </section>
 
+      <NamesModelRow />
+
       <SettingGroup title="Always hidden" description="These never leave this computer. They cannot be switched off or sent.">
         <SettingPanel>
           {ALWAYS.map((row) => (
@@ -164,6 +167,51 @@ export function MaskingSection() {
         </SettingPanel>
       </SettingGroup>
     </>
+  )
+}
+
+/** The better names model (Document masking specs D7): downloaded only when the person asks. */
+function NamesModelRow() {
+  const [model, setModel] = useState<NamesModel | null>(null)
+  const busy = model?.state === 'downloading'
+  useEffect(() => {
+    let live = true
+    const look = () => void api.masking.namesModel().then((m) => live && m && setModel(m))
+    look()
+    const timer = busy ? window.setInterval(look, 3_000) : undefined
+    return () => {
+      live = false
+      window.clearInterval(timer)
+    }
+  }, [busy])
+  if (!model) return null
+  const download = async () => {
+    const next = await api.masking.downloadNamesModel()
+    if (next) setModel(next)
+  }
+  return (
+    <SettingGroup title="Finding names">
+      <SettingPanel>
+        <div className="flex items-center gap-3.5 px-5 py-2.5">
+          <Tile icon={UserSearch} />
+          <div className="min-w-0 flex-1" role="status">
+            <div className="text-sm font-medium leading-5 text-ink">Better name finder</div>
+            <p className="text-xs leading-4.5 text-ink-50">
+              {model.state === 'installed'
+                ? 'On. It runs on this computer.'
+                : busy
+                  ? `Downloading ${formatBytes(model.received_bytes)} of ${formatBytes(model.total_bytes)}`
+                  : `${model.state === 'failed' ? 'The download did not finish. ' : ''}Misses fewer names, also in Italian and in text typed without capitals. ${formatBytes(model.total_bytes)}, runs on this computer.`}
+            </p>
+          </div>
+          {!busy && model.state !== 'installed' && (
+            <Button variant="secondary" size="sm" onClick={() => void download()}>
+              {model.state === 'failed' ? 'Try again' : 'Download'}
+            </Button>
+          )}
+        </div>
+      </SettingPanel>
+    </SettingGroup>
   )
 }
 

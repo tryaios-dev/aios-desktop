@@ -84,6 +84,11 @@ def note(passages: Sequence[Found], across: bool = False) -> str:
     return f"{head}\n\n" + "\n\n".join(blocks)
 
 
+def without_cites(answer: str) -> str:
+    """The answer without its passage numbers. One right after a letter stays: list[1] is code."""
+    return re.sub(rf"(?:[ \t]+|(?<!\w)){_CITE.pattern}", "", answer)
+
+
 def cited(answer: str, count: int) -> list[int]:
     """The passage numbers the answer cites, in order, each once (only numbers given)."""
     out: list[int] = []

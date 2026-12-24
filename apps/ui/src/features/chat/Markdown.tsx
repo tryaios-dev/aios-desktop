@@ -84,7 +84,7 @@ function ConfirmedLink({ href, children }: { href?: string; children?: ReactNode
         open={open}
         onOpenChange={setOpen}
         title="Open this link in your browser?"
-        description="This link came from an AI answer. Nothing from your conversation is sent with it."
+        description="This link came from an AI answer. The site gets everything in the address below."
         confirmLabel="Open link"
         onConfirm={() => {
           setOpen(false)

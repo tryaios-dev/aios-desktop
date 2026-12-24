@@ -1,7 +1,8 @@
 """Files of a conversation in a question (Files in a conversation v1.0, B7 to B10, R2, R7, R10).
 
 The files that are Ready go with every question (F5, F6). Their text is given to the AI on this
-computer only: on any other model nothing of them is sent until decision D1 is approved (R2).
+computer. A linked model gets it only after Allow once named the files, through the door and
+masked (``linked_documents``; Document masking specs B19); the company server never gets it (R2).
 A file that fits the room is given whole; a long one by the parts that answer the question, or
 by parts spread over the whole file for a summary (C5). The line under the answer says exactly
 what was given (F8, R10). File text reaches the AI as quoted material, never as instructions (R7).
@@ -31,7 +32,7 @@ FILES_NOTE = (
 READ_IN_FULL = "Read in full"
 NOT_READY = "Not used: AIOS was still reading it"
 COULD_NOT_READ = "Not used: AIOS could not read it"
-LOCAL_ONLY = "Not sent: files are used with the AI on this computer only"
+LOCAL_ONLY = "Not sent: it stayed on this computer"
 REMOVED = "Removed, so it was not used"
 NOT_GIVEN = "Not used: there was no room for it with this question"
 
@@ -53,6 +54,8 @@ class Step:
     rows: list[MessageFile] = field(default_factory=list)
     used: int = 0
     local_only: bool = False
+    # What each file gives the question, in order: the note is made of these.
+    given: list[tuple[ChatFile, str]] = field(default_factory=list)
 
 
 def wants_summary(question: str) -> bool:
@@ -136,10 +139,12 @@ def step(
     provider: str,
     room_chars: int,
     taken: int = 0,
+    allowed: bool = False,
 ) -> Step | None:
     """The files a question is asked with; None when it has none. An id that is not a file of
     this conversation is refused. ``taken``: characters of web results that go with the same
-    question; they share the room and the files give way first (C16)."""
+    question; they share the room and the files give way first (C16). ``allowed``: the person
+    allowed these files to go to the linked model with this question."""
     room_chars = max(0, room_chars - taken)
     wanted = list(dict.fromkeys(ids or []))
     if not wanted:
@@ -147,7 +152,7 @@ def step(
     found = repo.chat_files(session, conversation_id, wanted)
     if len(found) != len(wanted):
         raise not_found("file")
-    if provider != "local":  # R2: decision D1 is not approved, so nothing of a file is sent
+    if provider != "local" and not (provider == "resource" and allowed):  # R2
         return Step(None, [_row(f, LOCAL_ONLY) for f in found], local_only=True)
     ready = [f for f in found if f.status == "ready" and f.text.strip()]
     rows = {
@@ -159,7 +164,7 @@ def step(
         return Step(None, [rows[f.id] for f in found])
     summary = wants_summary(question)
     fits = sum(len(f.text) for f in ready) <= room_chars
-    blocks: list[str] = []
+    given: list[tuple[ChatFile, str]] = []
     if summary and not fits:
         # Short files whole first; the room left is shared by the long ones (found in testing:
         # an even share left a 60-page file no part at all, and short ones "a summary").
@@ -172,7 +177,7 @@ def step(
             ):  # fits its fair share of what is left
                 room -= len(f.text) + 16
                 rows[f.id] = _row(f, READ_IN_FULL)
-                blocks.append(_block(f, f.text.strip()))
+                given.append((f, f.text.strip()))
             else:
                 long.append(f)
         for f in long:
@@ -181,7 +186,7 @@ def step(
             total = retrieval.count_pages(f.text, f.pages)
             rows[f.id] = _row(f, pages_line(shown, total, summary=True))
             if shown:
-                blocks.append(_block(f, body))
+                given.append((f, body))
     else:
         chosen = dict(
             retrieval.select([(f.name, f.text, f.pages) for f in ready], question, room_chars)
@@ -201,11 +206,13 @@ def step(
                 )  # found in testing: "page 1 of 1" for a whole file
             else:
                 rows[f.id] = _row(f, pages_line(shown, total))
-            blocks.append(_block(f, body))
+            given.append((f, body))
     if taken:  # C16: the line under the answer says the web results came first
         for f in ready:
             row = rows[f.id]
             if row.read != READ_IN_FULL:
                 row.read = f"{row.read} (web results took part of the room)"[:300]
-    note = FILES_NOTE + "\n\n".join(blocks) if blocks else None
-    return Step(note, [rows[f.id] for f in found], used=len(blocks))
+    note = None  # for a linked model the door lays the text out, without the names
+    if given and provider == "local":
+        note = FILES_NOTE + "\n\n".join(_block(f, body) for f, body in given)
+    return Step(note, [rows[f.id] for f in found], used=len(given), given=given)

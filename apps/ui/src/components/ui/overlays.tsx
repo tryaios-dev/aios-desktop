@@ -96,9 +96,11 @@ export interface ConfirmDialogProps {
   eyebrow?: React.ReactNode
   disabled?: boolean
   width?: keyof typeof widths
+  /** A third way out, at the left of the buttons ("Answer on this computer"). */
+  extra?: React.ReactNode
 }
 
-export function ConfirmDialog({ open, onOpenChange, title, description, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', confirmVariant = 'primary', onConfirm, loading, eyebrow, disabled, width = 'sm' }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onOpenChange, title, description, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', confirmVariant = 'primary', onConfirm, loading, eyebrow, disabled, width = 'sm', extra }: ConfirmDialogProps) {
   return (
     <RAlert.Root open={open} onOpenChange={onOpenChange}>
       <RAlert.Portal>
@@ -111,6 +113,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, children
           </div>
           {children && <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4">{children}</div>}
           <div className="mt-5 flex shrink-0 items-center justify-end gap-2 border-t border-line-soft bg-paper-raised/70 px-6 py-3.5">
+            {extra && <span className="mr-auto">{extra}</span>}
             <RAlert.Cancel asChild>
               <Button variant="ghost">{cancelLabel}</Button>
             </RAlert.Cancel>

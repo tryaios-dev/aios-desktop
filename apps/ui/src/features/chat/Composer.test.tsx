@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/overlays'
 import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
-import type { Conversation, InstalledModel, Message } from '@/lib/types'
+import { useExtras } from '@/lib/extras'
+import type { Conversation, InstalledModel, KnowledgeDoc, Message } from '@/lib/types'
 import { Composer } from './Composer'
 import { useKnowledgeUse } from './knowledgeUse'
 import { useChatFiles } from '@/features/attachments/store'
@@ -147,6 +148,42 @@ describe('the message box when sending', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     await new Promise((r) => setTimeout(r, 50))
     expect(send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('documents and files by where the conversation runs (Document masking F8, R17)', () => {
+  const doc = { id: 'd1', name: 'Contract.pdf', kind: 'PDF', size_bytes: 1, collection: 'Contracts', origin: 'x', added_at: '2026-12-02T10:00:00Z', status: 'ready' } as KnowledgeDoc
+  const file = { id: 'f1', name: 'Notes.txt', kind: 'Text', size_bytes: 1, pages: null, status: 'ready', problem: null, has_secret: false, kept: false } as unknown as ChatFile
+
+  const before = { extras: useExtras.getState(), use: useKnowledgeUse.getState(), files: useChatFiles.getState() }
+  afterEach(() => {
+    useExtras.setState(before.extras, true)
+    useKnowledgeUse.setState(before.use, true)
+    useChatFiles.setState(before.files, true)
+  })
+
+  it.each([
+    ['resource', ['d1'], ['f1']],
+    ['local', ['d1'], ['f1']],
+    ['company', [], ['f1']], // the backend sends nothing of a file to the company server
+  ] as const)('on %s', async (current_provider, ids, files) => {
+    const send = vi.spyOn(api.conversations, 'send').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(api.attachments, 'list').mockResolvedValue([file] as never)
+    useExtras.setState({ knowledge: [doc] })
+    useKnowledgeUse.setState({ mode: { c1: 'chosen' }, chosen: { c1: ['d1'] } })
+    useChatFiles.setState({ files: { c1: [file] } } as never)
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <Composer conversation={{ ...CONVERSATION, current_provider }} />
+        </TooltipProvider>
+      </MemoryRouter>,
+    )
+    const box = screen.getByRole('textbox')
+    fireEvent.change(box, { target: { value: 'What is the notice?' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send).toHaveBeenCalledWith('c1', 'What is the notice?', ids, false, 'chosen', files)
   })
 })
 

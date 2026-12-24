@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from aios_backend import retrieval
-from aios_backend.apps.knowledge import passages
+from aios_backend.apps.knowledge import finds, passages
 from aios_backend.apps.knowledge import repository as repo
 from aios_backend.apps.knowledge.schemas import (
     CollectionOut,
@@ -37,6 +37,7 @@ from aios_backend.apps.knowledge.schemas import (
 )
 from aios_backend.errors import AppError, not_found
 from aios_backend.library import catalogue, meaning, reader
+from aios_backend.privacy import documents, rules
 from db.models import KnowledgeDoc, SavedResult
 
 ONE_BY_ONE = "Added one by one"
@@ -66,7 +67,9 @@ def _origin(saved: SavedResult | None) -> SavedOriginOut | None:
     )
 
 
-def _out(doc: KnowledgeDoc, saved: SavedResult | None = None) -> KnowledgeDocOut:
+def _out(
+    doc: KnowledgeDoc, saved: SavedResult | None = None, counts: dict[str, int] | None = None
+) -> KnowledgeDocOut:
     return KnowledgeDocOut(
         id=doc.id,
         name=doc.name,
@@ -83,6 +86,7 @@ def _out(doc: KnowledgeDoc, saved: SavedResult | None = None) -> KnowledgeDocOut
         doc_date=catalogue.as_utc(doc.doc_date),
         version=doc.version,
         saved=_origin(saved),
+        private=finds.private_out(doc, counts) if doc.status == READY else None,
         **_reading(doc),
     )
 
@@ -292,7 +296,8 @@ def _checked(path_text: str) -> Path:
 
 def list_docs(session: Session) -> list[KnowledgeDocOut]:
     saved = repo.saved_by_doc(session)
-    return [_out(d, saved.get(d.id)) for d in repo.all_docs(session)]
+    counts = repo.find_counts(session)
+    return [_out(d, saved.get(d.id), counts.get(d.id)) for d in repo.all_docs(session)]
 
 
 def add_files(
@@ -375,6 +380,9 @@ def collections(session: Session) -> list[CollectionOut]:
     """Every collection, how many files it has, and whether Auto may use it (R11)."""
     scopes = repo.scopes(session)
     summaries = repo.collection_summaries(session)
+    locked = rules.documents_locked()
+    linked = set() if locked else repo.linked_collections(session)
+    counts = repo.linked_counts(session, documents.version())
     return [
         CollectionOut(
             name=name,
@@ -382,6 +390,10 @@ def collections(session: Session) -> list[CollectionOut]:
             ready=ready,
             auto_use=scopes.get(name, True),
             summary=summaries.get(name),
+            linked_use=name in linked,
+            linked_locked=locked,
+            stay_here=counts.get(name, (0, 0))[0],
+            checking=counts.get(name, (0, 0))[1],
         )
         for name, count, ready in repo.collections(session)
     ]
@@ -393,6 +405,27 @@ def set_auto_use(session: Session, name: str, auto_use: bool) -> list[Collection
     repo.set_scope(session, name, auto_use)
     repo.record_event(session, "knowledge_scope_changed", actor="user", body={"auto_use": auto_use})
     return collections(session)
+
+
+def set_linked_use(session: Session, name: str, linked_use: bool) -> None:
+    """Let linked AI models use a collection, or keep it on this computer (R2). Recorded without
+    its name (SR-07)."""
+    if linked_use and rules.documents_locked():
+        raise AppError("linked_use_locked", 409)
+    if linked_use and name not in {c for c, _, _ in repo.collections(session)}:
+        raise not_found("collection")
+    repo.set_scope(session, name, linked_use=linked_use)
+    repo.record_event(
+        session, "knowledge_linked_changed", actor="user", body={"linked_use": linked_use}
+    )
+
+
+def set_linked(
+    session: Session, doc_id: str, released: bool | None, kept: bool | None
+) -> KnowledgeDocOut:
+    doc = finds.set_linked(session, doc_id, released, kept)
+    counts = repo.find_counts(session, doc_id).get(doc_id)
+    return _out(doc, repo.saved_result(session, doc_id), counts)
 
 
 def search_model(session: Session, files: Any) -> SearchModelOut:

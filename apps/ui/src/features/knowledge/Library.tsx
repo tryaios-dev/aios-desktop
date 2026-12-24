@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
+import { AlertTriangle, BookmarkCheck, LockKeyhole, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
 import { Art, ArtTile } from '@/components/ui/art'
 import { cn } from '@/lib/cn'
 import { knowledgeTotals } from '@/lib/extras'
+import type { KnowledgeCollectionInfo } from '@aios/bridge-contract'
 import type { KnowledgeDoc } from '@/lib/types'
 import { READABLE_KINDS } from '@/data/knowledge'
 import { formatDate, formatDateTime, pluralise, relativeTime } from '@/lib/format'
@@ -17,6 +18,7 @@ import { Highlight } from '@/features/search/highlight'
 import { DrawnCheck, Reveal } from '@/features/settings/shared'
 import { FileTile } from './KnowledgeArt'
 import { DROPPED, LOOSE, SAVED_COLLECTION, SAVED_KIND, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { LinkedSwitch, PrivateLine } from './PrivateDetails'
 import { SavedResultDialog } from './SavedResultDialog'
 import { api } from '@/lib/api'
 import { Switch } from '@/components/ui/fields'
@@ -61,22 +63,33 @@ const sum = (docs: KnowledgeDoc[]) => docs.reduce((n, d) => n + d.size_bytes, 0)
 export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, onAddFiles, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: LibraryProps) {
   const totals = useMemo(() => knowledgeTotals(docs), [docs])
   // Collections left out of automatic use (whole-library spec R11): asked again when the list changes.
-  const [autoUse, setAutoUse] = useState<Record<string, boolean>>({})
+  const [collections, setCollections] = useState<Record<string, KnowledgeCollectionInfo>>({})
+  const show = (list: KnowledgeCollectionInfo[]) => setCollections(Object.fromEntries(list.map((c) => [c.name, c])))
   const collectionKey = useMemo(() => [...new Set(docs.map((d) => d.collection))].sort().join('\n'), [docs])
   useEffect(() => {
     let live = true
     void api.knowledge.collections().then((list) => {
-      if (live) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+      if (live) show(list)
     })
     return () => {
       live = false
     }
-  }, [collectionKey])
+    // docs: a document released, kept or checked changes its collection's counts.
+  }, [collectionKey, docs])
+  // Documents become usable one by one as each is checked (Document masking C10): asked again
+  // while any is still to be checked. Each answer brings new documents, which asks once more.
+  const checking = Object.values(collections).some((c) => c.linked_use && !c.linked_locked && (c.checking ?? 0) > 0)
+  useEffect(() => {
+    if (!checking) return
+    const timer = setTimeout(() => void api.knowledge.refresh(), 3000)
+    return () => clearTimeout(timer)
+  }, [checking, collections])
   const changeAutoUse = async (name: string, on: boolean) => {
-    setAutoUse((now) => ({ ...now, [name]: on }))
+    const set = (auto_use: boolean) => setCollections((now) => (now[name] ? { ...now, [name]: { ...now[name], auto_use } } : now))
+    set(on)
     const list = await api.knowledge.setAutoUse(name, on)
-    if (list) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
-    else setAutoUse((now) => ({ ...now, [name]: !on }))
+    if (list) show(list)
+    else set(!on)
   }
   const kinds = useMemo(() => {
     const counts = new Map<string, number>()
@@ -197,7 +210,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
             {groups
               .filter((g) => g.shown.length)
               .map((group, i) => (
-                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
+                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} info={collections[group.name]} onCollections={show} autoUse={collections[group.name]?.auto_use ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
               ))}
           </div>
         )}
@@ -300,7 +313,7 @@ function Summary({ totals, docs, run, onAddFiles, onShowFailed }: { totals: Retu
       <dl className="grid grid-cols-1 divide-y divide-line-soft border-t border-line-soft bg-paper-raised @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
         <Fact label="The copies">Encrypted, on this computer</Fact>
         <Fact label="Your originals">Still where they were, unchanged</Fact>
-        <Fact label="Your AI uses them">When a question needs them, on this computer</Fact>
+        <Fact label="Your AI uses them">When a question needs them. A linked AI model only when you allow it</Fact>
       </dl>
     </section>
   )
@@ -398,7 +411,7 @@ interface RowActions {
   onRetry: (doc: KnowledgeDoc) => void
 }
 
-function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
+function GroupBlock({ group, heads, narrowed, query, leaving, info, onCollections, autoUse, onAutoUse, ...actions }: { group: Group; info?: KnowledgeCollectionInfo; onCollections: (list: KnowledgeCollectionInfo[]) => void; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
   // A folder that has only now been added fades in; one that was here already does not.
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
@@ -415,6 +428,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
           <Switch checked={autoUse} onCheckedChange={onAutoUse} aria-label={`Use ${group.name} automatically`} />
           {autoUse ? 'Used by Auto' : 'Left out of Auto'}
         </label>
+        {info && <LinkedSwitch info={info} onChange={onCollections} />}
         {where && (
           <span className="ml-auto min-w-0 truncate font-mono text-xs leading-5 tracking-[0.02em] text-ink-50" title={isPath(where) ? `The originals are in ${where}` : undefined}>
             {where}
@@ -435,7 +449,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
       <ul className="overflow-hidden rounded-xl border border-line bg-white">
         {group.shown.map((doc) => (
-          <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} {...actions} />
+          <DocRow key={doc.id} doc={doc} linkedUse={!!info?.linked_use && !info.linked_locked} query={query} leaving={leaving.has(doc.id)} {...actions} />
         ))}
       </ul>
     </section>
@@ -444,7 +458,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
 /* ---------------- One document ---------------- */
 
-function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean } & RowActions) {
+function DocRow({ doc, linkedUse, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; /** Linked AI models may use its collection. */ linkedUse: boolean; query: string; leaving: boolean } & RowActions) {
   // A document added a moment ago opens into the list. One that was already here is simply there.
   const [entered, setEntered] = useState(() => !isFresh(doc.added_at))
   // The tick is drawn only when this row watched the document become ready.
@@ -528,6 +542,11 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
                     Where the original is
                   </MenuItem>
                 )}
+                {linkedUse && doc.private && !doc.private.kept && (
+                  <MenuItem icon={<LockKeyhole />} onSelect={() => void api.knowledge.setLinkedDocument(doc.id, { kept: true })}>
+                    Keep on this computer
+                  </MenuItem>
+                )}
                 <MenuSeparator />
                 <MenuItem destructive icon={<Trash2 />} onSelect={() => onRemove(doc)}>
                   Remove from my knowledge
@@ -536,6 +555,11 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
             </Menu>
           </div>
 
+          {linkedUse && doc.private && doc.status === 'ready' && (
+            <div className="pb-2.5 pl-[64px] pr-4">
+              <PrivateLine doc={doc} />
+            </div>
+          )}
           {saved && <SavedResultDialog docId={doc.id} open={showSaved} onOpenChange={setShowSaved} />}
           <Reveal open={failed}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 pl-[64px] pr-4">

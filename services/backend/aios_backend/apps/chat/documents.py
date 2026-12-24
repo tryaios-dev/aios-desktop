@@ -75,6 +75,11 @@ _SUMMARY = re.compile(
     re.IGNORECASE,
 )
 LIBRARY_MODEL = "aios-library"  # what writes an answer made by code (lists, summaries)
+# What a model off this computer reads in place of such an answer, so a follow-up makes sense.
+ANSWERED_HERE = (
+    "(AIOS answered this on the person's computer, from their own library. You do not see that "
+    "answer. If you need it, say so.)"
+)
 
 
 @dataclass
@@ -121,37 +126,95 @@ def written_model(info: ModelInfo) -> ModelInfo:
     return ModelInfo(LIBRARY_MODEL, info.context_length, LIBRARY_MODEL)
 
 
-def marked(message: Message) -> bool:
-    """An answer written from documents (R3): it stays behind when the conversation moves to
-    another model."""
-    if not message.knowledge:
-        return False
+def _meta(message: Message) -> dict[str, Any]:
     try:
-        meta = json.loads(message.knowledge)
+        meta = json.loads(message.knowledge or "{}")
     except ValueError:
-        return False
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def marked(message: Message) -> bool:
+    """An answer the local AI wrote from documents (R3): it stays behind when the conversation
+    moves to another model. One a linked model wrote ("linked") does not: it was written from
+    parts that were allowed to leave, and goes masked like the rest (Document masking C17)."""
+    meta = _meta(message)
     # "added": the person chose to send this answer to the other model too (R3). "from_files": an
     # answer the local AI wrote from files of the conversation (Files in a conversation R11).
-    return bool(meta.get("used") or meta.get("from_files")) and not meta.get("added")
+    written = bool(meta.get("used") or meta.get("from_files"))
+    return answered_here(message) or written and not meta.get("added") and not meta.get("linked")
 
 
-def _earlier(history: list[Message]) -> tuple[str | None, list[str]]:
+def answered_here(message: Message) -> bool:
+    """AIOS answered it itself while the conversation was on a linked model (F8). It holds file
+    names, so it stays here, whatever the person chooses (R6)."""
+    return bool(_meta(message).get("here"))
+
+
+def as_sent(message: Message) -> Message | None:
+    """An earlier message as a model off this computer gets it; None when it stays here (R3). A
+    copy: what is stored and shown does not change."""
+    content = message.content
+    if marked(message):
+        if message.model_id != LIBRARY_MODEL:
+            return None
+        content = ANSWERED_HERE
+    elif _meta(message).get("linked"):  # [1] is another passage in the next question (B8)
+        content = library_answers.without_cites(content)
+    return Message(id=message.id, role=message.role, content=content, status=message.status)
+
+
+def sent_docs(history: list[Message]) -> list[str]:
+    """The documents whose parts went to a linked model in this conversation, in order. From the
+    answers, so one removed since still counts and its number is not given to another (B8)."""
+    return [d for m in history if _meta(m).get("linked") for d in _source_docs(m)]
+
+
+def about_library(question: str, kind: Kind) -> bool:
+    """A question about the library itself: which documents, how many, what they hold together.
+    AIOS answers it by code, from the catalogue (R7)."""
+    return kind in (Kind.FIND, Kind.SUMMARISE) or asks_access(question) or asks_count(question)
+
+
+def the_one(session: Session, question: str, kind: Kind, where: search.Scope) -> str | None:
+    """The document a question asks the summary of, when it is one."""
+    if about_library(question, kind):
+        return None
+    if only_points(question, kind):
+        docs = search.catalogue_docs(session, where)
+    elif asks_summary(question):
+        docs = [d for d in _named(session, question, where)[0] if d.status == "ready"]
+    else:
+        return None
+    return docs[0].id if len(docs) == 1 else None
+
+
+def only_points(question: str, kind: Kind) -> bool:
+    """ "Could you read my documents?": nothing to look for but the documents themselves."""
+    return (
+        kind in (Kind.ANSWER, Kind.ACROSS)
+        and not search.words(respelled(question), _ONLY_ASKING)
+        and points_at_library(question)
+    )
+
+
+def asks_summary(question: str) -> bool:
+    return _SUMMARY.search(question) is not None
+
+
+def earlier(history: list[Message]) -> tuple[str | None, list[str]]:
     """The question before this one and the files its answer used, if it used documents."""
     for i in range(len(history) - 1, 0, -1):
         m = history[i]
         if m.role == "assistant" and history[i - 1].role == "user":
-            if not marked(m):
+            if not (marked(m) or _meta(m).get("linked")):
                 return None, []
             return history[i - 1].content, _source_docs(m)
     return None, []
 
 
 def _source_docs(message: Message) -> list[str]:
-    try:
-        meta = json.loads(message.knowledge or "{}")
-    except ValueError:
-        return []
-    docs = meta.get("doc_ids")
+    docs = _meta(message).get("doc_ids")
     return [d for d in docs if isinstance(d, str)] if isinstance(docs, list) else []
 
 
@@ -171,12 +234,8 @@ def plan(
     if saving.asks_saved(question):  # "What did I save last week?": a list, by code (v1.1 B20)
         return _saved_list(session, question, provider)
     where = search.scope(session, collection)
-    previous, earlier_docs = _earlier(history)
-    scored = search.named_scored(session, question, where)
-    top = scored[0][0] if scored else 0.0
-    names = _one_per_group([d for s, d in scored if s >= top - 1e-9])
-    # Named strongly: by its whole name, or by every distinctive word of it.
-    strong = top >= search.STRONG_NAME
+    previous, earlier_docs = earlier(history)
+    names, strong = _named(session, question, where)
     kind = classify(question)
     if kind is Kind.NONE and previous is not None and is_follow_up(question):
         kind = Kind.ANSWER  # a short follow-up to an answer from documents (C10)
@@ -233,20 +292,15 @@ def plan(
             f"Yes. AIOS can use the {cover.ready} document{'s' if cover.ready != 1 else ''} in "
             "My secure knowledge that are ready, on this computer"
             + (f" ({cover.waiting} still being read)" if cover.waiting else "")
-            + ". Ask about anything in them, or choose files under Use my knowledge. Your "
-            "documents never leave this computer."
+            + ". Ask about anything in them, or choose files under Use my knowledge. Nothing "
+            "from them leaves this computer unless you allow it."
         )
         return Plan(Kind.ANSWER, written=text, meta={**meta, "kind": "answer", "used": False})
     if asks_count(question):  # a count comes from the catalogue, by code (R7)
         text = listing.count_text(session, where, cover)
         return Plan(Kind.SUMMARISE, written=text, meta={**meta, "kind": "summarise", "used": True})
-    if (
-        kind in (Kind.ANSWER, Kind.ACROSS)
-        and not search.words(respelled(question), _ONLY_ASKING)
-        and points_at_library(question)
-    ):
-        # "Could you read my documents?": nothing to look for but the documents themselves. One
-        # document: its summary; more: what the library holds.
+    if only_points(question, kind):
+        # One document: its summary; more: what the library holds.
         ready = search.catalogue_docs(session, where)
         if len(ready) == 1:
             meta["kind"] = Kind.ANSWER.value
@@ -458,6 +512,15 @@ def _summary_of(session: Session, doc: search.Doc, meta: dict[str, Any]) -> Plan
             "used": True,
         },
     )
+
+
+def _named(session: Session, question: str, where: search.Scope) -> tuple[list[search.Doc], bool]:
+    """The documents the question names best, and whether it names them strongly: by the whole
+    name, or by every distinctive word of it."""
+    scored = search.named_scored(session, question, where)
+    top = scored[0][0] if scored else 0.0
+    names = _one_per_group([d for s, d in scored if s >= top - 1e-9])
+    return names, top >= search.STRONG_NAME
 
 
 def _one_per_group(docs: list[search.Doc]) -> list[search.Doc]:

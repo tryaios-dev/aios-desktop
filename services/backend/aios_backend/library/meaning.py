@@ -116,13 +116,15 @@ class OnnxEmbedder:
         return np.asarray(vectors / np.maximum(norms, 1e-12), dtype=np.float32)
 
 
-def installed(models_dir: Path) -> bool:
-    """Both pinned files are there, at their pinned sizes (their SHA-256 is checked when they
-    arrive)."""
-    folder = models_dir / FOLDER
+def complete(folder: Path, files: Sequence[PinnedFile]) -> bool:
+    """Every pinned file is there, at its pinned size (its SHA-256 is checked when it arrives)."""
     return all(
-        (folder / f.name).is_file() and (folder / f.name).stat().st_size == f.size for f in FILES
+        (folder / f.name).is_file() and (folder / f.name).stat().st_size == f.size for f in files
     )
+
+
+def installed(models_dir: Path) -> bool:
+    return complete(models_dir / FOLDER, FILES)
 
 
 # ---------------------------------------------------------------- the model in use
@@ -350,32 +352,44 @@ def nearest(
 
 # ---------------------------------------------------------------- download (R10)
 class ModelFiles:
-    """Downloads the two pinned files, one after the other, through the network door, like the
-    speech model: resumed after a drop, and only a file with its pinned size and SHA-256 is kept.
-    When both are there the model is put in use."""
+    """Downloads the pinned files of a model, one after the other, through the network door, like
+    the speech model: resumed after a drop, and only a file with its pinned size and SHA-256 is
+    kept. When all are there the model is put in use (``ready``). The search model, unless others
+    are named (the names model of prompt masking)."""
 
-    def __init__(self, models_dir: Path, fetch_fn: Any = None) -> None:
+    def __init__(
+        self,
+        models_dir: Path,
+        fetch_fn: Any = None,
+        *,
+        model: str = MODEL,
+        folder: str = FOLDER,
+        files: Sequence[PinnedFile] | None = None,
+        ready: Callable[[], None] | None = None,
+    ) -> None:
         from aios_backend.voice import model as pinned
 
-        self._folder = models_dir / FOLDER
-        self._models_dir = models_dir
+        self._folder = models_dir / folder
+        self._model = model
+        self._files = tuple(FILES if files is None else files)
+        self._ready = ready or (lambda: use(load(models_dir)))
         extra = {"fetch_fn": fetch_fn} if fetch_fn is not None else {}
         self._downloads = [
             pinned.ModelDownloader(self._folder / f.name, f.sha256, url=f.url, size=f.size, **extra)
-            for f in FILES
+            for f in self._files
         ]
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self.error: str | None = None
 
     def installed(self) -> bool:
-        return installed(self._models_dir)
+        return complete(self._folder, self._files)
 
     def status(self) -> dict[str, Any]:
         """For the window: installed, downloading (with bytes) or failed (with a code)."""
         received = sum(
             (d.state.received_bytes if not (self._folder / f.name).is_file() else f.size)
-            for d, f in zip(self._downloads, FILES, strict=True)
+            for d, f in zip(self._downloads, self._files, strict=True)
         )
         running = self._thread is not None and self._thread.is_alive()
         state = (
@@ -387,12 +401,13 @@ class ModelFiles:
             if self.error
             else "not_installed"
         )
+        total = sum(f.size for f in self._files)
         return {
             "state": state,
-            "received_bytes": min(received, TOTAL_BYTES),
-            "total_bytes": TOTAL_BYTES,
+            "received_bytes": min(received, total),
+            "total_bytes": total,
             "error": self.error if state == "failed" else None,
-            "model": MODEL,
+            "model": self._model,
         }
 
     def start(self) -> dict[str, Any]:
@@ -408,7 +423,7 @@ class ModelFiles:
 
     def _work(self) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
-        for download, f in zip(self._downloads, FILES, strict=True):
+        for download, f in zip(self._downloads, self._files, strict=True):
             if (self._folder / f.name).is_file():
                 continue
             state = download.start()
@@ -417,8 +432,10 @@ class ModelFiles:
             if download.state.status != "done":
                 self.error = download.state.error or "unreachable"
                 return
-        use(load(self._models_dir))
-        log_event(log, "search_model_installed")
+        self._ready()
+        log_event(
+            log, "search_model_installed" if self._model == MODEL else "names_model_installed"
+        )
 
     def stop(self) -> None:
         for d in self._downloads:

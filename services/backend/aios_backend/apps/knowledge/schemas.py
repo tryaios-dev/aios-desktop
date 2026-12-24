@@ -19,6 +19,56 @@ class SavedOriginOut(BaseModel):
     covers: int = 0
 
 
+# Why a document stays on this computer (Document masking specs B15): a password or key, or health
+# details, was found in it, or the person keeps it here.
+StaysReason = Literal["password", "health", "kept"]
+
+
+class PrivateOut(BaseModel):
+    """A document's private details, counted by kind (F3), and whether it may leave (F6)."""
+
+    checked: bool  # by the detector in use; until then it stays on this computer
+    counts: dict[str, int] = Field(default_factory=dict)
+    stays: list[StaysReason] = Field(default_factory=list)  # empty: nothing holds it back
+    held: list[StaysReason] = Field(default_factory=list)  # also when it was released
+    released: bool = False
+    kept: bool = False
+
+
+class PrivateFindOut(BaseModel):
+    """One private detail and the words around the place it first stands (F4)."""
+
+    value: str
+    kind: str
+    times: int = 1
+    hidden: bool = True
+    by: Literal["aios", "person"]
+    locked: bool = False  # a password or key, or what the organisation fixed: always hidden
+    place: str = ""
+    before: str = ""
+    after: str = ""
+
+
+class PrivateDetailsOut(BaseModel):
+    doc_id: str
+    total: int  # different values; at most 500 are listed
+    finds: list[PrivateFindOut]
+
+
+class CorrectionIn(BaseModel):
+    """Hide a value in the whole document, do not hide it, or (null) as AIOS found it (F5)."""
+
+    value: str = Field(min_length=1, max_length=2000)
+    hidden: bool | None
+
+
+class LinkedDocIn(BaseModel):
+    """Release a held-back document, or keep a document on this computer (F7)."""
+
+    released: bool | None = None
+    kept: bool | None = None
+
+
 class KnowledgeDocOut(BaseModel):
     id: str
     name: str
@@ -46,6 +96,7 @@ class KnowledgeDocOut(BaseModel):
     parts: int = 0
     # A saved conversation or answer (v1.1 F20): where it came from. None for other documents.
     saved: SavedOriginOut | None = None
+    private: PrivateOut | None = None
 
 
 class AddFilesIn(BaseModel):
@@ -90,6 +141,12 @@ class CollectionOut(BaseModel):
     ready: int
     auto_use: bool
     summary: str | None = None  # what it holds, written in the background (B11)
+    # Linked AI models may use it (Document masking specs R2); locked: the organisation keeps
+    # documents here (C13). Its ready documents that stay here, and those not checked yet.
+    linked_use: bool = False
+    linked_locked: bool = False
+    stay_here: int = 0
+    checking: int = 0
 
 
 class CollectionScopeIn(BaseModel):
@@ -98,6 +155,13 @@ class CollectionScopeIn(BaseModel):
 
     name: str = Field(min_length=1, max_length=260)
     auto_use: bool
+
+
+class CollectionLinkedIn(BaseModel):
+    """Let linked AI models use a collection, with private details hidden, or keep it here."""
+
+    name: str = Field(min_length=1, max_length=260)
+    linked_use: bool
 
 
 class SearchModelOut(BaseModel):

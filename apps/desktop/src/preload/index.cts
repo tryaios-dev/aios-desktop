@@ -46,6 +46,8 @@ const bridge: AiosBridge = {
     checkCatalogue: () => invoke("settings.checkCatalogue"),
     masking: () => invoke("settings.masking"),
     updateMasking: (categories) => invoke("settings.updateMasking", categories),
+    namesModel: () => invoke("settings.namesModel"),
+    downloadNamesModel: () => invoke("settings.downloadNamesModel"),
     maskingTerms: (workspaceId) => invoke("settings.maskingTerms", workspaceId),
     addMaskingTerm: (workspaceId, term, kind) => invoke("settings.addMaskingTerm", workspaceId, term, kind),
     removeMaskingTerm: (workspaceId, termId) => invoke("settings.removeMaskingTerm", workspaceId, termId),
@@ -74,12 +76,11 @@ const bridge: AiosBridge = {
     setProvider: (id, to, confirmed, resourceId, modelId) =>
       invoke("conversations.setProvider", id, to, confirmed, resourceId, modelId),
     messages: (id) => invoke("conversations.messages", id),
-    send: (id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds) =>
-      invoke("conversations.send", id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds),
+    send: (id, ...rest) => invoke("conversations.send", id, ...rest),
     searchSuggest: (id, input) => invoke("conversations.searchSuggest", id, input),
     searchRun: (id, searchId, words) => invoke("conversations.searchRun", id, searchId, words),
-    regenerate: (id, allowed, knowledgeIds, sendOnce, mode, searchId) =>
-      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode, searchId),
+    regenerate: (id, allowed, knowledgeIds, sendOnce, mode, searchId, preparedId) =>
+      invoke("conversations.regenerate", id, allowed, knowledgeIds, sendOnce, mode, searchId, preparedId),
     startCheck: (id, messageId) => invoke("conversations.startCheck", id, messageId),
     checks: (id) => invoke("conversations.checks", id),
     stopCheck: (id, checkId) => invoke("conversations.stopCheck", id, checkId),
@@ -87,6 +88,7 @@ const bridge: AiosBridge = {
     continueLocally: (id, input) => invoke("conversations.continueLocally", id, input),
     maskingPreview: (id, input) => invoke("conversations.maskingPreview", id, input),
     maskingChoice: (id, value, choice) => invoke("conversations.maskingChoice", id, value, choice),
+    maskingCopy: (id, copy, hide) => invoke("conversations.maskingCopy", id, copy, hide),
     maskingRecord: (id, messageId) => invoke("conversations.maskingRecord", id, messageId),
     generation: (id) => invoke("conversations.generation", id),
     stop: (id) => invoke("conversations.stop", id),
@@ -137,6 +139,10 @@ const bridge: AiosBridge = {
     progress: () => invoke("knowledge.progress"),
     collections: () => invoke("knowledge.collections"),
     setAutoUse: (name, autoUse) => invoke("knowledge.setAutoUse", name, autoUse),
+    setLinkedUse: (name, linkedUse) => invoke("knowledge.setLinkedUse", name, linkedUse),
+    privateDetails: (id) => invoke("knowledge.privateDetails", id),
+    correctDetail: (id, value, hidden) => invoke("knowledge.correctDetail", id, value, hidden),
+    setLinkedDocument: (id, change) => invoke("knowledge.setLinkedDocument", id, change),
     searchModel: () => invoke("knowledge.searchModel"),
     downloadSearchModel: () => invoke("knowledge.downloadSearchModel"),
     savedDraft: (conversationId, messageId) => invoke("knowledge.savedDraft", conversationId, messageId),

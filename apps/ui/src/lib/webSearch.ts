@@ -79,6 +79,29 @@ function waitFor(): Promise<SearchChoice> {
   })
 }
 
+export type HeldChoice = 'here' | 'send' | 'cancel'
+let heldPending: ((choice: HeldChoice) => void) | null = null
+
+/**
+ * The searches were about a detail the conversation hides from the linked AI model (Document
+ * masking R16). Their results would show who or what it is, masked or not, so they go nowhere
+ * until the person chooses: answer on this computer, or always send the detail here.
+ */
+export function askHeld(conversationId: string, names: string[]): Promise<HeldChoice> {
+  heldPending?.('cancel')
+  useStore.setState({ heldSearch: { conversation_id: conversationId, names } })
+  return new Promise((resolve) => {
+    heldPending = resolve
+  })
+}
+
+export function answerHeld(choice: HeldChoice): void {
+  useStore.setState({ heldSearch: null })
+  const resolve = heldPending
+  heldPending = null
+  resolve?.(choice)
+}
+
 /** The person's choice on the card. */
 export function chooseOnCard(choice: SearchChoice): void {
   const resolve = pending
@@ -113,7 +136,8 @@ export function checkedWords(card: WebSearchCard): string[] {
   return card.words.filter((w) => !w.removed).map((w) => w.text.trim().replace(/\s+/g, ' ')).filter(Boolean)
 }
 
-export type WebSearchOutcome = { searchId: string | null } | 'cancelled' | { error: string }
+/** ``held``: details the conversation hides that the searches were about (R16). */
+export type WebSearchOutcome = { searchId: string | null; held?: string[] } | 'cancelled' | { error: string }
 
 /**
  * Search for a question before it is answered. Resolves with the search to answer from (null:
@@ -145,6 +169,8 @@ export async function searchFirst(conversationId: string, question: string, allo
   })
   let searchId: string | null = null
   let found = false
+  let held: string[] = []
+  const outcome = () => ({ searchId: found ? searchId : null, ...(held.length ? { held } : {}) })
   const finish = (outcome: WebSearchOutcome): WebSearchOutcome => {
     if (current !== me) return 'cancelled' // stopped, or a newer search took the card
     pending = null
@@ -162,7 +188,7 @@ export async function searchFirst(conversationId: string, question: string, allo
       const code = errorCode(err) ?? 'error'
       // The model could not be asked, or search was switched off meanwhile: answer from what was found.
       if (code === 'masking_failed' || code === 'allow_once_required' || code === 'resource_limit_reached') return finish({ error: code })
-      return finish({ searchId: found ? searchId : null })
+      return finish(outcome())
     }
     if (ended()) return 'cancelled'
     searchId = suggestion.search_id
@@ -189,6 +215,7 @@ export async function searchFirst(conversationId: string, question: string, allo
         const pages = ran.results.reduce((n, r) => n + r.pages, 0)
         set({ running: ran.results, searches_so_far: ran.searches_so_far, rounds: (s().webSearch?.rounds ?? 0) + 1, pages_read: (s().webSearch?.pages_read ?? 0) + pages })
         if (ran.results.some((r) => r.status === 'ok')) found = true
+        held = [...new Set([...held, ...(ran.held ?? [])])]
         failed = ran.failed
       } catch (err) {
         failed = errorCode(err) ?? 'search_unreachable'
@@ -197,8 +224,8 @@ export async function searchFirst(conversationId: string, question: string, allo
       set({ stage: 'failed', failed })
       const next = await waitFor()
       if (next === 'cancel') return finish('cancelled')
-      if (next === 'answer') return finish({ searchId: found ? searchId : null })
+      if (next === 'answer') return finish(outcome())
     }
   }
-  return finish({ searchId: found ? searchId : null })
+  return finish(outcome())
 }

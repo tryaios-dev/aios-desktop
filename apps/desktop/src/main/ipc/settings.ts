@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AllowlistEntry, CatalogueCheck, Id, MaskingSettings, MaskingTerm, Settings, SettingsPatch } from "@aios/bridge-contract";
+import { AllowlistEntry, CatalogueCheck, Id, MaskingSettings, MaskingTerm, NamesModel, Settings, SettingsPatch } from "@aios/bridge-contract";
 import { checkForUpdate, installOnClose, takeUpdateOutcome } from "../updater.js";
 import type { Handler } from "./index.js";
 
@@ -25,6 +25,9 @@ export const settingsHandlers: Record<string, Handler> = {
         categories: z.record(z.string().regex(/^[A-Z_]{1,32}$/), z.boolean()).parse(categories),
       }),
     ),
+  "settings.namesModel": async (b) => NamesModel.parse(await b.client.request("GET", "/settings/names-model")),
+  "settings.downloadNamesModel": async (b) =>
+    NamesModel.parse(await b.client.request("POST", "/settings/names-model/download")),
   "settings.maskingTerms": async (b, workspaceId) =>
     z.array(MaskingTerm).parse(await b.client.request("GET", `/workspaces/${Id.parse(workspaceId)}/masking-terms`)),
   "settings.addMaskingTerm": async (b, workspaceId, term, kind) =>

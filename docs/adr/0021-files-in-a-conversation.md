@@ -2,6 +2,9 @@
 
 **Status:** proposed · **Date:** 2026-12-15
 
+Changed by [ADR 0023](0023-documents-to-linked-models.md): with D1, files can go to a linked model,
+masked and after Allow once.
+
 **Context.** Until now a file could be used in a conversation only after it had been added to
 My secure knowledge. The spec "Files in a conversation v1.0" (F1–F14, R1–R14, B1–B14, C1–C20,
 T1–T18) lets a person add a file straight into a conversation with the + button, a drop or a

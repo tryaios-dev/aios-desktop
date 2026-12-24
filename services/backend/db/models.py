@@ -159,7 +159,8 @@ class MaskingValue(Base):
     value: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(32))
     placeholder: Mapped[str | None] = mapped_column(String(48), nullable=True)  # "PERSON_1"
-    # "send": always send in this conversation; "hide": hidden by the person ("Hide this").
+    # "send": always send in this conversation; "hide": hidden by the person ("Hide this");
+    # "hide_copy": one copy of a name typed in lower case, hidden ("Hide this one"); value: its id.
     choice: Mapped[str | None] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -180,6 +181,30 @@ class MaskingRecord(Base):
     sent_as_is: Mapped[int] = mapped_column(Integer, default=0)  # details the person chose to send
     model_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MaskingPart(Base):
+    """A part of a document (or of a file of the conversation) as a linked model received it: the
+    text with placeholders, never a real value (Document masking specs v1.0, B13). It belongs to
+    the message it was asked with and to the document: removing either removes it (R15)."""
+
+    __tablename__ = "masking_parts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    doc_id: Mapped[str | None] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    file_id: Mapped[str | None] = mapped_column(
+        ID, ForeignKey("chat_files.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    # No foreign key: the document may be read again later, with new passages.
+    passage_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    n: Mapped[int] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(80))  # "Document 1, page 4"
+    text: Mapped[str] = mapped_column(Text)
 
 
 class Summary(Base):
@@ -245,6 +270,17 @@ class KnowledgeDoc(Timestamps, Base):
     """
 
     __tablename__ = "knowledge_docs"
+    # Every question reads the catalogue (search.catalogue_docs) and the door (door.may_leave)
+    # over all documents. Their columns come after ``text`` and ``data`` in a row, so without
+    # this index SQLite reads and decrypts every document to reach them (measured: 1.3 s for
+    # 600 MB of documents, 0.08 s with it). A column they read goes in here too.
+    __table_args__ = (
+        Index(
+            "ix_knowledge_docs_catalogue",
+            *("status", "collection", "id", "name", "group_key", "version", "doc_date"),
+            *("file_date", "detector", "kept", "held", "released"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(ID, primary_key=True)
     name: Mapped[str] = mapped_column(String(260))
@@ -280,16 +316,27 @@ class KnowledgeDoc(Timestamps, Base):
     # How the text was read: 2 keeps headings, sheets and rows (whole-library spec B3, F5). A
     # document read before is read again once, at start-up, from its encrypted copy.
     text_format: Mapped[int] = mapped_column(Integer, default=3, server_default="1")
+    # Document masking specs v1.0. ``detector``: the version that found its private details (B5);
+    # any other than the one in use, and the document may not leave. ``held``: why it stays on
+    # this computer until the person releases it ("password", "health" or both, B15). ``kept``:
+    # the person keeps it here, whatever its collection says.
+    detector: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    held: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    released: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    kept: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class KnowledgeScope(Base):
-    """A collection left out of automatic use (whole-library spec R11). A collection with no row
-    is used automatically. Chosen files can still use its documents."""
+    """What the person chose for a collection. ``auto_use`` off: left out of automatic use
+    (whole-library spec R11); chosen files can still use its documents. ``linked_use`` on: linked
+    AI models may use it (Document masking specs R2, B16). A collection with no row is used
+    automatically, and on this computer only."""
 
     __tablename__ = "knowledge_scopes"
 
     collection: Mapped[str] = mapped_column(String(260), primary_key=True)
     auto_use: Mapped[bool] = mapped_column(Boolean, default=False)
+    linked_use: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class KnowledgeCollectionSummary(Base):
@@ -375,6 +422,30 @@ class KnowledgePassage(Base):
     page: Mapped[int] = mapped_column(Integer)  # the page it is on, from 1
     place: Mapped[str] = mapped_column(String(200))  # how a source names it: "page 4"
     text: Mapped[str] = mapped_column(Text)
+
+
+class KnowledgeFind(Base):
+    """A private detail in a document (Document masking specs v1.0, B4), in the encrypted chats.db
+    only, and gone with the document (R15). Found by AIOS: where it stands in its passage. Found
+    by the person: a correction for the whole document, with no passage, so it stays when the
+    document is read or checked again (F5): the value is always hidden, or (``hidden`` off) it is
+    no private detail."""
+
+    __tablename__ = "knowledge_finds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    doc_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), index=True
+    )
+    passage_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("knowledge_passages.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    start: Mapped[int] = mapped_column(Integer, default=0)
+    end: Mapped[int] = mapped_column(Integer, default=0)
+    kind: Mapped[str] = mapped_column(String(32))
+    value: Mapped[str] = mapped_column(Text)
+    found_by: Mapped[str] = mapped_column(String(8))  # aios | person
+    hidden: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class Skill(Timestamps, Base):
@@ -562,6 +633,10 @@ class ChatFile(Base):
     status: Mapped[str] = mapped_column(ENUM, default="reading")
     problem: Mapped[str | None] = mapped_column(String(300), nullable=True)  # F4, in a sentence
     has_secret: Mapped[bool] = mapped_column(Boolean, default=False)  # R6, C12
+    # Its private details (JSON, value -> kind) and the detector that found them (Document masking
+    # specs B19): hidden wherever they stand when the file goes to a linked model.
+    finds: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    detector: Mapped[str | None] = mapped_column(String(80), nullable=True)
     kept_doc_id: Mapped[str | None] = mapped_column(ID, nullable=True)  # F10: also in the library
     added_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 

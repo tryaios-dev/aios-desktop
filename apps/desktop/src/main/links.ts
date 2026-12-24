@@ -19,7 +19,7 @@ export async function openExternalConfirmed(raw: unknown): Promise<boolean> {
     message: `Open ${url.host} in your browser?`,
     detail: `${url.toString()}
 
-This link came from a model answer. AIOS sends nothing from this conversation.`,
+This link came from a model answer. The site gets everything in the address above.`,
   };
   const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
   if (response !== 0) return false;

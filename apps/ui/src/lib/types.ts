@@ -9,7 +9,7 @@ export type Classification = 'restricted' | 'internal' | 'public'
 export type ClassificationSource = 'project' | 'import' | 'review'
 /** 'resource': a cloud AI model linked on the Resources page (DeepSeek V4 first). */
 export type ProviderType = 'local' | 'company' | 'resource'
-import type { AnswerKnowledge, Source } from '@aios/bridge-contract'
+import type { AnswerKnowledge, KnowledgePrivate, Source } from '@aios/bridge-contract'
 
 export type { AnswerKnowledge, Source }
 
@@ -89,6 +89,8 @@ export interface Message {
   /** Sent to a cloud AI model: private details hidden from it, and those sent as they are. */
   hidden?: number | null
   sent_as_is?: number | null
+  /** Parts of documents that went with it to a linked AI model. */
+  parts_sent?: number | null
   /** An answer that used the web (F7): the service, the words searched and the pages the AI read. */
   web?: { service: string; searches: number; words: string[]; sources: Array<{ title: string; url: string }>; pages_kept?: boolean } | null
   created_at: string
@@ -275,8 +277,14 @@ export type EventType =
   /* Whole-library spec v1.0 (8 December 2026). Proposed, like the ones above. */
   | 'knowledge_used'
   | 'knowledge_scope_changed'
+  | 'knowledge_linked_changed'
+  | 'knowledge_held'
+  | 'knowledge_released'
+  | 'knowledge_sent'
   | 'knowledge_check_started'
   | 'knowledge_check_ended'
+  /* Document masking specs v1.0: the names model. Proposed, like the ones above. */
+  | 'names_model_download_started'
   /* My secure knowledge v1.1 (Save to my knowledge). Proposed, like the ones above. */
   | 'knowledge_saved'
   | 'knowledge_saved_edited'
@@ -535,6 +543,8 @@ export interface KnowledgeDoc {
     conversation_deleted: boolean
     covers: number
   }
+  /** Its private details, and whether it may go to a linked AI model (Document masking). */
+  private?: KnowledgePrivate
 }
 
 export interface SkillEntry {

@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass
 
 from aios_backend import retrieval
+from aios_backend.library.door import head
 from aios_backend.library.search import match_query
 
 __all__ = ["PASSAGE_WORDS", "Hit", "Piece", "match_query", "split"]
@@ -71,7 +72,7 @@ def split(name: str, text: str, pages: int | None = None, kind: str | None = Non
         for i in range(0, len(words), PASSAGE_WORDS):
             place = f"{label} {number}"
             chunk = " ".join(words[i : i + PASSAGE_WORDS])
-            pieces.append(Piece(len(pieces), number, place, f"{name} · {place}\n{chunk}"))
+            pieces.append(Piece(len(pieces), number, place, head(name, place) + chunk))
     return pieces
 
 
@@ -106,7 +107,7 @@ def _sheets(name: str, lines: list[str]) -> list[Piece]:
             if batch[0] is not header:
                 lines_out.insert(0, header[1])  # what the columns are (B3)
             body = "\n".join(lines_out)
-            pieces.append(Piece(len(pieces), index, place, f"{name} · {place}\n{body}"))
+            pieces.append(Piece(len(pieces), index, place, head(name, place) + body))
     return pieces
 
 
@@ -127,6 +128,6 @@ def _sections(name: str, lines: list[str]) -> list[Piece]:
             page = 1 + (before + i) // retrieval.WORDS_PER_PAGE
             place = heading[:PLACE_CHARS] if heading else f"page {page}"
             chunk = " ".join(words[i : i + PASSAGE_WORDS])
-            pieces.append(Piece(len(pieces), page, place, f"{name} · {place}\n{chunk}"))
+            pieces.append(Piece(len(pieces), page, place, head(name, place) + chunk))
         before += len(words)
     return pieces

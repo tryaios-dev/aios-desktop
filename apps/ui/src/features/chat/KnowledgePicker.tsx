@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { LibraryBig, Search, X } from 'lucide-react'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { useStore } from '@/lib/store'
 import { pluralise } from '@/lib/format'
 import type { KnowledgeDoc } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -74,6 +76,20 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
   }, [ready, q])
 
   const notReady = total - ready.length
+  // On a linked AI model, the documents that may not leave say so (Document masking F8).
+  const onLinked = useStore((s) => s.conversations.find((c) => c.id === conversationId)?.current_provider === 'resource')
+  const [switchedOn, setSwitchedOn] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    if (!open || !onLinked) return
+    let live = true
+    void api.knowledge.collections().then((list) => {
+      if (live) setSwitchedOn(new Set(list.filter((c) => c.linked_use && !c.linked_locked).map((c) => c.name)))
+    })
+    return () => {
+      live = false
+    }
+  }, [open, onLinked])
+  const mayLeave = (d: KnowledgeDoc) => switchedOn.has(d.collection) && !!d.private?.checked && d.private.stays.length === 0
   const toggle = (id: string) => useKnowledgeUse.getState().toggle(conversationId, id)
   const openLibrary = (
     <Link to="/knowledge" className={quietLink} onClick={close}>
@@ -132,7 +148,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
               </Button>
             </>
           ) : (
-            <p className="mt-0.5 text-xs leading-4.5 text-ink-50">Choose the documents the AI should use in this conversation. They stay on this computer.</p>
+            <p className="mt-0.5 text-xs leading-4.5 text-ink-50">Choose the documents the AI should use in this conversation. {onLinked ? 'AIOS asks before any part of them is sent.' : 'They stay on this computer.'}</p>
           )}
           {!onCompanyServer && total > 0 && <ModeSwitch conversationId={conversationId} />}
         </div>
@@ -168,7 +184,7 @@ export function KnowledgeButton({ conversationId, disabled, onCompanyServer }: {
                           <DocIcon kind={d.kind} className="size-4 shrink-0 text-ink-50" />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm leading-5 text-ink">{d.name}</span>
-                            <span className="block truncate text-xs leading-4.5 text-ink-50 tabular">{d.pages ? `${d.kind} · ${pluralise(d.pages, 'page')}` : d.kind}</span>
+                            <span className="block truncate text-xs leading-4.5 text-ink-50 tabular">{[d.kind, d.pages ? pluralise(d.pages, 'page') : null, onLinked && !mayLeave(d) ? 'This computer only' : null].filter(Boolean).join(' · ')}</span>
                           </span>
                         </label>
                       )

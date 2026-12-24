@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MaskPreview, MaskingSettings } from '@aios/bridge-contract'
+import type { MaskPreview, MaskingSettings, NamesModel } from '@aios/bridge-contract'
 import { api } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { MaskingSection } from '@/features/settings/MaskingSection'
@@ -195,5 +195,26 @@ describe('masking: Settings', () => {
     expect(screen.getByText('Set by your organisation')).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: 'Company names' }))
     await waitFor(() => expect(update).toHaveBeenCalledWith({ COMPANY: true }))
+  })
+
+  it('offers the better name finder, downloads it only on request and shows how far it is', async () => {
+    const model: NamesModel = { state: 'not_installed', received_bytes: 0, total_bytes: 135_185_195, model: 'privaite' }
+    vi.spyOn(api.masking, 'settings').mockResolvedValue(SETTINGS)
+    vi.spyOn(api.masking, 'terms').mockResolvedValue([])
+    const look = vi.spyOn(api.masking, 'namesModel').mockResolvedValue(model)
+    const download = vi.spyOn(api.masking, 'downloadNamesModel').mockImplementation(async () => {
+      const next: NamesModel = { ...model, state: 'downloading', received_bytes: 50 * 1024 * 1024 }
+      look.mockResolvedValue(next)
+      return next
+    })
+    render(
+      <MemoryRouter>
+        <MaskingSection />
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Download' }))
+    expect(await screen.findByText('Downloading 50.0 MB of 128.9 MB')).toBeTruthy()
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
   })
 })

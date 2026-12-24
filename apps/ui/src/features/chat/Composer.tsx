@@ -89,6 +89,9 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
   const resourceModel = resource ? resourceModels(resource).find((m) => m.id === conversation.model_id) : undefined
   // Company or a linked resource: the answer comes from outside this computer.
   const isCompany = conversation.current_provider === 'company' || isResource
+  // The company server gets no documents or files (Document masking R17). A linked AI model gets
+  // parts of them, masked, once Allow once named them.
+  const documentsStay = conversation.current_provider === 'company'
   const currentModel = installed.find((m) => m.id === conversation.model_id)
   // A local message too long for the model (413 message_too_large) says how much it takes.
   const limitWords = currentModel ? messageLimitWords(currentModel.context_length) : 0
@@ -270,7 +273,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
   const chatFiles = useConversationFiles(conversation.id)
   const filesReading = chatFiles.filter((f) => f.status === 'reading')
   const [sendWhenRead, setSendWhenRead] = useState(false)
-  const dropping = useFileDrop(conversation.id, !disabled && !isCompany)
+  const dropping = useFileDrop(conversation.id, !disabled && !documentsStay)
 
   /** ``review``: open the question on Review (the line under the box). */
   const send = async (review = false) => {
@@ -284,7 +287,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
     setMaskFailed(false)
     const sent = text
     const chosenMode = (useKnowledgeUse.getState().mode[conversation.id] ?? 'auto') === 'chosen'
-    const names = isCompany || !chosenMode ? [] : chosenDocs.map((d) => d.name)
+    const names = documentsStay || !chosenMode ? [] : chosenDocs.map((d) => d.name)
     sending.current = names.length ? { text: sent.trim(), names } : null
     // The box empties as soon as the message goes, as in other chat apps: the question shows in
     // the conversation, not twice. It also means a second Enter has nothing to send again.
@@ -295,9 +298,9 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
     // Use my knowledge: Auto lets AIOS find the documents; Chosen files sends the chosen documents'
     // text with the question. Company never gets them (they stay on this computer).
     const mode = useKnowledgeUse.getState().mode[conversation.id] ?? 'auto'
-    const ids = isCompany || mode !== 'chosen' ? [] : chosenDocs.map((d) => d.id)
-    // Files in a conversation (F5, B10): the files that are Ready go with every question. Off this
-    // computer the backend sends none of their text, and the line under the answer says so.
+    const ids = documentsStay || mode !== 'chosen' ? [] : chosenDocs.map((d) => d.id)
+    // Files in a conversation (F5, B10): the files that are Ready go with every question. The
+    // company server gets none of their text; a linked AI model only what Allow once showed.
     const fileIds = chatFiles.filter((f) => f.status === 'ready').map((f) => f.id)
     // Documents as output (B7, F3, F10): a request for a document gets a plan; a change to one is
     // written as a new version. Anything else is sent as before.
@@ -414,7 +417,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
             />
           )}
           {!disabled && <FileChips conversationId={conversation.id} />}
-          {!isCompany && !disabled && <KnowledgeChips conversationId={conversation.id} />}
+          {!documentsStay && !disabled && <KnowledgeChips conversationId={conversation.id} />}
           <AutoHeight>
             {dictation.phase !== 'idle' && <VoicePanel dictation={dictation} className="animate-fade" />}
             {transcribing && <RecordingPanel job={recording} className="animate-fade" />}
@@ -435,7 +438,7 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
                 }}
                 onPaste={(e) => {
                   // A pasted file is added like a dropped one (F2); pasted text stays text.
-                  if (!isCompany && pasteFiles(conversation.id, e.clipboardData)) e.preventDefault()
+                  if (!documentsStay && pasteFiles(conversation.id, e.clipboardData)) e.preventDefault()
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -457,11 +460,11 @@ export function Composer({ conversation, disabled }: { conversation: Conversatio
                   <AddFilesButton
                     conversationId={conversation.id}
                     disabled={disabled}
-                    elsewhere={conversation.current_provider === 'company' ? 'company' : isResource ? 'resource' : null}
+                    onCompanyServer={documentsStay}
                     onMoveHere={() => void api.conversations.moveBack(conversation.id)}
                   />
                   {/* Documents from My secure knowledge to ask with */}
-                  <KnowledgeButton conversationId={conversation.id} disabled={disabled} onCompanyServer={isCompany} />
+                  <KnowledgeButton conversationId={conversation.id} disabled={disabled} onCompanyServer={documentsStay} />
 
                   <span className="h-4 w-px shrink-0 bg-line-soft" />
 

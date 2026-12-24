@@ -954,6 +954,27 @@
         "title": "Checkpoint",
         "type": "object"
       },
+      "CollectionLinkedIn": {
+        "description": "Let linked AI models use a collection, with private details hidden, or keep it here.",
+        "properties": {
+          "linked_use": {
+            "title": "Linked Use",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 260,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "linked_use"
+        ],
+        "title": "CollectionLinkedIn",
+        "type": "object"
+      },
       "CollectionOut": {
         "description": "A collection of My secure knowledge and whether Auto may use it (whole-library spec R11).",
         "properties": {
@@ -961,9 +982,24 @@
             "title": "Auto Use",
             "type": "boolean"
           },
+          "checking": {
+            "default": 0,
+            "title": "Checking",
+            "type": "integer"
+          },
           "documents": {
             "title": "Documents",
             "type": "integer"
+          },
+          "linked_locked": {
+            "default": false,
+            "title": "Linked Locked",
+            "type": "boolean"
+          },
+          "linked_use": {
+            "default": false,
+            "title": "Linked Use",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -971,6 +1007,11 @@
           },
           "ready": {
             "title": "Ready",
+            "type": "integer"
+          },
+          "stay_here": {
+            "default": 0,
+            "title": "Stay Here",
             "type": "integer"
           },
           "summary": {
@@ -1422,6 +1463,34 @@
           }
         },
         "title": "ConversationPatch",
+        "type": "object"
+      },
+      "CorrectionIn": {
+        "description": "Hide a value in the whole document, do not hide it, or (null) as AIOS found it (F5).",
+        "properties": {
+          "hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden"
+          },
+          "value": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "hidden"
+        ],
+        "title": "CorrectionIn",
         "type": "object"
       },
       "DataPaths": {
@@ -4216,6 +4285,16 @@
             "title": "Parts Read",
             "type": "integer"
           },
+          "private": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "problem": {
             "anyOf": [
               {
@@ -4500,6 +4579,35 @@
         "title": "LinkIn",
         "type": "object"
       },
+      "LinkedDocIn": {
+        "description": "Release a held-back document, or keep a document on this computer (F7).",
+        "properties": {
+          "kept": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept"
+          },
+          "released": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released"
+          }
+        },
+        "title": "LinkedDocIn",
+        "type": "object"
+      },
       "LinkedResourceOut": {
         "properties": {
           "currency": {
@@ -4678,6 +4786,40 @@
         "title": "ListeningOut",
         "type": "object"
       },
+      "MaskBlocked": {
+        "description": "A document the person chose that may not leave, and the gate that is closed (F14).",
+        "properties": {
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "locked",
+              "restricted",
+              "collection_off",
+              "password",
+              "health",
+              "kept",
+              "unchecked",
+              "removed"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id",
+          "name",
+          "reason"
+        ],
+        "title": "MaskBlocked",
+        "type": "object"
+      },
       "MaskChoiceIn": {
         "description": "The person's choice for one value in this conversation: ``send`` (always send it here),\n``hide`` (hide it for the rest of the conversation, \"Hide this\"), or None (AIOS decides).",
         "properties": {
@@ -4708,6 +4850,26 @@
           "choice"
         ],
         "title": "MaskChoiceIn",
+        "type": "object"
+      },
+      "MaskCopyIn": {
+        "description": "Hide one copy of a name typed in lower case (``MaskUnsure.id``), or send it as written.",
+        "properties": {
+          "hide": {
+            "title": "Hide",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hide"
+        ],
+        "title": "MaskCopyIn",
         "type": "object"
       },
       "MaskDetail": {
@@ -4766,6 +4928,30 @@
         "title": "MaskDetail",
         "type": "object"
       },
+      "MaskDocument": {
+        "description": "A document parts of which would be sent, with how many details are hidden in it (F9).",
+        "properties": {
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "doc_id",
+          "name",
+          "hidden"
+        ],
+        "title": "MaskDocument",
+        "type": "object"
+      },
       "MaskMessage": {
         "properties": {
           "role": {
@@ -4791,6 +4977,50 @@
         "title": "MaskMessage",
         "type": "object"
       },
+      "MaskPart": {
+        "description": "A part of a document as the linked model gets it (Document masking F10), under its plain\nlabel. ``name``: the document's own name, shown on this computer only.",
+        "properties": {
+          "doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/MaskSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "segments"
+        ],
+        "title": "MaskPart",
+        "type": "object"
+      },
       "MaskPlaceholder": {
         "properties": {
           "key": {
@@ -4812,6 +5042,65 @@
       "MaskPreviewIn": {
         "description": "What would be sent: ``send`` a new message (``text``), ``regenerate`` the last question,\nor ``move`` the whole conversation to a linked model (``resource_id``, ``model_id``).",
         "properties": {
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Ids"
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "maxLength": 260,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "knowledge_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Ids"
+          },
+          "knowledge_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "chosen",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Mode"
+          },
           "model_id": {
             "anyOf": [
               {
@@ -4876,6 +5165,13 @@
             "title": "Applies",
             "type": "boolean"
           },
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/MaskBlocked"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
           "counts": {
             "additionalProperties": {
               "type": "integer"
@@ -4890,8 +5186,25 @@
             "title": "Details",
             "type": "array"
           },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/MaskDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "here": {
+            "default": false,
+            "title": "Here",
+            "type": "boolean"
+          },
           "hidden": {
             "title": "Hidden",
+            "type": "integer"
+          },
+          "left_out": {
+            "default": 0,
+            "title": "Left Out",
             "type": "integer"
           },
           "messages": {
@@ -4901,13 +5214,43 @@
             "title": "Messages",
             "type": "array"
           },
+          "part_tokens": {
+            "default": 0,
+            "title": "Part Tokens",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MaskPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
           "password": {
             "title": "Password",
             "type": "boolean"
           },
+          "prepared_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared Id"
+          },
           "sent": {
             "title": "Sent",
             "type": "integer"
+          },
+          "unsure": {
+            "items": {
+              "$ref": "#/components/schemas/MaskUnsure"
+            },
+            "title": "Unsure",
+            "type": "array"
           }
         },
         "required": [
@@ -4954,6 +5297,13 @@
               }
             ],
             "title": "Model Name"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MaskPart"
+            },
+            "title": "Parts",
+            "type": "array"
           },
           "placeholders": {
             "items": {
@@ -5053,6 +5403,52 @@
           "text"
         ],
         "title": "MaskSegment",
+        "type": "object"
+      },
+      "MaskUnsure": {
+        "description": "A copy of a hidden name typed in lower case (\"ask rossi\"): it may be the name or the word.\nIt goes as written unless the person hides this copy (\"Hide this one\").",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "value",
+          "name",
+          "key",
+          "before",
+          "after"
+        ],
+        "title": "MaskUnsure",
         "type": "object"
       },
       "MaskingCategory": {
@@ -5787,6 +6183,17 @@
             ],
             "title": "Model Id"
           },
+          "parts_sent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts Sent"
+          },
           "previous_versions": {
             "items": {
               "type": "string"
@@ -6102,6 +6509,52 @@
           "error"
         ],
         "title": "ModelStatus",
+        "type": "object"
+      },
+      "NamesModelOut": {
+        "description": "The better names model of prompt masking: installed or not, and its download. Without it\nAIOS finds names with the smaller model it comes with.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "received_bytes": {
+            "title": "Received Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "downloading",
+              "failed",
+              "not_installed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "received_bytes",
+          "total_bytes",
+          "model"
+        ],
+        "title": "NamesModelOut",
         "type": "object"
       },
       "NetworkStateOut": {
@@ -6518,6 +6971,145 @@
           "providers"
         ],
         "title": "PriceListOut",
+        "type": "object"
+      },
+      "PrivateDetailsOut": {
+        "properties": {
+          "doc_id": {
+            "title": "Doc Id",
+            "type": "string"
+          },
+          "finds": {
+            "items": {
+              "$ref": "#/components/schemas/PrivateFindOut"
+            },
+            "title": "Finds",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "doc_id",
+          "total",
+          "finds"
+        ],
+        "title": "PrivateDetailsOut",
+        "type": "object"
+      },
+      "PrivateFindOut": {
+        "description": "One private detail and the words around the place it first stands (F4).",
+        "properties": {
+          "after": {
+            "default": "",
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "default": "",
+            "title": "Before",
+            "type": "string"
+          },
+          "by": {
+            "enum": [
+              "aios",
+              "person"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "hidden": {
+            "default": true,
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "place": {
+            "default": "",
+            "title": "Place",
+            "type": "string"
+          },
+          "times": {
+            "default": 1,
+            "title": "Times",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "kind",
+          "by"
+        ],
+        "title": "PrivateFindOut",
+        "type": "object"
+      },
+      "PrivateOut": {
+        "description": "A document's private details, counted by kind (F3), and whether it may leave (F6).",
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "held": {
+            "items": {
+              "enum": [
+                "password",
+                "health",
+                "kept"
+              ],
+              "type": "string"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "kept": {
+            "default": false,
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "released": {
+            "default": false,
+            "title": "Released",
+            "type": "boolean"
+          },
+          "stays": {
+            "items": {
+              "enum": [
+                "password",
+                "health",
+                "kept"
+              ],
+              "type": "string"
+            },
+            "title": "Stays",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked"
+        ],
+        "title": "PrivateOut",
         "type": "object"
       },
       "ProgramHistoryOut": {
@@ -7232,6 +7824,18 @@
             ],
             "title": "Knowledge Mode"
           },
+          "prepared_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared Id"
+          },
           "search_id": {
             "anyOf": [
               {
@@ -7434,6 +8038,14 @@
               }
             ],
             "title": "Failed"
+          },
+          "held": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Held",
+            "type": "array"
           },
           "results": {
             "items": {
@@ -8640,6 +9252,18 @@
               }
             ],
             "title": "Knowledge Mode"
+          },
+          "prepared_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared Id"
           },
           "search_id": {
             "anyOf": [
@@ -11489,6 +12113,51 @@
         ]
       }
     },
+    "/conversations/{conversation_id}/masking/copies": {
+      "put": {
+        "operationId": "masking_copy_conversations__conversation_id__masking_copies_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaskCopyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hide one copy of a name typed in lower case, or send it as written",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/conversations/{conversation_id}/masking/preview": {
       "post": {
         "operationId": "masking_preview_conversations__conversation_id__masking_preview_post",
@@ -13169,6 +13838,51 @@
         ]
       }
     },
+    "/knowledge/collections/linked": {
+      "put": {
+        "operationId": "set_linked_use_knowledge_collections_linked_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionLinkedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionOut"
+                  },
+                  "title": "Response Set Linked Use Knowledge Collections Linked Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Let linked AI models use a collection, or keep it on this computer",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/knowledge/folder": {
       "post": {
         "operationId": "add_folder_knowledge_folder_post",
@@ -13522,6 +14236,150 @@
           }
         },
         "summary": "Remove the encrypted copy; the original file is not touched",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/{doc_id}/linked": {
+      "put": {
+        "operationId": "set_linked_knowledge__doc_id__linked_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkedDocIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDocOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release a held-back document, or keep a document on this computer",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/knowledge/{doc_id}/private": {
+      "get": {
+        "operationId": "private_details_knowledge__doc_id__private_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateDetailsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The private details AIOS found in a document",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "put": {
+        "operationId": "correct_private_knowledge__doc_id__private_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "doc_id",
+            "required": true,
+            "schema": {
+              "title": "Doc Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateDetailsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hide a value AIOS missed in a document, or unhide a wrong find",
         "tags": [
           "knowledge"
         ]
@@ -16081,6 +16939,48 @@
           }
         },
         "summary": "Switch categories on or off; passwords and secrets cannot be switched off",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/settings/names-model": {
+      "get": {
+        "operationId": "names_model_settings_names_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamesModelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The names model of prompt masking",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/settings/names-model/download": {
+      "post": {
+        "operationId": "download_names_model_settings_names_model_download_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamesModelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Download the pinned names model (about 135 MB) through the network door",
         "tags": [
           "settings"
         ]

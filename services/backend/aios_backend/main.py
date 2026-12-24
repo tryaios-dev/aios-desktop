@@ -18,6 +18,7 @@ from aios_backend.apps.chat.router import router as chat_router
 from aios_backend.apps.documents.router import router as documents_router
 from aios_backend.apps.evidence.router import router as evidence_router
 from aios_backend.apps.knowledge import service as knowledge_service
+from aios_backend.apps.knowledge.finds import DetailsCheck
 from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.router import router as knowledge_router
 from aios_backend.apps.media.router import router as media_router
@@ -53,6 +54,7 @@ from aios_backend.local import LocalModels
 from aios_backend.media import MediaSource
 from aios_backend.origin import HuggingFaceOrigin
 from aios_backend.privacy import entities as privacy_entities
+from aios_backend.privacy import privaite
 from aios_backend.privacy import rules as privacy_rules
 from aios_backend.routes import VERSION
 from aios_backend.routes import router as system_router
@@ -209,6 +211,7 @@ def create_app(
         c for c in settings.masking_locked if c in privacy_rules.SWITCHABLE
     )
     privacy_rules.ORG_HIDE = settings.masking_hide
+    privacy_rules.LINKED_DOCUMENTS = settings.linked_documents
     components = Components()
     local_models: LocalModels | None = None
     engine = EngineManager(
@@ -255,6 +258,7 @@ def create_app(
         queue: ReadingQueue | None = app.state.knowledge_queue
         if queue is not None:
             queue.start()  # files left waiting when the app stopped are read now (B1)
+            app.state.details_check.start()  # goes on where it stopped (Document masking B20)
             # Files of a conversation left Reading when the app stopped (Files in a
             # conversation B6).
             asyncio.create_task(asyncio.to_thread(attachments_service.read_waiting, database))
@@ -283,6 +287,7 @@ def create_app(
         await asyncio.wait([reading, indexing], timeout=10)  # work still running finishes first
         if queue is not None:
             await asyncio.to_thread(queue.stop)
+            await asyncio.to_thread(app.state.details_check.stop)
         if indexer is not None:
             await asyncio.wait([opening], timeout=10)
             await asyncio.to_thread(indexer.stop)
@@ -340,9 +345,23 @@ def create_app(
     # Files added to My secure knowledge are read one by one in the background (backend.exe);
     # without it (tests, development) they are read as they are added.
     app.state.knowledge_queue = ReadingQueue(database) if local else None
+    app.state.details_check = DetailsCheck(database, app.state.generations) if local else None
     # The meaning index (whole-library spec B5): its pinned model, downloaded on request, and the
     # background indexer. Without the model, keyword search answers alone (C11).
     app.state.search_model = meaning.ModelFiles(settings.models_dir) if local else None
+    # The names model of prompt masking, downloaded when the person asks (Settings, Privacy).
+    privacy_entities.use_folder(settings.models_dir)
+    app.state.names_model = (
+        meaning.ModelFiles(
+            settings.models_dir,
+            model=privaite.MODEL,
+            folder=privaite.FOLDER,
+            files=privaite.FILES,
+            ready=lambda: privacy_entities.use_folder(settings.models_dir),
+        )
+        if local
+        else None
+    )
     indexer = meaning.Indexer(database, app.state.generations) if local else None
     desktop = settings.profile == Profile.DESKTOP
     app.state.network = network_service.NetworkChecks(

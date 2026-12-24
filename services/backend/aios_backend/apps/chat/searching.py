@@ -19,9 +19,11 @@ suggests is shown to the person first.
 """
 
 import json
+import re
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
@@ -108,6 +110,31 @@ class Round:
     searched: list[str] = field(default_factory=list)  # every word sent, failed ones too
     rounds: int = 0
     started: float = field(default_factory=time.monotonic)
+    # What the conversation hides from a linked model, value -> kind, as the model was last asked.
+    hidden: dict[str, str] = field(default_factory=dict)
+
+
+def holding(words: Iterable[str], hidden: Iterable[tuple[str, str]]) -> list[str]:
+    """The hidden values, as (kind, value), that searches with these words are about: the value,
+    or for a person a part of the name ("Bianchi"). Their results give the value away, masked or
+    not, so they do not go to a linked model unless the person chooses (Document masking R16)."""
+    words = list(words)
+
+    def in_words(text: str) -> bool:
+        pattern = re.compile(rf"(?<!\w){re.escape(text)}(?!\w)", re.IGNORECASE)
+        return any(pattern.search(w) for w in words)
+
+    out = {
+        value
+        for kind, value in hidden
+        if value.strip()
+        and (
+            in_words(value.strip())
+            or kind == "PERSON"
+            and any(len(part) >= 4 and in_words(part) for part in value.split())
+        )
+    }
+    return sorted(out)
 
 
 class Rounds:

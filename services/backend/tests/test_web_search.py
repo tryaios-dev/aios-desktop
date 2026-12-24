@@ -769,3 +769,132 @@ def test_b7_results_are_masked_before_a_linked_model_reads_them(
     read = answers.calls[-1]["messages"][-1]["content"]
     assert "Christmas Day: 25 December" in read
     assert "hr@northwind.example" not in read and "[EMAIL_1]" in read
+
+
+# ------------------------------------------------------------------ results about a hidden detail
+HIDDEN = "Write to sara@northwind.example about the notice period."
+
+
+def _on_claude(web: TestClient) -> str:
+    conv = _conversation(web)
+    _link(web, "claude")
+    moved = web.post(f"/conversations/{conv}/provider", json={"to": "resource", "confirmed": True})
+    assert moved.status_code == 200
+    return conv
+
+
+def _search_hidden(web: TestClient, conv: str, answers: FakeAnswers) -> str:
+    answers.text = '["[EMAIL_1] notice period"]'
+    body = {"text": HIDDEN, "allowed": True}
+    sid = str(web.post(f"/conversations/{conv}/search/suggest", json=body).json()["search_id"])
+    ran = _run(web, conv, sid, ["sara@northwind.example notice period"]).json()
+    # The window learns which detail, to ask the person by name.
+    assert ran["held"] == ["sara@northwind.example"]
+    return sid
+
+
+def _send(web: TestClient, conv: str, sid: str) -> httpx.Response:
+    body = {"text": HIDDEN, "search_id": sid, "allowed": True}
+    return web.post(f"/conversations/{conv}/messages", json=body)
+
+
+def test_ac_DM_R16_results_of_a_search_for_a_hidden_detail_do_not_go_to_a_linked_model(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    """The pages are about what the conversation hides: masked or not, they give it away."""
+    conv = _on_claude(web)
+    sid = _search_hidden(web, conv, answers)
+    calls = len(answers.calls)
+    # No later round either: the model would read what the first one found.
+    more = web.post(
+        f"/conversations/{conv}/search/suggest",
+        json={"text": HIDDEN, "search_id": sid, "allowed": True},
+    ).json()
+    assert more["done"] is True and more["words"] == []
+    refused = _send(web, conv, sid)
+    assert (refused.status_code, refused.json()["error"]) == (409, "search_names_hidden")
+    assert len(answers.calls) == calls
+
+
+def test_ac_DM_R16_always_sent_the_linked_model_reads_the_name_and_the_results_as_written(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    conv = _on_claude(web)
+    sid = _search_hidden(web, conv, answers)
+    body = {"value": "sara@northwind.example", "choice": "send"}
+    assert web.put(f"/conversations/{conv}/masking/choices", json=body).status_code == 204
+    answers.text = "Two months."
+    done = _send(web, conv, sid)
+    assert done.status_code == 200, done.text
+    read = answers.calls[-1]["messages"][-1]["content"]
+    assert "sara@northwind.example" in read and "Christmas Day: 25 December" in read
+    assert done.json()["assistant"]["web"]["words"] == ["sara@northwind.example notice period"]
+
+
+def test_ac_DM_R16_answered_on_this_computer_the_local_ai_reads_the_results(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    conv = _on_claude(web)
+    sid = _search_hidden(web, conv, answers)
+    assert web.post(f"/conversations/{conv}/provider", json={"to": "local"}).status_code == 200
+    answers.text = "Two months."
+    done = _send(web, conv, sid)
+    assert done.status_code == 200, done.text
+    assert answers.calls[-1]["provider"] == "local"
+    assert "Christmas Day: 25 December" in answers.calls[-1]["messages"][-1]["content"]
+
+
+def test_ac_DM_R16_a_search_without_a_hidden_detail_holds_nothing_back(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    conv = _on_claude(web)
+    answers.text = '["UK notice period rules"]'
+    body = {"text": HIDDEN, "allowed": True}
+    sid = web.post(f"/conversations/{conv}/search/suggest", json=body).json()["search_id"]
+    assert _run(web, conv, sid, ["UK notice period rules"]).json()["held"] == []
+    assert _send(web, conv, sid).status_code == 200
+
+
+def test_ac_DM_R16_asked_again_with_a_search_for_a_hidden_detail_nothing_goes(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    conv = _on_claude(web)
+    sent = web.post(f"/conversations/{conv}/messages", json={"text": HIDDEN, "allowed": True})
+    assert sent.status_code == 200
+    sid = _search_hidden(web, conv, answers)
+    calls = len(answers.calls)
+    for path in ("regenerate", "regenerate/stream"):
+        body = {"allowed": True, "search_id": sid}
+        refused = web.post(f"/conversations/{conv}/{path}", json=body)
+        assert "search_names_hidden" in refused.text
+    assert len(answers.calls) == calls
+
+
+def test_ac_DM_R16_asked_again_on_a_linked_model_the_pages_of_an_earlier_answer_do_not_go(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    """Answered on this computer, then moved to a linked model: Ask again would reuse the pages."""
+    conv = _on_claude(web)
+    sid = _search_hidden(web, conv, answers)
+    assert web.post(f"/conversations/{conv}/provider", json={"to": "local"}).status_code == 200
+    assert _send(web, conv, sid).status_code == 200
+    moved = web.post(f"/conversations/{conv}/provider", json={"to": "resource", "confirmed": True})
+    assert moved.status_code == 200
+    calls = len(answers.calls)
+    for path in ("regenerate", "regenerate/stream"):
+        refused = web.post(f"/conversations/{conv}/{path}", json={"allowed": True})
+        assert "search_names_hidden" in refused.text
+    assert len(answers.calls) == calls
+
+
+def test_ac_DM_R16_a_search_that_found_nothing_holds_nothing_back(
+    web: TestClient, answers: FakeAnswers
+) -> None:
+    """No pages came back, so there is nothing to keep from the model and nothing to ask."""
+    conv = _on_claude(web)
+    web.app.state.search_client = {"transport": httpx.MockTransport(SearchService(500).handler)}  # type: ignore[attr-defined]
+    answers.text = '["[EMAIL_1] notice period"]'
+    body = {"text": HIDDEN, "allowed": True}
+    sid = web.post(f"/conversations/{conv}/search/suggest", json=body).json()["search_id"]
+    ran = _run(web, conv, sid, ["sara@northwind.example notice period"]).json()
+    assert ran["results"][0]["status"] != "ok" and ran["held"] == []

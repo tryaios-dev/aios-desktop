@@ -26,6 +26,11 @@ export function coverageLine(k: NonNullable<Message['knowledge']>): string | nul
   return parts.join(' ')
 }
 
+/** F13: how many documents that matched were not used, because they stay here. */
+export function leftOutLine(n: number): string {
+  return `${pluralise(n, 'document')} stayed on this computer and ${n === 1 ? 'was' : 'were'} not used.`
+}
+
 /** Documents offered under a normal answer: they seem to hold the answer, but were not used. */
 export function suggestionsOf(k: NonNullable<Message['knowledge']>): { doc_id: string; name: string }[] {
   return k.kind === 'none' && !k.used ? (k.suggest ?? []) : []
@@ -239,7 +244,7 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
       )}
       {k.local_only && (
         <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
-          <span>Your documents are used only with the AI on this computer, so none were sent.</span>
+          <span>{k.left_out ? `${leftOutLine(k.left_out)} Nothing from them was sent.` : 'Your documents stayed on this computer, so none were sent.'}</span>
           <Button size="sm" variant="ghost" leading={<MonitorSmartphone className="size-3.5" />} onClick={() => void api.conversations.moveBack(message.conversation_id)}>
             Move to this computer
           </Button>
@@ -283,9 +288,15 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
         </div>
       )}
 
+      {k.linked && !!k.left_out && <p className="text-xs leading-4.5 text-ink-soft">{leftOutLine(k.left_out)}</p>}
+
       {coverage && (k.used || k.reason) && <p className="text-2xs leading-4 text-ink-50 tabular">{coverage}</p>}
 
-      {k.used && <SendAlong message={message} added={!!k.added} />}
+      {k.here && <p className="text-xs leading-4.5 text-ink-soft">Answered on this computer. Nothing was sent.</p>}
+
+      {/* One a linked model wrote came from parts that were allowed to leave (C17). One AIOS wrote
+          about the library holds file names, which never leave (R6). */}
+      {k.used && !k.linked && !k.here && <SendAlong message={message} added={!!k.added} />}
 
       {k.offer_check && !check && isLast && (
         <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">

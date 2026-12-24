@@ -45,7 +45,7 @@ export function GeneralSection() {
           />
         </SettingPanel>
       </SettingGroup>
-      <SettingGroup title="My secure knowledge" description="Your documents stay on this computer. Only the AI on this computer reads them.">
+      <SettingGroup title="My secure knowledge" description="Your documents stay on this computer. A linked AI model gets parts of them only from collections you switch on, and only when you press Allow once.">
         <SettingPanel>
           <SettingRow
             htmlFor="settings-knowledge-auto"

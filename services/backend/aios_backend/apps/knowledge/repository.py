@@ -1,10 +1,11 @@
 """chats.db access for My secure knowledge."""
 
 from collections.abc import Sequence
+from typing import NamedTuple
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, insert, select, text
 from sqlalchemy import delete as delete_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from aios_backend.apps.knowledge.passages import Hit, Piece
 from db import outbox
@@ -12,6 +13,7 @@ from db.models import (
     Conversation,
     KnowledgeCollectionSummary,
     KnowledgeDoc,
+    KnowledgeFind,
     KnowledgePassage,
     KnowledgeScope,
     Message,
@@ -23,6 +25,22 @@ from db.models import (
 )
 
 record_event = outbox.record
+
+
+class PassageRow(NamedTuple):
+    id: int
+    place: str
+    text: str
+
+
+class FindRow(NamedTuple):
+    """A private detail where it stands in a passage."""
+
+    passage_id: int
+    start: int
+    end: int
+    kind: str
+    value: str
 
 
 def all_docs(session: Session) -> Sequence[KnowledgeDoc]:
@@ -77,8 +95,13 @@ def add(session: Session, doc: KnowledgeDoc) -> None:
 def delete(session: Session, doc: KnowledgeDoc) -> None:
     """The document and, in the same step, its passages and their index rows (R8)."""
     session.execute(delete_(KnowledgePassage).where(KnowledgePassage.doc_id == doc.id))
+    collection = doc.collection
     session.delete(doc)
     session.flush()
+    left = select(KnowledgeDoc.id).where(KnowledgeDoc.collection == collection).limit(1)
+    if session.scalar(left) is None:
+        # A collection of this name added later is a new one: on this computer only (R2).
+        set_scope(session, collection, linked_use=False)
 
 
 def replace_passages(session: Session, doc_id: str, pieces: list[Piece]) -> None:
@@ -88,6 +111,10 @@ def replace_passages(session: Session, doc_id: str, pieces: list[Piece]) -> None
         KnowledgePassage(doc_id=doc_id, seq=p.seq, page=p.page, place=p.place, text=p.text)
         for p in pieces
     )
+    # Their private details are not known yet: the document stays here until it is checked (R5).
+    doc = session.get(KnowledgeDoc, doc_id)
+    if doc is not None:
+        doc.detector = None
     session.flush()
 
 
@@ -133,14 +160,173 @@ def collection_summaries(session: Session) -> dict[str, str]:
     return {s.collection: s.summary for s in session.scalars(select(KnowledgeCollectionSummary))}
 
 
-def set_scope(session: Session, collection: str, auto_use: bool) -> None:
+def set_scope(
+    session: Session,
+    collection: str,
+    auto_use: bool | None = None,
+    linked_use: bool | None = None,
+) -> None:
+    """Change one of a collection's two switches. A row is kept only for a choice that is not the
+    default (used by Auto, on this computer only)."""
     row = session.get(KnowledgeScope, collection)
-    if auto_use:
-        if row is not None:
-            session.delete(row)
-    elif row is None:
-        session.add(KnowledgeScope(collection=collection, auto_use=False))
+    if row is None:
+        row = KnowledgeScope(collection=collection, auto_use=True, linked_use=False)
+        session.add(row)
+    if auto_use is not None:
+        row.auto_use = auto_use
+    if linked_use is not None:
+        row.linked_use = linked_use
     session.flush()
+    if row.auto_use and not row.linked_use:
+        session.delete(row)
+        session.flush()
+
+
+def linked_collections(session: Session) -> set[str]:
+    """The collections linked AI models may use (R2)."""
+    return set(session.scalars(select(KnowledgeScope.collection).where(KnowledgeScope.linked_use)))
+
+
+def linked_counts(session: Session, detector: str) -> dict[str, tuple[int, int]]:
+    """Per collection: ready documents that stay on this computer, and ones not checked yet."""
+    held = KnowledgeDoc.held.is_not(None) & ~KnowledgeDoc.released
+    stays = KnowledgeDoc.kept | held
+    unchecked = func.coalesce(KnowledgeDoc.detector, "") != detector
+    rows = session.execute(
+        select(
+            KnowledgeDoc.collection,
+            func.sum(case((stays, 1), else_=0)),
+            func.sum(case((unchecked & ~stays, 1), else_=0)),
+        )
+        .where(KnowledgeDoc.status == "ready")
+        .group_by(KnowledgeDoc.collection)
+    )
+    return {name: (int(kept or 0), int(waiting or 0)) for name, kept, waiting in rows}
+
+
+# ------------------------------------------------------------------ private details (B4)
+def unchecked(session: Session, detector: str, switched_on: bool = False) -> list[str]:
+    """Documents whose private details this detector has not looked for, those of the collections
+    switched on first (or only)."""
+    query = (
+        select(KnowledgeDoc.id)
+        .outerjoin(KnowledgeScope, KnowledgeScope.collection == KnowledgeDoc.collection)
+        .where(
+            KnowledgeDoc.status == "ready",
+            func.coalesce(KnowledgeDoc.detector, "") != detector,
+        )
+        .order_by(func.coalesce(KnowledgeScope.linked_use, False).desc(), KnowledgeDoc.created_at)
+    )
+    if switched_on:
+        query = query.where(KnowledgeScope.linked_use)
+    return list(session.scalars(query))
+
+
+def passages_of(session: Session, doc_id: str) -> list[PassageRow]:
+    rows = session.execute(
+        select(KnowledgePassage.id, KnowledgePassage.place, KnowledgePassage.text)
+        .where(KnowledgePassage.doc_id == doc_id)
+        .order_by(KnowledgePassage.seq)
+    )
+    return [PassageRow(*r) for r in rows]
+
+
+def passage_ids(session: Session, doc_id: str) -> list[int]:
+    return list(
+        session.scalars(
+            select(KnowledgePassage.id)
+            .where(KnowledgePassage.doc_id == doc_id)
+            .order_by(KnowledgePassage.seq)
+        )
+    )
+
+
+def replace_finds(session: Session, doc_id: str, found: Sequence[FindRow]) -> None:
+    """What AIOS found, instead of what it found before; the person's corrections stay (F5)."""
+    session.execute(
+        delete_(KnowledgeFind).where(
+            KnowledgeFind.doc_id == doc_id, KnowledgeFind.found_by == "aios"
+        )
+    )
+    if found:
+        session.execute(
+            insert(KnowledgeFind),
+            [{**f._asdict(), "doc_id": doc_id, "found_by": "aios", "hidden": True} for f in found],
+        )
+
+
+def finds_with_text(session: Session, doc_id: str) -> list[tuple[KnowledgeFind, str, str]]:
+    """What AIOS found in a document, in order, with the place and text of its passage."""
+    rows = session.execute(
+        select(KnowledgeFind, KnowledgePassage.place, KnowledgePassage.text)
+        .join(KnowledgePassage, KnowledgePassage.id == KnowledgeFind.passage_id)
+        .where(KnowledgeFind.doc_id == doc_id, KnowledgeFind.found_by == "aios")
+        .order_by(KnowledgePassage.seq, KnowledgeFind.start)
+    )
+    return [(find, place, body) for find, place, body in rows]
+
+
+def corrections(session: Session, doc_id: str) -> Sequence[KnowledgeFind]:
+    return session.scalars(
+        select(KnowledgeFind)
+        .where(KnowledgeFind.doc_id == doc_id, KnowledgeFind.found_by == "person")
+        .order_by(KnowledgeFind.id)
+    ).all()
+
+
+def kinds_of(session: Session, doc_id: str, value: str) -> list[str]:
+    """The kinds AIOS found this value as."""
+    same = value.casefold()
+    rows = session.execute(
+        select(KnowledgeFind.kind, KnowledgeFind.value)
+        .where(KnowledgeFind.doc_id == doc_id, KnowledgeFind.found_by == "aios")
+        .distinct()
+    )
+    return [kind for kind, found in rows if found.casefold() == same]
+
+
+def set_correction(
+    session: Session, doc_id: str, value: str, kind: str, hidden: bool | None
+) -> None:
+    """The person's word on one value of a document; None takes it back."""
+    for row in corrections(session, doc_id):
+        if row.value.casefold() == value.casefold():
+            session.delete(row)
+    if hidden is not None:
+        session.add(
+            KnowledgeFind(doc_id=doc_id, kind=kind, value=value, found_by="person", hidden=hidden)
+        )
+    session.flush()
+
+
+def find_counts(session: Session, doc_id: str | None = None) -> dict[str, dict[str, int]]:
+    """Per document: how many different values of each kind are hidden (F3)."""
+    off = aliased(KnowledgeFind)
+    switched_off = (
+        select(off.id)
+        .where(
+            off.doc_id == KnowledgeFind.doc_id,
+            off.found_by == "person",
+            off.hidden.is_(False),
+            func.lower(off.value) == func.lower(KnowledgeFind.value),
+        )
+        .exists()
+    )
+    query = (
+        select(
+            KnowledgeFind.doc_id,
+            KnowledgeFind.kind,
+            func.count(func.distinct(func.lower(KnowledgeFind.value))),
+        )
+        .where(KnowledgeFind.hidden, ~switched_off)
+        .group_by(KnowledgeFind.doc_id, KnowledgeFind.kind)
+    )
+    if doc_id is not None:
+        query = query.where(KnowledgeFind.doc_id == doc_id)
+    out: dict[str, dict[str, int]] = {}
+    for found_in, kind, count in session.execute(query):
+        out.setdefault(found_in, {})[kind] = int(count)
+    return out
 
 
 def stage_counts(session: Session) -> dict[str, int]:

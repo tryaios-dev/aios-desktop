@@ -258,3 +258,32 @@ def test_what_the_organisation_locks_cannot_be_switched_off_or_sent(
     api.post(f"/conversations/{conv}/messages", json=body)
     out = _sent_text(answers)
     assert PHONE not in out and "Northwind Design" not in out
+
+
+# ------------------------------------------------------------------ a name typed in lower case
+def test_ac_DM_B11_a_name_in_lower_case_is_listed_and_hidden_only_where_chosen(
+    api: TestClient, answers: FakeAnswers
+) -> None:
+    """ "bianchi" may be the word or Sara Bianchi: it goes as written and Allow once lists each
+    copy in its sentence. "Hide this one" hides that copy, in this request and the next ones."""
+    conv = _conversation(api)
+    text = "Sara Bianchi starts Monday. Tell bianchi the desk is ready. Ask bianchi too."
+    got = _preview(api, conv, scope="send", text=text)
+    assert [(u["value"], u["name"], u["key"]) for u in got["unsure"]] == [
+        ("bianchi", "Sara Bianchi", None),
+        ("bianchi", "Sara Bianchi", None),
+    ]
+    first = got["unsure"][0]
+    assert first["before"].endswith("Monday. Tell ") and first["after"].startswith(" the desk")
+    copies = f"/conversations/{conv}/masking/copies"
+    assert api.put(copies, json={"id": first["id"], "hide": True}).status_code == 204
+    got = _preview(api, conv, scope="send", text=text)
+    assert [u["key"] for u in got["unsure"]] == ["PERSON_1", None]
+    assert [d["value"] for d in got["details"]] == ["Sara Bianchi"]  # not a choice for every copy
+    api.post(f"/conversations/{conv}/messages", json={"text": text, "allowed": True})
+    assert "Tell [PERSON_1] the desk is ready. Ask bianchi too." in _sent_text(answers)
+    api.post(f"/conversations/{conv}/messages", json={"text": "Thanks", "allowed": True})
+    assert "Tell [PERSON_1] the desk is ready. Ask bianchi too." in _sent_text(answers)
+    assert api.put(copies, json={"id": first["id"], "hide": False}).status_code == 204
+    assert _preview(api, conv, scope="send", text=text)["unsure"][0]["key"] is None
+    assert api.put(copies, json={"id": "Sara", "hide": True}).status_code == 422

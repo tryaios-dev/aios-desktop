@@ -342,6 +342,17 @@ describe("desktop app against the real backend", () => {
     const notes = docs().find((d) => d.name === "notes.txt")!;
     expect(await ui.api.conversations.send(conversationId, "When is the rent review?", [notes.id])).toEqual({ ok: true });
 
+    // Document masking: the collection may be used by linked AI models, and what AIOS found in the
+    // document can be seen and corrected. The unreadable picture has no such details at all.
+    expect(picture?.private).toBeUndefined();
+    await ui.api.knowledge.setLinkedUse(notes.collection, true);
+    expect((await ui.api.knowledge.collections()).find((c) => c.name === notes.collection)?.linked_use).toBe(true);
+    const hidden = await ui.api.knowledge.correctDetail(notes.id, "rent review", true);
+    expect(hidden?.finds).toMatchObject([{ value: "rent review", hidden: true, by: "person" }]);
+    expect((await ui.api.knowledge.privateDetails(notes.id))?.finds).toHaveLength(1);
+    await ui.api.knowledge.setLinkedDocument(notes.id, { kept: true });
+    expect(docs().find((d) => d.id === notes.id)?.private).toMatchObject({ checked: true, kept: true, stays: ["kept"] });
+
     await ui.api.knowledge.remove(picture!.id);
     expect(lastToast()).not.toMatchObject({ title: "Document not removed" }); // a failure shows its reason
     await eventually(() => expect(docs().some((d) => d.id === picture!.id)).toBe(false));

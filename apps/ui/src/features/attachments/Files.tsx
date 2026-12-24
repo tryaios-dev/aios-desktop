@@ -26,9 +26,9 @@ export function kindAndSize(f: Pick<ChatFile, 'kind' | 'pages' | 'size_bytes'>):
   return `${f.kind} · ${f.pages ? pluralise(f.pages, 'page') : formatBytes(f.size_bytes)}`
 }
 
-/** The + button (F1): Add files, and From My secure knowledge. Off this computer no file or
- * document is used, and the menu says so (C15; on a linked model until decision D1 is approved). */
-export function AddFilesButton({ conversationId, disabled, elsewhere, onMoveHere }: { conversationId: string; disabled?: boolean; /** Where the conversation runs, when not on this computer. */ elsewhere?: 'company' | 'resource' | null; onMoveHere?: () => void }) {
+/** The + button (F1): Add files, and From My secure knowledge. On the company server no file or
+ * document is used, and the menu says so (C15). */
+export function AddFilesButton({ conversationId, disabled, onCompanyServer, onMoveHere }: { conversationId: string; disabled?: boolean; onCompanyServer?: boolean; onMoveHere?: () => void }) {
   // From My secure knowledge opens the document list once the menu has closed, and the focus is
   // not given back to the + button (found in testing: it closed the list as soon as it opened).
   const [library, setLibrary] = useState(false)
@@ -55,11 +55,11 @@ export function AddFilesButton({ conversationId, disabled, elsewhere, onMoveHere
           useKnowledgeUse.getState().openPicker(conversationId)
         }}
       >
-        {elsewhere ? (
+        {onCompanyServer ? (
           <>
             <MenuLabel>Files stay on this computer</MenuLabel>
             <p className="px-2 pb-2 text-xs leading-4.5 text-ink-soft">
-              This conversation runs on {elsewhere === 'company' ? 'the company server' : 'a linked AI model'}. Files and documents are used only with the AI on this computer.
+              This conversation runs on the company server. Files and documents are used only with the AI on this computer.
             </p>
             {onMoveHere && (
               <MenuItem icon={<FileText className="size-4" />} onSelect={onMoveHere}>
@@ -149,7 +149,7 @@ function FileChip({ conversationId, file }: { conversationId: string; file: Chat
         </button>
       </span>
       {file.status === 'failed' && file.problem && <span className="pl-1 text-2xs leading-4 text-ink-soft">{file.problem}</span>}
-      {file.has_secret && <span className="pl-1 text-2xs leading-4 text-ink-soft">It holds a password or key. It is never sent to another AI model.</span>}
+      {file.has_secret && <span className="pl-1 text-2xs leading-4 text-ink-soft">It holds a password or key. AIOS always hides it from a linked AI model.</span>}
     </li>
   )
 }

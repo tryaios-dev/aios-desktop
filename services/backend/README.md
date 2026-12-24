@@ -132,7 +132,7 @@ local model are never masked. Everything runs on this computer.
 | Layer | What | Where |
 | --- | --- | --- |
 | A | Patterns with checks: email, phone, IBAN (mod-97), card (Luhn), bank account, IDs, passwords, API keys, IP, URLs with credentials, date of birth, street addresses, health terms; ages are generalised | `detect.py` |
-| B | Names, companies and places: spaCy `xx_ent_wiki_sm` (MIT, multilingual; countries kept) | `entities.py` |
+| B | Names, companies and places (countries kept): privaite-pii-minilm (BSD-3-Clause, also addresses and birth dates) once the person has downloaded it in Settings, else spaCy `xx_ent_wiki_sm` (MIT). While both are in use, spaCy only shadows it: the log counts where they differ, never the words | `entities.py`, `privaite.py` |
 | C | Always-hide and never-hide words per workspace (`masking_terms`, `/workspaces/{id}/masking-terms`) | `rules.py`, settings app |
 | D | Health details named by the local model; off unless switched on (`health_check`) | `apps/chat/service.py` |
 
@@ -151,6 +151,18 @@ local model are never masked. Everything runs on this computer.
   `"prompt_masking": false` in `operator.json`; `masking_locked` and `masking_hide` there fix
   categories and words for everyone. Perplexity keeps names, companies and places (its web search
   needs them).
+- **Documents and files** (ADR 0023). `library/door.py` is the only code that hands document text
+  to a request for a linked model. Collections are off until the person switches them on
+  (`PUT /knowledge/collections/linked`); a document with a password, a key or health details stays
+  until it is released (`PUT /knowledge/{id}/linked`); its private details can be seen and corrected
+  (`/knowledge/{id}/private`). The preview returns a `prepared_id`; a send without it takes no
+  document text, and one with it sends exactly what was shown or fails with `prepare_again` or
+  `prepare_expired` (409). `here: true` in the preview: AIOS answers it itself, from the catalogue,
+  and nothing is sent, so the send needs no `allowed`.
+  `"linked_documents": false` in `operator.json` keeps documents and files on this computer.
+- Web results of a search whose words hold a hidden detail never go to a linked model:
+  `POST .../search/run` returns those details in `held`, and a send with them fails with
+  `search_names_hidden` (409) until the person answers here or always sends the detail.
 - Do not add spaCy's Italian `it_core_news` models: they are CC BY-NC-SA (no commercial use).
 
 ### Keys

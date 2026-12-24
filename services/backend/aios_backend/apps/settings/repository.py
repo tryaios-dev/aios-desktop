@@ -8,8 +8,10 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from aios_backend.apps.settings.models import SINGLE_ROW, UserSettings
-from db import migrate
+from db import migrate, outbox
 from db.models import MaskingTerm, Workspace
+
+record_event = outbox.record
 
 
 def load(session: Session) -> UserSettings:

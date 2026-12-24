@@ -6,6 +6,7 @@ import {
   Id,
   KnowledgeCollection,
   KnowledgeCollectionInfo,
+  KnowledgeDetails,
   KnowledgeDoc,
   KnowledgePaths,
   LibraryProgress,
@@ -75,6 +76,31 @@ export const knowledgeHandlers: Record<string, Handler> = {
         name: z.string().min(1).max(260).parse(name),
         auto_use: z.boolean().parse(autoUse),
       }),
+    ),
+  // Document masking: which collections linked AI models may use, and each document's details.
+  "knowledge.setLinkedUse": async (b, name, linkedUse) =>
+    z.array(KnowledgeCollectionInfo).parse(
+      await b.client.request("PUT", "/knowledge/collections/linked", {
+        name: z.string().min(1).max(260).parse(name),
+        linked_use: z.boolean().parse(linkedUse),
+      }),
+    ),
+  "knowledge.privateDetails": async (b, id) =>
+    KnowledgeDetails.parse(await b.client.request("GET", `${doc(id)}/private`)),
+  "knowledge.correctDetail": async (b, id, value, hidden) =>
+    KnowledgeDetails.parse(
+      await b.client.request("PUT", `${doc(id)}/private`, {
+        value: z.string().min(1).max(2000).parse(value),
+        hidden: z.boolean().nullable().parse(hidden),
+      }),
+    ),
+  "knowledge.setLinkedDocument": async (b, id, change) =>
+    KnowledgeDoc.parse(
+      await b.client.request(
+        "PUT",
+        `${doc(id)}/linked`,
+        z.object({ released: z.boolean().optional(), kept: z.boolean().optional() }).strict().parse(change),
+      ),
     ),
   // Save to my knowledge (v1.1). The summary is written by the local AI in the backend (R13).
   // It waits as long as the AI works: found in the T25 test, a conversation of 200 messages

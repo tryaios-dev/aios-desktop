@@ -111,13 +111,15 @@ class MessageOut(BaseModel):
     # many the person chose to send as they are (prompt masking). None when it was not sent there.
     hidden: int | None = None
     sent_as_is: int | None = None
+    parts_sent: int | None = None  # parts of documents that went with it (Document masking F12)
     # An answer that used the web (F7): the pages AIOS gave the AI and the words searched.
     web: "WebOut | None" = None
     # An answer from My secure knowledge (whole-library spec F8, R3): the kind of question
     # ("find", "answer", "summarise", "across", "chosen"), how many documents were searched and
     # how many could not be ("searched", "total", "waiting", "failed"), whether documents were
     # used ("used"), and, where they apply, "reason" ("nothing_found", "still_indexing", "left_out",
-    # "no_documents"), "local_only" (another model: documents need the local AI), "choices" (two
+    # "no_documents"), "local_only" (another model: documents need the local AI), "here" (AIOS
+    # answered it itself in a conversation with a linked model; nothing was sent), "choices" (two
     # files fit a name, F9), "offer_check" ({"files": n}, F11), "cited" and "unsupported" (B10).
     knowledge: dict[str, Any] | None = None
     sources: list[SourceOut] = Field(default_factory=list)
@@ -214,12 +216,18 @@ class RunOut(BaseModel):
     searches_so_far: int
     # Every search failed: the reason the window shows (the AI can still answer without).
     failed: str | None = None
+    # Details the conversation hides from a linked model that these searches are about. Their
+    # results do not go to it: the person answers here, or always sends the detail
+    # (``search_names_hidden``).
+    held: list[str] = []
 
 
 KnowledgeMode = Literal["auto", "chosen", "off"]
 
 
 class SendIn(BaseModel):
+    # The request the person was shown, with parts of documents (``MaskPreviewOut.prepared_id``).
+    prepared_id: str | None = Field(default=None, max_length=64)
     text: str = Field(min_length=1, max_length=200_000)
     # Documents from My secure knowledge to answer from; their text goes with the question.
     knowledge_ids: list[str] = Field(default_factory=list, max_length=50)
@@ -241,6 +249,8 @@ class SendIn(BaseModel):
 
 
 class RegenerateIn(BaseModel):
+    # The request the person was shown, with parts of documents (``MaskPreviewOut.prepared_id``).
+    prepared_id: str | None = Field(default=None, max_length=64)
     # "Allow once" for asking a linked resource again.
     allowed: bool = False
     # Documents from My secure knowledge to ask it with again (those chosen in the composer).
@@ -338,6 +348,41 @@ class MaskMessage(BaseModel):
     segments: list[MaskSegment]
 
 
+class MaskPart(BaseModel):
+    """A part of a document as the linked model gets it (Document masking F10), under its plain
+    label. ``name``: the document's own name, shown on this computer only."""
+
+    label: str
+    doc_id: str | None = None
+    name: str | None = None
+    segments: list[MaskSegment]
+
+
+class MaskDocument(BaseModel):
+    """A document parts of which would be sent, with how many details are hidden in it (F9)."""
+
+    doc_id: str
+    name: str
+    hidden: int
+
+
+class MaskBlocked(BaseModel):
+    """A document the person chose that may not leave, and the gate that is closed (F14)."""
+
+    doc_id: str
+    name: str
+    reason: Literal[
+        "locked",
+        "restricted",
+        "collection_off",
+        "password",
+        "health",
+        "kept",
+        "unchecked",
+        "removed",
+    ]
+
+
 class MaskDetail(BaseModel):
     """One private detail found, with its real value (shown only on this computer)."""
 
@@ -350,6 +395,18 @@ class MaskDetail(BaseModel):
     hidden_by_you: bool  # "Hide this"
 
 
+class MaskUnsure(BaseModel):
+    """A copy of a hidden name typed in lower case ("ask rossi"): it may be the name or the word.
+    It goes as written unless the person hides this copy ("Hide this one")."""
+
+    id: str  # the copy, for ``MaskCopyIn``
+    value: str  # as written
+    name: str  # the hidden name it may be
+    key: str | None  # its placeholder when hidden; None: sent as written
+    before: str  # the text around it, as the window shows it
+    after: str
+
+
 class MaskPreviewIn(BaseModel):
     """What would be sent: ``send`` a new message (``text``), ``regenerate`` the last question,
     or ``move`` the whole conversation to a linked model (``resource_id``, ``model_id``)."""
@@ -359,16 +416,34 @@ class MaskPreviewIn(BaseModel):
     send_once: list[str] = Field(default_factory=list, max_length=200)
     resource_id: str | None = Field(default=None, max_length=64)
     model_id: str | None = Field(default=None, max_length=100)
+    # The documents of the question (send, regenerate), as they will be sent with it.
+    knowledge_ids: list[str] | None = Field(default=None, max_length=50)
+    knowledge_mode: KnowledgeMode | None = None
+    collection: str | None = Field(default=None, min_length=1, max_length=260)
+    # The files of the conversation it is sent with (send; Ask again uses the same ones).
+    attachment_ids: list[str] | None = Field(default=None, max_length=10)
 
 
 class MaskPreviewOut(BaseModel):
     applies: bool  # False: not going to a cloud model, or masking switched off by the operator
+    # AIOS answers it itself, from the library, on this computer: nothing is sent, so the person
+    # is not asked (Document masking F8).
+    here: bool = False
     messages: list[MaskMessage]
     details: list[MaskDetail]
     hidden: int
     sent: int
     counts: dict[str, int]  # hidden per category
     password: bool  # a password or key was found (always hidden)
+    # Documents (Document masking specs v1.0). ``prepared_id``: this request, kept for ten
+    # minutes; a send that names it sends exactly these parts (B12). Without it none are sent.
+    documents: list[MaskDocument] = Field(default_factory=list)
+    parts: list[MaskPart] = Field(default_factory=list)
+    prepared_id: str | None = None
+    part_tokens: int = 0  # about how many tokens the parts add
+    left_out: int = 0  # documents that matched and stay on this computer (F13)
+    blocked: list[MaskBlocked] = Field(default_factory=list)
+    unsure: list[MaskUnsure] = Field(default_factory=list)  # in the question and documents shown
 
 
 class MaskChoiceIn(BaseModel):
@@ -377,6 +452,13 @@ class MaskChoiceIn(BaseModel):
 
     value: str = Field(min_length=1, max_length=2000)
     choice: Literal["send", "hide"] | None
+
+
+class MaskCopyIn(BaseModel):
+    """Hide one copy of a name typed in lower case (``MaskUnsure.id``), or send it as written."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    hide: bool
 
 
 class MaskPlaceholder(BaseModel):
@@ -392,6 +474,7 @@ class MaskRecordOut(BaseModel):
     model_id: str | None
     model_name: str | None
     text: list[MaskSegment]
+    parts: list[MaskPart] = Field(default_factory=list)  # the parts of documents with it
     placeholders: list[MaskPlaceholder]
     hidden: int
     sent_as_is: int
