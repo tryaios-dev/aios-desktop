@@ -1,5 +1,4 @@
 /** The ONLY module that touches window.aios. Everything else uses these hooks or `bridge()`. */
-import { useQuery } from "@tanstack/react-query";
 import type { AiosBridge } from "@aios/bridge-contract";
 import { simBridge } from "./sim";
 
@@ -27,5 +26,3 @@ export async function openExternal(url: string): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export const useHealth = () =>
-  useQuery({ queryKey: ["health"], queryFn: () => bridge().system.health(), refetchInterval: 10_000 });

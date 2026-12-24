@@ -45,6 +45,7 @@ export const linux: DesktopPlatform = {
   id: "linux",
   shipped: false, // B14: true only after the security review of the Linux rules
   updates: false, // P6: no update check on Linux; a newer .deb is installed by hand
+  menu: "none", // copy and paste work without a menu
   keyStoreUnavailable:
     "AIOS keeps its keys in your login keyring. The keyring is locked or not available on this computer. Unlock it and try again.",
 

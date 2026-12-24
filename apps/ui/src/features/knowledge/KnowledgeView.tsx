@@ -16,6 +16,7 @@ import { StoreDrawing } from './KnowledgeArt'
 import { ChooseFolderDialog, OriginalDialog, RemoveDialog } from './KnowledgeDialogs'
 import { Library, type LibraryFilter } from './Library'
 import { stem, useAddingRun, usePageDrop, type DroppedBatch } from './helpers'
+import { whenShown } from '@/lib/visible'
 
 const NONE: ReadonlySet<string> = new Set()
 
@@ -50,7 +51,7 @@ export function KnowledgeView() {
   const queued = knowledge.some((d) => d.status === 'waiting' || (d.status === 'reading' && !d.id.startsWith('adding:')))
   useEffect(() => {
     if (!reading && !queued) return
-    const timer = window.setInterval(() => void api.knowledge.refresh(), queued ? 2_000 : 20_000)
+    const timer = window.setInterval(whenShown(() => void api.knowledge.refresh()), queued ? 2_000 : 20_000)
     return () => window.clearInterval(timer)
   }, [reading, queued])
   const [original, setOriginal] = useState<{ doc: KnowledgeDoc; open: boolean } | null>(null)

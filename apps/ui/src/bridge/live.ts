@@ -40,9 +40,8 @@ import { ZERO_HASH } from "@/lib/hash";
 import { useStore, type LiveFacts } from "@/lib/store";
 import { setCatalogue } from "@/data/catalogue";
 import { useExtras } from "@/lib/extras";
-import { bridge, inElectron } from "./index";
-
-export const isLive = inElectron;
+import { onWindowShown, whenShown } from "@/lib/visible";
+import { bridge } from "./index";
 
 /** Plain-language text for the backend's error codes the person can hit. */
 const MESSAGES: Record<string, string> = {
@@ -570,8 +569,16 @@ export async function loadMessages(conversationId: string): Promise<void> {
 /** GET /knowledge: My secure knowledge. */
 export async function refreshKnowledge(): Promise<void> {
   const current = ticket("knowledge");
-  const docs = (await bridge().knowledge.list()).map(toKnowledgeDoc);
-  if (current()) useExtras.setState({ knowledge: docs });
+  const fresh = (await bridge().knowledge.list()).map(toKnowledgeDoc);
+  if (!current()) return;
+  // A document that did not change keeps its object, so its row is not drawn again (ready for
+  // testing S6: the list is read every 20 s, and 400 rows took half a second to draw).
+  const before = new Map(useExtras.getState().knowledge.map((d) => [d.id, d]));
+  const docs = fresh.map((d) => {
+    const old = before.get(d.id);
+    return old && JSON.stringify(old) === JSON.stringify(d) ? old : d;
+  });
+  useExtras.setState({ knowledge: docs });
 }
 
 /** GET /skills: what can be added, and what the AI has. */
@@ -756,12 +763,15 @@ let healthPoll: ReturnType<typeof setInterval> | undefined;
 /** Keep the engine state current on every screen. A missed poll is not an error worth a toast. */
 export function startHealthPoll(): void {
   if (healthPoll !== undefined) return;
-  healthPoll = setInterval(() => {
+  const look = () => {
     void refreshHealthQuietly();
     // Activity recording paused or caught up, and whether the company server answers: the
     // notices on Home, in the menu and in a conversation follow without a click (F-05, M-09).
     if (useStore.getState().ui.firstRunComplete) void refreshSystemStatusQuietly();
-  }, HEALTH_POLL_MS);
+  };
+  // Not while the window is hidden; once as soon as it shows again (R1).
+  healthPoll = setInterval(whenShown(look), HEALTH_POLL_MS);
+  onWindowShown(look);
 }
 
 /* ------------------------------------------------------------------ model downloads */
@@ -818,7 +828,7 @@ export function downloadErrorKind(code: string | null | undefined): "connection"
 /** Poll once a second while a download runs; it stops by itself when none does. */
 export function watchDownloads(): void {
   if (downloadPoll !== undefined) return;
-  downloadPoll = setInterval(() => void refreshDownloads().catch(() => undefined), DOWNLOAD_POLL_MS);
+  downloadPoll = setInterval(whenShown(() => void refreshDownloads().catch(() => undefined)), DOWNLOAD_POLL_MS);
 }
 
 export function stopWatchingDownloads(): void {
@@ -961,7 +971,26 @@ export function watchAnswer(conversationId: string, question: string | null, aga
         // Compatibility mode): "Reading the conversation so far" (design 0.9.4, checklist 17).
         const preparing = phase === "preparing" && !text && provider === "local" && longHistory(s, conversationId);
         // What the document step found is on screen before the first word (whole-library F3, F4).
-        const found = { knowledge: g.knowledge ?? existing?.knowledge, sources: g.sources ?? existing?.sources };
+        // Each poll brings new objects: the ones on screen are kept while they say the same.
+        const same = <T,>(next: T | undefined, now: T | undefined) => (next !== undefined && JSON.stringify(next) === JSON.stringify(now) ? now : (next ?? now));
+        const found = { knowledge: same(g.knowledge ?? undefined, existing?.knowledge), sources: same(g.sources ?? undefined, existing?.sources) };
+        // No new words and nothing else new: leave the store as it is, so nothing is drawn again
+        // (Ready for testing S5). The window still asks every ANSWER_POLL_MS.
+        const was = s.generation;
+        if (
+          existing &&
+          existing.status === "streaming" &&
+          existing.content === (text || existing.content) &&
+          !!existing.preparing === preparing &&
+          existing.knowledge === found.knowledge &&
+          existing.sources === found.sources &&
+          was?.conversation_id === conversationId &&
+          was.message_id === messageId &&
+          was.phase === phase &&
+          was.provider === provider
+        ) {
+          return s;
+        }
         const streaming: Message = existing
           ? { ...existing, ...found, content: text || existing.content, status: "streaming", preparing }
           : {

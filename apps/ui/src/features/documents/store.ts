@@ -467,4 +467,3 @@ export async function deleteDocument(documentId: string): Promise<boolean> {
 
 /** The kind of file in words, as the cards say it (design: "Word document"). */
 export const FILE_WORDS: Record<string, string> = { docx: 'Word document', pdf: 'PDF', xlsx: 'Excel workbook', pptx: 'Presentation' }
-export const SHORT_WORDS: Record<string, string> = { docx: 'Word', pdf: 'PDF', xlsx: 'Excel', pptx: 'PowerPoint' }

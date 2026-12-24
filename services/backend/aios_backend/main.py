@@ -1,8 +1,9 @@
 """App factory for the local API, called only by Electron main with the launch token."""
 
 import asyncio
-import logging
+import contextlib
 from collections.abc import AsyncIterator, Callable
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -50,6 +51,7 @@ from aios_backend.evidence import pump
 from aios_backend.evidence.client import WriterClient
 from aios_backend.library import meaning
 from aios_backend.local import LocalModels
+from aios_backend.logging_setup import configure_logging as configure_logging  # re-export
 from aios_backend.media import MediaSource
 from aios_backend.origin import HuggingFaceOrigin
 from aios_backend.privacy import entities as privacy_entities
@@ -57,30 +59,17 @@ from aios_backend.privacy import rules as privacy_rules
 from aios_backend.routes import VERSION
 from aios_backend.routes import router as system_router
 from aios_backend.runtime import Generations
+from aios_backend.startup_timing import Phases
 from aios_backend.voice import VoiceManager
 from aios_common import platforms
 from aios_common.asgi_auth import LoopbackTokenMiddleware
-from aios_common.logging import file_handler, get_logger, log_event
+from aios_common.logging import get_logger, log_event
 from aios_common.platforms.network import NetworkReader
 from aios_common.platforms.network_logs import NetworkLogs
 from db.session import Database
 from db.sqlcipher import DatabaseKeyMissing
 
 log = get_logger("api")
-
-
-def configure_logging(settings: Settings) -> None:
-    """Content-free file log (aios_common.logging retention). Access lines are off (paths)."""
-    handler: logging.Handler = logging.NullHandler()
-    if settings.log_file is not None:
-        # Content-free, rotating, and the folder kept within 14 days and 20 MB (M-21).
-        handler = file_handler(settings.log_file, "backend")
-    for name in ("aios", "uvicorn.error", "alembic"):
-        logger = logging.getLogger(name)
-        logger.handlers = [handler]
-        logger.propagate = False
-        logger.setLevel(logging.INFO if name == "aios" else logging.WARNING)
-    logging.getLogger("uvicorn.access").disabled = True
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -183,6 +172,7 @@ def create_app(
     media: MediaSource | None = None,
     network_reader: Callable[[], NetworkReader] | None = None,
     network_logs: Callable[[], NetworkLogs] | None = None,
+    writer_starting: "Future[writer_process.SupervisedWriter] | None" = None,
 ) -> FastAPI:
     """The seams below are None until their modules exist; the endpoints then answer 409/503.
 
@@ -199,6 +189,8 @@ def create_app(
     (administrator mode and the logs Windows writes).
     ``local``: answer with the installed model through the engine and download models from
     their origin (backend.exe, ``aios-backend serve``); seams passed explicitly still win.
+    ``writer_starting``: the evidence writer backend.exe already started (S2); the app waits for
+    it before it is ready and stops it when it ends, as with ``start_writer``.
     """
     database = db or Database(settings)
     # Provider list prices (Option 1): a newer downloaded copy, if any, is kept in the data folder.
@@ -236,17 +228,40 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         manager: EngineManager = app.state.engine
-        if local_models is not None:
-            local_models.bind(asyncio.get_running_loop())
-        await manager.set_safe_mode(load_safe_mode(database))  # before any engine can start
-        await asyncio.to_thread(choose_only_model, database)
-        await asyncio.to_thread(remember_resource_models, database)
-        await manager.startup()  # ends orphaned engines (IPC-52), starts the watcher
-        await voice.startup()  # the same for whisper-server (IPC-38)
-        app.state.network.start()  # checks only while the Network security skill is on
-        # Memory, processor, disk: milliseconds, read before the app asks, so it shows them.
-        engine_api = app.state.local_engine
-        await asyncio.to_thread(reread_hardware, database, settings, engine_api, False)
+        phases = Phases()  # how long each step takes, in the log (M3)
+        # The evidence writer starts first and side by side with the steps below (S2): it is a
+        # process of its own and needs none of them. READY still waits for it (IPC-40).
+        starting_writer: asyncio.Future[writer_process.SupervisedWriter] | None = None
+        if app.state.writer is None and writer_starting is not None:
+            starting_writer = asyncio.wrap_future(writer_starting)
+        elif app.state.writer is None and start_writer:
+            starting_writer = asyncio.create_task(
+                asyncio.to_thread(
+                    # Started again if it exits while the backend runs (crash recovery).
+                    writer_process.SupervisedWriter,
+                    lambda: writer_process.start(settings, manager.job),
+                )
+            )
+        try:
+            if local_models is not None:
+                local_models.bind(asyncio.get_running_loop())
+            await manager.set_safe_mode(load_safe_mode(database))  # before any engine can start
+            await asyncio.to_thread(choose_only_model, database)
+            await asyncio.to_thread(remember_resource_models, database)
+            await manager.startup()  # ends orphaned engines (IPC-52), starts the watcher
+            await voice.startup()  # the same for whisper-server (IPC-38)
+            app.state.network.start()  # checks only while the Network security skill is on
+            phases.mark("startup.lifespan.engine")
+            # Memory, processor, disk: milliseconds, read before the app asks, so it shows them.
+            engine_api = app.state.local_engine
+            await asyncio.to_thread(reread_hardware, database, settings, engine_api, False)
+            phases.mark("startup.lifespan.hardware")
+        except BaseException:
+            # A failed start leaves no writer behind.
+            if starting_writer is not None:
+                with contextlib.suppress(Exception):
+                    (await starting_writer).stop()
+            raise
         # The engine's device list takes a few seconds: in the background, start-up does not wait.
         reading = asyncio.create_task(
             asyncio.to_thread(reread_hardware, database, settings, engine_api, True)
@@ -265,16 +280,13 @@ def create_app(
             )
             indexer.start()
         child = None
-        if app.state.writer is None and start_writer:
+        if starting_writer is not None:
             try:
-                # Started again if it exits while the backend runs (crash recovery).
-                child = await asyncio.to_thread(
-                    writer_process.SupervisedWriter,
-                    lambda: writer_process.start(settings, manager.job),
-                )
+                child = await starting_writer
                 app.state.writer = child
             except writer_process.WriterStartError:
                 components.evidence_writer = ComponentState.FAILED
+        phases.mark("startup.lifespan.writer")  # what is left of its start once the rest is done
         pumping = None
         if app.state.writer is not None:
             components.evidence_writer = ComponentState.STARTING

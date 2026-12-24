@@ -125,8 +125,8 @@ def cmd_sql(args: argparse.Namespace) -> int:
 
 # ------------------------------------------------------------------ server and API
 def cmd_serve(args: argparse.Namespace) -> int:
-    from aios_backend.__main__ import serve
-    from aios_backend.main import configure_logging
+    from aios_backend.logging_setup import configure_logging
+    from aios_backend.serving import serve
     from aios_common.handshake import set_token_for_tests
 
     settings = load(Profile.DEV)
@@ -165,8 +165,8 @@ def cmd_serve_e2e(args: argparse.Namespace) -> int:
     ``--data``, launch token over stdin and a READY line, exactly like backend.exe."""
     import dataclasses
 
-    from aios_backend.__main__ import serve
-    from aios_backend.main import configure_logging
+    from aios_backend.logging_setup import configure_logging
+    from aios_backend.serving import serve
     from aios_common.handshake import read_handshake
 
     hs = read_handshake()

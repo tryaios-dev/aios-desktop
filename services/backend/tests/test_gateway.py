@@ -16,11 +16,11 @@ import uvicorn
 from fastapi.testclient import TestClient
 from tests.conftest import LAUNCH_TOKEN, LOOPBACK, FakeAnswers
 
-from aios_backend.__main__ import bind_loopback
 from aios_backend.config import Settings
 from aios_backend.gateway.app import GATEWAY_PURPOSE, create_gateway_app
 from aios_backend.main import create_app
 from aios_backend.providers import ProviderRouter
+from aios_backend.serving import bind_loopback
 from aios_common.handshake import derive
 from db.session import Database
 

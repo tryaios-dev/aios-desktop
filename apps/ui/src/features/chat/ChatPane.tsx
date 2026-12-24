@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRightLeft, Cpu, FileText, Pencil } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -153,6 +153,18 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
     return out
   }, [messages])
   const busy = !!generation && generation.conversation_id === conversation.id
+  // The same functions on every poll, so the memoised rows of earlier answers are not drawn again (S5).
+  const provider = conversation.current_provider
+  const onRegenerate = useCallback(() => {
+    const mode = useKnowledgeUse.getState().mode[conversation.id] ?? 'auto'
+    const ids = provider === 'local' && mode === 'chosen' ? (chosenDocs ?? []) : []
+    return api.conversations.regenerate(conversation.id, ids, mode)
+  }, [conversation.id, provider, chosenDocs])
+  const onContinueLocally = useCallback(
+    (messageId: string) => void api.conversations.continueLocally(conversation.id, { partialMessageId: messageId }),
+    [conversation.id],
+  )
+  const onAskAgainWith = useCallback((ids: string[]) => void api.conversations.regenerate(conversation.id, ids, 'chosen'), [conversation.id])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -244,13 +256,9 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
                   isLast={lastAssistant?.id === m.id}
                   generating={busy}
                   phase={busy && generation?.message_id === m.id ? generation.phase : null}
-                  onRegenerate={() => {
-                    const mode = useKnowledgeUse.getState().mode[conversation.id] ?? 'auto'
-                    const ids = conversation.current_provider === 'local' && mode === 'chosen' ? (chosenDocs ?? []) : []
-                    return api.conversations.regenerate(conversation.id, ids, mode)
-                  }}
-                  onContinueLocally={() => void api.conversations.continueLocally(conversation.id, { partialMessageId: m.id })}
-                  onAskAgainWith={(ids) => void api.conversations.regenerate(conversation.id, ids, 'chosen')}
+                  onRegenerate={onRegenerate}
+                  onContinueLocally={onContinueLocally}
+                  onAskAgainWith={onAskAgainWith}
                   highlighted={highlightId === m.id}
                   askedFiles={filesFor[m.id]}
                   latestCard={!m.document_id || newestCard[m.document_id] === m.id}

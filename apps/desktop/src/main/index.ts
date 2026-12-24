@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, Menu } from "electron";
 import { startBackend, stopBackend } from "./backend/spawn.js";
 import { registerIpc } from "./ipc/index.js";
 import { currentPlatform, UNSUPPORTED_MESSAGE } from "./platform/index.js";
@@ -7,6 +7,7 @@ import { createMainWindow, createStartupWindow } from "./window.js";
 import { initUpdater } from "./updater.js";
 import { configureLogFile, log } from "./logging.js";
 import { disableBackgroundNetworking } from "./chromium.js";
+import { menuTemplate } from "./menu.js";
 
 // Before anything else: no Chromium traffic of its own (C-01, AC-21).
 disableBackgroundNetworking(app.commandLine);
@@ -44,18 +45,40 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  // No default File/Edit/View menu (S8): before any window, so none ever shows it.
+  const menu = menuTemplate(currentPlatform().menu);
+  Menu.setApplicationMenu(menu ? Menu.buildFromTemplate(menu) : null);
   // Only after that check: a refused start leaves no folder behind (B14).
   const logs = currentPlatform().logsDir(app.isPackaged);
   if (logs) configureLogFile(logs);
+  // Start-up phases in the log (Ready for testing M3): milliseconds only. Logged once the backend
+  // is up: a start refused for the key store writes nothing (R3).
+  const electronMs = Math.round(process.uptime() * 1000);
+  let phaseStart = performance.now();
+  const phase = (event: string) => {
+    const now = performance.now();
+    log(event, { durationMs: Math.round(now - phaseStart) });
+    phaseStart = now;
+  };
   const backend = await runStartup({
-    showStarting: () => void showStarting(),
-    startBackend: () => startBackend(),
+    showStarting: () => {
+      phaseStart = performance.now(); // each try times from its own start, not from a dialog
+      showStarting();
+    },
+    startBackend: async () => {
+      const b = await startBackend();
+      log("startup.electron", { durationMs: electronMs }); // launch to Electron ready
+      phase("startup.backend"); // launch of the backend to its READY line
+      return b;
+    },
     stopBackend,
     openApp: async (b) => {
       registerIpc(b);
       const main = await createMainWindow();
       started = true;
       const closeStartup = () => {
+        phase("startup.window"); // backend ready to the main window shown
+        log("startup.shown", { durationMs: Math.round(process.uptime() * 1000) });
         startupWindow?.close();
         startupWindow = undefined;
       };

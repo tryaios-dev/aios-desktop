@@ -24,13 +24,13 @@ from tests.conftest import LAUNCH_TOKEN, LOOPBACK
 from tests.engine_support import install_test_model
 from tests.test_setup import first_run
 
-from aios_backend.__main__ import bind_loopback
 from aios_backend.apps.models.models import InstalledModel
 from aios_backend.config import Settings
 from aios_backend.engine import client as engine_client
 from aios_backend.gateway.app import create_gateway_app
 from aios_backend.main import create_app
 from aios_backend.providers import ProviderRouter
+from aios_backend.serving import bind_loopback
 from db.base import utcnow
 from db.session import Database
 

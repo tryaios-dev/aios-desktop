@@ -189,3 +189,24 @@ def test_e06_an_older_build_refuses_a_newer_database_untouched(db: Database) -> 
     assert refused.value.revision == "9999"
     assert refused.value.backup is not None and refused.value.backup.name.startswith("chats-")
     assert path.read_bytes() == stamp
+
+
+def test_r5_a_slow_query_is_logged_with_its_duration_only(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Ready for testing R5: queries over 100 ms are logged, with the duration and nothing else
+    (no statement, no values: they could carry content, SR-07)."""
+    import logging
+
+    from aios_common.logging import ContentFreeFormatter
+
+    monkeypatch.setattr(session, "SLOW_QUERY_MS", 0)  # every query counts as slow here
+    caplog.set_level(logging.INFO, logger="aios.db")
+    with db.session() as s:
+        s.execute(text("SELECT :secret"), {"secret": "the words of a message"})
+    records = [r for r in caplog.records if r.name == "aios.db"]
+    assert records
+    line = json.loads(ContentFreeFormatter().format(records[-1]))
+    assert set(line) == {"ts", "level", "logger", "event", "duration_ms"}
+    assert line["event"] == "slow_query"
+    assert "the words of a message" not in ContentFreeFormatter().format(records[-1])

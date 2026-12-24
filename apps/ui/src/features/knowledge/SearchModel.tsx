@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { pluralise } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { sizeWords } from './helpers'
+import { whenShown } from '@/lib/visible'
 
 /**
  * Meaning search (whole-library spec B5): a small model that finds passages that say the same
@@ -17,7 +18,7 @@ export function SearchModelLine() {
     const look = () => void api.knowledge.searchModel().then((m) => live && setModel(m))
     look()
     const busy = model?.state === 'downloading' || (model?.state === 'installed' && (model.indexed ?? 0) < (model.passages ?? 0))
-    const timer = busy ? window.setInterval(look, 3_000) : undefined
+    const timer = busy ? window.setInterval(whenShown(look), 3_000) : undefined
     return () => {
       live = false
       if (timer) window.clearInterval(timer)

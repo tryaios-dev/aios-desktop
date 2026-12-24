@@ -5,185 +5,73 @@
    Then make new files private (Linux: umask 077) and ask the OS key store once: a key store
    that is missing or stays locked exits with code 5 before anything is written (R3).
 2. Load the desktop profile (forced: the environment cannot switch it), set up logging.
+   Start evidence-writer.exe (IPC-40) in the background, in the backend's kill-on-close job
+   (IPC-50): it starts while the rest of the backend loads (Ready for testing S2).
 3. Back up chats.db and run migrations; restore the backup if one fails.
-4. Bind 127.0.0.1 (port 0 = the OS picks one) and serve the API.
-5. Start evidence-writer.exe (IPC-40) and the pump that sends it the queued evidence.
+4. Bind 127.0.0.1 (port 0 = the OS picks one) and serve the API (``serving``).
+5. Once the writer has started, the pump sends it the queued evidence.
    Start the local AI gateway on its own loopback port (G-01, IPC-02); chat reaches the model
    only through it. Print one READY line with both ports once the servers accept requests.
 6. Exit when the parent (Electron main) is gone, so a crashed app cannot leave the backend
    running (IPC-51). The engine dies with the backend through the Job Object (IPC-50).
 """
 
-import asyncio
-import json
 import os
-import socket
 import sys
-from collections.abc import Callable
+import threading
+import time
+from concurrent.futures import Future
 
 import psutil
-import uvicorn
 
-from aios_backend import linked_config
-from aios_backend.apps.chat.answers import AnswerSource
-from aios_backend.checks import Checks
-from aios_backend.company import CompanyModels
 from aios_backend.config import Profile, Settings, load
-from aios_backend.digests import Digests
-from aios_backend.gateway.app import create_gateway_app
-from aios_backend.linked import LinkedResources
-from aios_backend.main import configure_logging, create_app
-from aios_backend.media.company import CompanyMedia
-from aios_backend.media.fal import FalMedia, MediaSides
-from aios_backend.providers import ProviderRouter
+from aios_backend.engine.job import kill_on_close_job
+from aios_backend.evidence import process as writer_process
+from aios_backend.logging_setup import configure_logging
+from aios_backend.startup_timing import Phases, since_process_start_ms
 from aios_common import keystore, platforms
 from aios_common.handshake import HandshakeError, read_handshake
 from aios_common.logging import get_logger, log_event
-from db import migrate
-from db.session import Database
+from aios_common.platforms import ChildJob
 
 EXIT_BAD_HANDSHAKE = 2
 EXIT_SCHEMA = 4  # chats.db is newer than this build, or its pre-migration copy failed
 EXIT_KEYSTORE = 5  # the OS key store is missing or stays locked: nothing was written (R3)
-PARENT_CHECK_S = 1.0
 
 log = get_logger("api")
 
 
-def bind_loopback(port: int) -> socket.socket:
-    """Bind before announcing the port: nothing else can take it in between."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no other socket may share the port
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-    sock.bind(("127.0.0.1", port))
-    sock.listen(128)
-    return sock
+def start_writer_early(
+    settings: Settings, job: ChildJob
+) -> "Future[writer_process.SupervisedWriter]":
+    """Start the evidence writer in a thread, so it starts while the backend loads (S2)."""
+    starting: Future[writer_process.SupervisedWriter] = Future()
+
+    def run() -> None:
+        try:
+            # Started again if it exits while the backend runs (crash recovery).
+            writer = writer_process.SupervisedWriter(lambda: writer_process.start(settings, job))
+        except BaseException as exc:  # WriterStartError: Health shows the writer as failed
+            starting.set_exception(exc)
+        else:
+            starting.set_result(writer)
+
+    threading.Thread(target=run, name="aios-writer-start", daemon=True).start()
+    return starting
 
 
-def print_ready(port: int, gateway_port: int | None = None) -> None:
-    """The READY line (Process and IPC v1, section 4); ``gateway_port`` once the gateway runs."""
-    payload: dict[str, int] = {"api_port": port}
-    if gateway_port is not None:
-        payload["gateway_port"] = gateway_port
-    sys.stdout.write("READY " + json.dumps(payload) + "\n")
-    sys.stdout.flush()
-
-
-async def watch_parent(parent: psutil.Process, server: uvicorn.Server) -> None:
-    """IPC-51: shut down cleanly (engine stopped, database closed) once the parent is gone.
-    ``is_running()`` also compares the start time, so a reused PID does not count."""
-    while not server.should_exit:
-        await asyncio.sleep(PARENT_CHECK_S)
-        if not parent.is_running():
-            log_event(log, "parent_gone")
-            server.should_exit = True
-
-
-def _company_side(settings: Settings) -> CompanyModels | None:
-    """The Company provider (G-06): the server operator.json names, or else the one company.json
-    names. It follows company.json while running, so a server set up with
-    ``aios-backend company set`` answers without restarting AIOS."""
-    if settings.company_ai or settings.company_file is not None:
-        return CompanyModels(settings)
-    return None
-
-
-async def serve(
-    settings: Settings,
-    db: Database,
-    port: int,
-    on_ready: Callable[..., None] = print_ready,
-    parent: psutil.Process | None = None,
-    answers: AnswerSource | None = None,
-    start_writer: bool = True,
-    local: bool = True,
-) -> None:
-    """``local``: the installed model answers and models download from their origin. The
-    end-to-end tests turn it off, so they never touch the network or need a model."""
-    sock = bind_loopback(port)
-    app = create_app(settings, db, answers, start_writer=start_writer, local=local)
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", log_config=None, access_log=False)
-    )
-    task = asyncio.create_task(server.serve(sockets=[sock]))
-    while not server.started:
-        if task.done():  # start-up failed: no READY line
-            await task
-            return
-        await asyncio.sleep(0.01)
-
-    # G-01: the local model answers through the gateway, its own loopback endpoint inside this
-    # process (IPC-02). Chat gets the provider router; only the router calls the gateway.
-    gateway: uvicorn.Server | None = None
-    gateway_task: asyncio.Task[None] | None = None
-    gateway_port: int | None = None
-    engine_side = app.state.answers
-    company_side = _company_side(settings)
-    resource_side = LinkedResources()  # answers only while a resource is linked
-    # R-7: pictures and videos come from the same company server's media service, and videos also
-    # from a linked video resource (fal.ai), only while it is linked.
-    media_side = MediaSides(
-        CompanyMedia.from_settings(settings) if company_side is not None else None, FalMedia()
-    )
-    if local and answers is None and engine_side is not None:
-        gateway_sock = bind_loopback(0)
-        gateway_port = gateway_sock.getsockname()[1]
-        gateway = uvicorn.Server(
-            uvicorn.Config(
-                create_gateway_app(
-                    engine_side, company_side, media_side, resource_side=resource_side
-                ),
-                host="127.0.0.1",
-                log_config=None,
-                access_log=False,
-                lifespan="off",
-            )
-        )
-        gateway_task = asyncio.create_task(gateway.serve(sockets=[gateway_sock]))
-        while not gateway.started:
-            if gateway_task.done():  # the gateway could not start: no READY line
-                server.should_exit = True
-                await task
-                await gateway_task
-                return
-            await asyncio.sleep(0.01)
-        router = ProviderRouter(
-            engine_side,
-            f"http://127.0.0.1:{gateway_port}",
-            company=company_side,
-            resource=resource_side,
-        )
-        app.state.answers = router
-        # Long documents are read in full in the background, on this computer only.
-        digests = Digests(db, lambda: app.state.answers, app.state.generations)
-        digests.start()
-        # Checks across many files the person agreed to (whole-library spec B12), one file at a
-        # time while no answer is being written.
-        checks = Checks(db, lambda: app.state.answers, app.state.generations)
-        checks.start()
-        # The media app asks the router too: every model request goes through the gateway.
-        app.state.media = router
-
-    if gateway_port is None:
-        on_ready(sock.getsockname()[1])
-    else:
-        on_ready(sock.getsockname()[1], gateway_port)
-    if app.state.masking_warm is not None:
-        # Only now: loading the names model holds Python's lock about a second at a time, and on
-        # a fresh install (the antivirus scanning the new files) READY came only after it, past
-        # Electron's 120 s limit. Only with a cloud model linked: nothing else is masked.
-        app.state.masking_warm(linked_config.any_linked)
-    if parent is not None:
-        watcher = asyncio.create_task(watch_parent(parent, server))
-    await task
-    if gateway is not None and gateway_task is not None:
-        gateway.should_exit = True
-        await gateway_task
-    if parent is not None:
-        watcher.cancel()
+def _stop_early(starting: "Future[writer_process.SupervisedWriter]", job: ChildJob) -> None:
+    """A start that ends here leaves no writer behind."""
+    try:
+        starting.result(timeout=writer_process.START_TIMEOUT_S).stop()
+    except Exception:  # noqa: S110 - it did not start: nothing to stop
+        pass
+    job.close()
 
 
 def main() -> None:
+    began = time.perf_counter()
+    imports_ms = since_process_start_ms()
     try:
         hs = read_handshake()
     except HandshakeError as exc:
@@ -197,6 +85,20 @@ def main() -> None:
         sys.exit(EXIT_KEYSTORE)
     settings = load(Profile.DESKTOP)
     configure_logging(settings)
+    log_event(log, "startup.imports", duration_ms=imports_ms)
+    phases = Phases(began)
+    phases.mark("startup.handshake")  # the handshake, the key store and the settings
+    job = kill_on_close_job()  # the writer dies with the backend (IPC-50)
+    writer_starting = start_writer_early(settings, job)
+
+    # The rest of the backend: about a thousand modules, loaded while the writer starts.
+    import asyncio
+
+    from aios_backend.serving import serve
+    from db import migrate
+    from db.session import Database
+
+    phases.mark("startup.load")
     db = Database(settings)
     try:
         migrate.upgrade(db)  # synchronous, before the event loop starts
@@ -206,12 +108,27 @@ def main() -> None:
         log_event(log, "schema_newer_than_build", error_code="schema_newer_than_build")
         name = exc.backup.name if exc.backup else "none"
         sys.stderr.write(f"backend: chats.db is newer than this build; backup: {name}\n")
+        _stop_early(writer_starting, job)
         sys.exit(EXIT_SCHEMA)
     except migrate.BackupFailed as exc:
         log_event(log, "backup_failed", error_code=str(exc))
         sys.stderr.write("backend: the pre-migration backup failed; nothing was changed\n")
+        _stop_early(writer_starting, job)
         sys.exit(EXIT_SCHEMA)
-    asyncio.run(serve(settings, db, hs.api_port, parent=psutil.Process(os.getppid())))
+    phases.mark("startup.migrate")  # the pre-migration backup and the migrations
+    try:
+        asyncio.run(
+            serve(
+                settings,
+                db,
+                hs.api_port,
+                parent=psutil.Process(os.getppid()),
+                phases=phases,
+                writer_starting=writer_starting,
+            )
+        )
+    finally:
+        job.close()
 
 
 if __name__ == "__main__":

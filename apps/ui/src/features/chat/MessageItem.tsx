@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Check, Copy, FileText, History, MonitorSmartphone, RefreshCw, Square } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -20,7 +20,9 @@ import { DocumentMessage } from '@/features/documents/Cards'
 
 /* A question opens a turn, so it has more room above it than the answer that follows. */
 
-export function UserMessage({ message, highlighted, askedWith }: { message: Message; highlighted?: boolean; /** Names of the documents from My secure knowledge this question was asked with. */ askedWith?: string[] }) {
+/* Both rows are memoised (Ready for testing S5): while an answer is written, only its own row is
+   drawn again. ChatPane passes props that keep their identity between polls. */
+export const UserMessage = memo(function UserMessage({ message, highlighted, askedWith }: { message: Message; highlighted?: boolean; /** Names of the documents from My secure knowledge this question was asked with. */ askedWith?: string[] }) {
   return (
     <div className={cn('group flex flex-col items-end gap-1.5 pt-4 pb-1.5 first:pt-1', highlighted && 'rounded-lg ring-2 ring-green/40 ring-offset-4')} id={`m-${message.id}`}>
       <div className="flex w-full justify-end gap-3">
@@ -55,9 +57,9 @@ export function UserMessage({ message, highlighted, askedWith }: { message: Mess
       )}
     </div>
   )
-}
+})
 
-export function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, onAskAgainWith, highlighted, phase, askedFiles, latestCard = true }: { /** Documents as output: this card is the newest for its document (an older one folds). */ latestCard?: boolean; /** Files in a conversation (F8): the files of the question this answers. */ askedFiles?: MessageFile[]; message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; onContinueLocally: () => void; /** Ask the last question again with these documents only (a source removed). */ onAskAgainWith?: (docIds: string[]) => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
+export const AssistantMessage = memo(function AssistantMessage({ message, modelName, project, isLast, generating, onRegenerate, onContinueLocally, onAskAgainWith, highlighted, phase, askedFiles, latestCard = true }: { /** Documents as output: this card is the newest for its document (an older one folds). */ latestCard?: boolean; /** Files in a conversation (F8): the files of the question this answers. */ askedFiles?: MessageFile[]; message: Message; modelName: string; project: Project; isLast: boolean; generating: boolean; onRegenerate: () => void; /** Carry on from this cut-off answer on this computer. */ onContinueLocally: (messageId: string) => void; /** Ask the last question again with these documents only (a source removed). */ onAskAgainWith?: (docIds: string[]) => void; highlighted?: boolean; phase?: 'loading_engine' | 'preparing' | 'streaming' | null }) {
   const { copied, copy } = useCopy()
   const navigate = useNavigate()
   const [showPrevious, setShowPrevious] = useState(false)
@@ -164,7 +166,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
       {message.status === 'partial' && message.provider === 'company' && isLast && !generating && (
         <div role="status" className="mt-3 flex items-center gap-2 rounded-lg border border-brass/40 bg-brass-soft px-3 py-2 text-sm text-ink">
           <span className="flex-1">The connection dropped before the answer finished. You can carry on from here on this computer.</span>
-          <Button size="sm" variant="primary" onClick={onContinueLocally}>Continue on this computer</Button>
+          <Button size="sm" variant="primary" onClick={() => onContinueLocally(message.id)}>Continue on this computer</Button>
         </div>
       )}
 
@@ -212,7 +214,7 @@ export function AssistantMessage({ message, modelName, project, isLast, generati
       </div>
     </div>
   )
-}
+})
 
 /**
  * The wait before the first word: a single calm line, exactly one line of answer text tall.

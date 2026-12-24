@@ -9,6 +9,7 @@ export const generic: DesktopPlatform = {
   id: "generic",
   shipped: false,
   updates: false,
+  menu: "edit", // a developer's Mac: copy and paste come from the Edit menu
   keyStoreUnavailable: "AIOS could not reach the key store of this computer.",
 
   backendCommand({ repoRoot }) {

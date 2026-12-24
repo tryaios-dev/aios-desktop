@@ -515,3 +515,56 @@ def test_an_ordinary_start_says_nothing_about_catching_up(
     asyncio.run(scenario())
     assert pump.waiting(db) == 0
     assert components.evidence_caught_up_at is None
+
+
+class CountingWriter(FlakyWriter):
+    """Counts how often the pump asks the writer for its status (once per drain)."""
+
+    def __init__(self, inner: HttpWriterClient) -> None:
+        super().__init__(inner)
+        self.asked = 0
+
+    def status(self) -> dict[str, Any]:
+        self.asked += 1
+        return self.inner.status()
+
+
+def test_r1_with_nothing_queued_the_pump_rests_and_wakes_when_an_event_is_queued(
+    db: Database, own_writer: FlakyWriter
+) -> None:
+    """Ready for testing R1: at rest the pump neither reads the store nor calls the writer every
+    second; an event queued by a commit is still sent at once."""
+    counting = CountingWriter(own_writer.inner)
+    pump.drain(db, counting)  # type: ignore[arg-type]
+    counting.asked = 0
+    components = Components()
+
+    async def scenario() -> None:
+        task = asyncio.create_task(pump.run(db, counting, components))  # type: ignore[arg-type]
+        await asyncio.sleep(0.3)  # INTERVAL_S is 0.01 here: a busy pump would ask ~30 times
+        assert counting.asked == 1  # the first look at start-up, then rest
+        await asyncio.to_thread(_record_one, db)  # a request thread commits an event
+        await _until(lambda: pump.waiting(db) == 0)
+        task.cancel()
+
+    asyncio.run(scenario())
+    assert pump.waiting(db) == 0
+    assert counting.asked <= 4  # woken by the commit, sent, then a look that finds nothing
+
+
+def test_r1_a_rolled_back_event_does_not_wake_the_pump(db: Database) -> None:
+    from db import outbox
+
+    woken: list[bool] = []
+    original = pump._waiters.wake
+    pump._waiters.wake = lambda: woken.append(True)  # type: ignore[method-assign]
+    try:
+        with db.session() as session:
+            outbox.record(
+                session, "model_installed", actor="app", body={"model_id": "m", "count": 1}
+            )
+            session.rollback()
+            session.commit()  # nothing left to commit: no event was queued
+    finally:
+        pump._waiters.wake = original  # type: ignore[method-assign]
+    assert woken == []

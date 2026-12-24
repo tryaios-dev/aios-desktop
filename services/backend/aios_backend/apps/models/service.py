@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from aios_backend.apps.models import catalogue, fit, hardware
 from aios_backend.apps.models import repository as repo
-from aios_backend.apps.models.downloads import Downloads, Job
+from aios_backend.apps.models.downloads import ACTIVE, Downloads, Job
 from aios_backend.apps.models.engine import EngineBusy, GpuDevice, LocalEngine
 from aios_backend.apps.models.mirror import ModelMirror
 from aios_backend.apps.models.models import Benchmark, EngineFallback, InstalledModel
@@ -694,11 +694,33 @@ def _load(db: Database, settings: Settings, downloads: Downloads) -> None:
                     report=Reporter(db),
                 )
             )
+        # A part beside a model that is installed can never be used: a new download of that
+        # model is refused (ready for testing R6). Left by an earlier version, it only takes room.
+        for model in repo.installed(session):
+            entry = catalogue.find(model.id)
+            if entry is not None:
+                (settings.models_dir / (entry.file_name + DOWNLOAD_SUFFIX)).unlink(missing_ok=True)
     downloads.loaded = True
+
+
+def _drop_installed(db: Database, downloads: Downloads) -> None:
+    """A paused or failed download whose model was then installed another way (Choose file, the
+    offline package) is removed, with its part: it could never finish (R6)."""
+    stopped = [job for job in downloads.all() if job.status not in (*ACTIVE, "done")]
+    if not stopped:
+        return
+    with db.session() as session:
+        installed = {model.id for model in repo.installed(session)}
+        for job in stopped:
+            if job.entry_id in installed:
+                downloads.cancel(job)
+                repo.delete_download(session, job.entry_id)
+        session.commit()
 
 
 def list_downloads(db: Database, settings: Settings, downloads: Downloads) -> list[DownloadState]:
     _load(db, settings, downloads)
+    _drop_installed(db, downloads)
     return [_download_out(job) for job in downloads.all()]
 
 
