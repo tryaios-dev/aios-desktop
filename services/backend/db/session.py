@@ -1,18 +1,41 @@
 """Engine and sessions for chats.db, and the FastAPI dependencies that hand them out."""
 
 import secrets
+import time
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from aios_backend.config import Settings
 from aios_common.keystore import get_secret, set_secret
+from aios_common.logging import get_logger, log_event
 from db.sqlcipher import DatabaseKeyMissing, create_sqlcipher_engine
 
 KEYSTORE_ENTRY = "db-key"
+# Queries at least this slow are logged, with their duration only (Ready for testing R5): never
+# the statement or its values, which could carry content (SR-07). An index is added only for a
+# query measured here.
+SLOW_QUERY_MS = 100
+
+log = get_logger("db")
+
+
+def time_queries(engine: Engine) -> None:
+    @event.listens_for(engine, "before_cursor_execute")
+    def _began(_conn: Any, _cursor: Any, _sql: Any, _params: Any, context: Any, _many: Any) -> None:
+        context.aios_began = time.perf_counter()
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def _ended(_conn: Any, _cursor: Any, _sql: Any, _params: Any, context: Any, _many: Any) -> None:
+        began = getattr(context, "aios_began", None)
+        if began is None:
+            return
+        ms = round((time.perf_counter() - began) * 1000)
+        if ms >= SLOW_QUERY_MS:
+            log_event(log, "slow_query", duration_ms=ms)
 
 
 class Database:
@@ -46,6 +69,7 @@ class Database:
             self._key()  # fail before SQLite creates an empty chats.db on first connect
             self.settings.chats_db.parent.mkdir(parents=True, exist_ok=True)
             self._engine = create_sqlcipher_engine(self.settings.chats_db, self._key)
+            time_queries(self._engine)
         return self._engine
 
     def session(self) -> Session:
