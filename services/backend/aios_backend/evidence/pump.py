@@ -5,16 +5,20 @@ full event draft to ``evidence_outbox`` in the same transaction; this pump then 
 the writer under its ``event_id`` as intent id. The writer treats a repeated intent id as the same
 event, so a retry after a timeout or a crash can never create a second event. On the writer's
 receipt the row gets its ``seq`` and chain hashes (``evidence_receipts``); until then the event
-shows as pending. The pump runs at start-up, then every second, so whatever is left in the outbox
-when the writer comes back is replayed in order.
+shows as pending. The pump runs at start-up, then as soon as a transaction that queued evidence
+commits; while events wait or the writer is down it looks every second, so whatever is left in the
+outbox when the writer comes back is replayed in order. With nothing queued it rests and looks
+again every ``IDLE_S`` (Ready for testing R1: at rest means at rest).
 """
 
 import asyncio
 import json
+import threading
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import case, func, select
+from sqlalchemy import event as orm_events
 from sqlalchemy.orm import Session
 
 from aios_backend.apps.evidence import service as evidence
@@ -29,11 +33,15 @@ from db.models import EvidenceOutbox
 from db.session import Database
 
 BATCH = 200
-INTERVAL_S = 1.0
+INTERVAL_S = 1.0  # while events wait or the writer does not answer
+IDLE_S = 30.0  # nothing queued: look again after this long, or as soon as an event is queued
 # The writer writes these itself (a continuation on restore); drafts of them are never sent.
 WRITER_ONLY = ("continuation",)
 
 log = get_logger("evidence")
+# One drain at a time in this process: the pump's (in a worker thread, which a cancelled task does
+# not stop) and the shutdown checkpoint's would otherwise mirror the same checkpoint twice.
+_draining = threading.RLock()
 
 
 def _intent(row: EvidenceOutbox) -> dict[str, Any]:
@@ -100,6 +108,11 @@ def _adopt_writer_events(session: Session, writer: WriterClient) -> None:
 def drain(db: Database, writer: WriterClient, batch: int = BATCH) -> int:
     """Send up to ``batch`` pending events; return how many were appended. Raises
     ``WriterUnavailable`` when the writer cannot be reached; nothing is lost then."""
+    with _draining:
+        return _drain(db, writer, batch)
+
+
+def _drain(db: Database, writer: WriterClient, batch: int) -> int:
     with db.session() as session:
         identity = lookups.store_identity(session)
         if identity is None:
@@ -140,11 +153,12 @@ def drain(db: Database, writer: WriterClient, batch: int = BATCH) -> int:
 
 def shutdown_checkpoint(db: Database, writer: WriterClient) -> None:
     """IPC-52: flush what is queued, then have the writer sign the tip."""
-    drain(db, writer)
-    writer.checkpoint()
-    with db.session() as session:
-        _mirror_checkpoints(session, writer)
-        session.commit()
+    with _draining:
+        drain(db, writer)
+        writer.checkpoint()
+        with db.session() as session:
+            _mirror_checkpoints(session, writer)
+            session.commit()
 
 
 def waiting(db: Database, before: datetime | None = None) -> int:
@@ -175,6 +189,56 @@ async def _count(db: Database, before: datetime | None = None) -> int:
 PROCESS_START = utcnow()
 
 
+class _Waiters:
+    """Wakes the running pumps when a transaction that queued evidence commits. A commit can come
+    from any thread (requests run in a thread pool), so each pump's event is set on its own loop."""
+
+    def __init__(self) -> None:
+        self._pumps: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+
+    def add(self) -> asyncio.Event:
+        woken = asyncio.Event()
+        self._pumps.append((asyncio.get_running_loop(), woken))
+        return woken
+
+    def remove(self, woken: asyncio.Event) -> None:
+        self._pumps = [(loop, e) for loop, e in self._pumps if e is not woken]
+
+    def wake(self) -> None:
+        for loop, woken in list(self._pumps):
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(woken.set)
+
+
+_waiters = _Waiters()
+_QUEUED = "aios_evidence_queued"
+
+
+@orm_events.listens_for(Session, "before_flush")
+def _note_queued(session: Session, _ctx: object, _instances: object) -> None:
+    if any(isinstance(obj, EvidenceOutbox) for obj in session.new):
+        session.info[_QUEUED] = True
+
+
+@orm_events.listens_for(Session, "after_commit")
+def _wake_after_commit(session: Session) -> None:
+    if session.info.pop(_QUEUED, False):
+        _waiters.wake()
+
+
+@orm_events.listens_for(Session, "after_rollback")
+def _forget_after_rollback(session: Session) -> None:
+    session.info.pop(_QUEUED, None)
+
+
+async def _rest(woken: asyncio.Event, seconds: float) -> None:
+    try:
+        await asyncio.wait_for(woken.wait(), seconds)
+    except TimeoutError:
+        pass
+    woken.clear()
+
+
 async def run(
     db: Database,
     writer: WriterClient,
@@ -188,11 +252,27 @@ async def run(
     ends by flushing everything it can) set ``components.evidence_caught_up_at`` once they are
     all recorded, so the window can say "Activity recording has caught up". ``left_before``:
     events queued before then count as left from the last run (default: this process's start)."""
+    woken = _waiters.add()
+    try:
+        await _pump(db, writer, components, left_before, woken)
+    finally:
+        _waiters.remove(woken)
+
+
+async def _pump(
+    db: Database,
+    writer: WriterClient,
+    components: Components,
+    left_before: datetime | None,
+    woken: asyncio.Event,
+) -> None:
     backlog = await _count(db, before=left_before or PROCESS_START) > 0
     while True:
+        busy = True  # events still wait, or the writer must be asked again soon
         try:
             sent = await asyncio.to_thread(drain, db, writer)
             components.evidence_writer = ComponentState.OK
+            busy = sent > 0 or backlog
             if backlog and sent < BATCH and await _count(db) == 0:
                 backlog = False
                 components.evidence_caught_up_at = utcnow()
@@ -207,4 +287,9 @@ async def run(
             log_event(log, "pump_error", error_code=type(exc).__name__)
             components.evidence_writer = ComponentState.DEGRADED
             sent = 0
-        await asyncio.sleep(0 if sent >= BATCH else INTERVAL_S)
+        if sent >= BATCH:
+            await asyncio.sleep(0)
+        elif busy:
+            await _rest(woken, INTERVAL_S)
+        else:
+            await _rest(woken, IDLE_S)
