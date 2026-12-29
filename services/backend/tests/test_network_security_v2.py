@@ -51,7 +51,7 @@ from aios_common.platforms.windows_network_logs import (
 )
 from db.session import Database
 
-NOW = datetime(2026, 12, 11, 2, 30, tzinfo=UTC)
+NOW = (datetime.now(UTC) - timedelta(days=1)).replace(hour=2, minute=30, second=0, microsecond=0)
 LAN = "192.168.1.23"
 NET = "198.51.100.9"
 
