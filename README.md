@@ -220,7 +220,7 @@ Dev database: `services/backend/.dev/chats.db` (fixed dev key, throw-away data).
 | `tools/` | Test runner, contract vector generators, catalogue tools, benchmarks, drills, release (SBOM, update feed) |
 | `tests/` | Cross-process suites: the real engine, whisper-server, repository security checks |
 | `licenses/` | Third-party and model licences shipped with the app |
-| `docs/` | [Developer Brief](docs/AIOS-Developer-Brief.md) (start here), ADRs ([docs/adr/](docs/adr/): why each major choice was made), platform layer, GitHub setup, operations, pilot guide, gap log; finished work logs in [docs/archive/](docs/archive/) |
+| `docs/` | [Developer Brief](docs/AIOS-Developer-Brief.md) (start here), ADRs ([docs/adr/](docs/adr/): why each major choice was made), platform layer, [local inference and chat rules](docs/local-inference-and-chat.md), GitHub setup, operations, pilot guide, gap log; finished work logs in [docs/archive/](docs/archive/) |
 
 Rules every change follows: [CLAUDE.md](CLAUDE.md). CI: `.github/workflows/`. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 Security problems: report them privately, as described in [SECURITY.md](SECURITY.md).

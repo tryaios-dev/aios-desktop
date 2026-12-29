@@ -8,6 +8,7 @@
 - [ ] No new import outside the allowed boundaries (import-linter / eslint pass)
 - [ ] New bridge call? Added to `@aios/bridge-contract` with zod validation in main
 - [ ] New dependency? Lock file updated (`uv lock` / `pnpm install`) in this PR
+- [ ] Touches the local model, the prompt or the engine? Checklist from `docs/local-inference-and-chat.md` answered below
 
 ## Security-relevant change? (paths in `.github/CODEOWNERS`)
 - Component:

@@ -74,3 +74,6 @@ TypeScript (eslint, `packages/ts/config`):
   outside `aios_common/platforms/`, `apps/desktop/src/main/platform/` and
   `apps/ui/src/lib/platform.ts`. Guard tests enforce it.
 - Security-relevant paths (see `.github/CODEOWNERS`) need the technical reviewer.
+- Changes to the engine, the prompt or background requests to the local model follow
+  [docs/local-inference-and-chat.md](docs/local-inference-and-chat.md) (stable prompt start,
+  `giving_way`, counted and capped prompt text, measured engine flags).

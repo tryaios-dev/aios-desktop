@@ -46,6 +46,11 @@ with the [README](README.md). The rules below apply to every change.
 
 The full list, with the seven invariants they protect, is in [CLAUDE.md](CLAUDE.md).
 
+**Touching inference or chat?** If your change sends text to the local model, changes what is in the
+prompt, or starts, stops or configures the engine, read
+[docs/local-inference-and-chat.md](docs/local-inference-and-chat.md) first and answer its checklist
+in the pull request. A mistake there makes every message slow and no test fails.
+
 ## Commit messages and pull requests
 
 - Say what changed for the person using AIOS, in plain words: "Models: a display adapter without
