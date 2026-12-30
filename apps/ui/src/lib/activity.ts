@@ -8,6 +8,7 @@ import { CATALOGUE } from '@/data/catalogue'
 import { formatBytes, pluralise } from './format'
 import { sizeWord } from './words'
 import { useExtras } from './extras'
+import { levelLabel, levelRank } from '@/components/ui/chips'
 
 export type ActivityKind = 'questions' | 'knowledge' | 'models' | 'extending' | 'projects' | 'safety' | 'sharing' | 'system'
 
@@ -67,10 +68,12 @@ function modelNameByDigest(digest: string | undefined, installed: InstalledModel
   return m ? `${sizeWord(m.tier)} · ${m.name}` : null
 }
 
-/** Sensitivity labels are written the way the chips show them: Restricted, Internal, Public. */
+/** Sensitivity labels are written the way the chips show them: Sensitive (stored as restricted, Security levels D7), Internal, Public. */
+const CLASS_WORDS: Record<string, string> = { restricted: 'Sensitive', internal: 'Internal', public: 'Public' }
+
 function labelWord(value: unknown): string {
   const v = String(value ?? '')
-  return v ? v.charAt(0).toUpperCase() + v.slice(1) : 'a new one'
+  return CLASS_WORDS[v] ?? (v ? v.charAt(0).toUpperCase() + v.slice(1) : 'a new one')
 }
 
 /**
@@ -260,6 +263,17 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
     }
     case 'knowledge_scope_changed':
       return { ...base, kind: 'knowledge', what: p.auto_use ? 'Let AIOS use a collection automatically again' : 'Left a collection out of automatic use' }
+    case 'knowledge_held':
+      return { ...base, kind: 'knowledge', what: p.reason === 'kept' ? 'Kept a document on this computer' : `A document stays on this computer: ${heldWords(p.reason)}` }
+    case 'knowledge_released':
+      return { ...base, kind: 'knowledge', what: 'Released a document for linked AI models' }
+    case 'knowledge_sent': {
+      const n = (v: unknown) => (typeof v === 'number' ? v : 0)
+      const sent = [n(p.documents) ? pluralise(n(p.documents), 'document') : null, n(p.files) ? pluralise(n(p.files), 'file') : null].filter(Boolean).join(' and ')
+      return { ...base, kind: 'knowledge', what: `Sent parts of ${sent} to a linked AI model, with ${pluralise(n(p.hidden), 'private detail')} hidden` }
+    }
+    case 'names_model_download_started':
+      return { ...base, kind: 'system', what: 'Started the download of the better name finder. It runs on this computer' }
     case 'knowledge_check_started':
       return { ...base, kind: 'knowledge', what: `Started a check of ${pluralise(typeof p.documents === 'number' ? p.documents : 0, 'matching file')}` }
     case 'knowledge_check_ended': {
@@ -281,6 +295,14 @@ export function describeEvent(e: EvidenceEvent, l: ActivityLookups): ActivityLin
     }
     case 'knowledge_saved_edited':
       return { ...base, kind: 'knowledge', what: 'Edited a saved result in your secure knowledge' }
+    case 'knowledge_level_changed': {
+      // Security levels R15: levels and a count, never a name.
+      const docs = typeof p.documents === 'number' ? p.documents : 0
+      const raised = levelRank(String(p.to)) > levelRank(String(p.from))
+      const where = p.scope === 'document' ? 'a document' : `a collection of ${pluralise(docs, 'document')}`
+      const who = p.by === 'aios' ? 'AIOS' : undefined
+      return { ...base, kind: 'knowledge', ...(who ? { who } : {}), what: `${raised ? 'Raised' : 'Lowered'} the security level of ${where} from ${levelLabel(p.from)} to ${levelLabel(p.to)}` }
+    }
     case 'skill_installed': {
       const s = skillOf(p)
       return { ...base, kind: 'extending', what: `Added the skill ${s ? `\u201c${s.name}\u201d` : ''} to your AI. AIOS checked it first`.replace('  ', ' '), about: s?.publisher }
@@ -345,4 +367,11 @@ function maskedCount(payload: Record<string, unknown>): number {
 function cloudName(modelId: unknown): string {
   const id = typeof modelId === 'string' ? modelId : null
   return resourceForModel(useExtras.getState().linkedResources, id)?.name ?? 'the cloud AI model'
+}
+
+/** Why a document stays here, from the reasons in the event ("password-health"). */
+function heldWords(reason: unknown): string {
+  const words = { password: 'a password or key was found', health: 'health details were found', kept: 'you keep it here' }
+  const found = String(reason ?? '').split('-').map((r) => words[r as keyof typeof words]).filter(Boolean)
+  return found.join(', and ') || 'it is held back'
 }

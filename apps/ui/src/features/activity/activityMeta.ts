@@ -80,6 +80,7 @@ export function eventArt(row: Pick<ActivityRow, 'event' | 'line'>): string {
     case 'knowledge_removed':
     case 'knowledge_saved':
     case 'knowledge_saved_edited':
+    case 'knowledge_level_changed':
       return ART.document
     case 'resource_linked':
     case 'resource_unlinked':

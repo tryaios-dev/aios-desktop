@@ -26,6 +26,7 @@ from aios_backend.apps.settings.schemas import (
     MaskingCategory,
     MaskingOut,
     MaskingTermOut,
+    NamesModelOut,
     SettingsOut,
     SupportBundleOut,
     SystemInfo,
@@ -33,6 +34,7 @@ from aios_backend.apps.settings.schemas import (
 )
 from aios_backend.config import APP_VERSION, Settings
 from aios_backend.errors import AppError, not_found
+from aios_backend.privacy import privaite
 from aios_backend.privacy import rules as privacy_rules
 from aios_backend.voice import languages as voice_languages
 from db.base import utcnow
@@ -256,6 +258,25 @@ def masking(session: Session, enabled: bool = True) -> MaskingOut:
         enabled=enabled,
         organisation_hide=list(privacy_rules.ORG_HIDE),
     )
+
+
+def names_model(files: Any) -> NamesModelOut:
+    """The better names model: installed or not, and its download."""
+    if files is None:
+        total = sum(f.size for f in privaite.FILES)
+        return NamesModelOut(
+            state="not_installed", received_bytes=0, total_bytes=total, model=privaite.MODEL
+        )
+    return NamesModelOut(**files.status())
+
+
+def download_names_model(session: Session, files: Any) -> NamesModelOut:
+    """Start the download (pinned files, through the network door), recorded without content."""
+    if files is None:
+        raise AppError("names_model_unavailable", 409)
+    files.start()
+    repo.record_event(session, "names_model_download_started", actor="user", body={})
+    return names_model(files)
 
 
 def _masking_off(stored: str | None) -> set[str]:

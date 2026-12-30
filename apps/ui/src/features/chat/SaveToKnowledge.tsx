@@ -10,6 +10,7 @@ import { Callout, Spinner } from '@/components/ui/feedback'
 import { Checkbox, Field, Input } from '@/components/ui/fields'
 import { Dialog, Tooltip } from '@/components/ui/overlays'
 import { SavedResultDialog } from '@/features/knowledge/SavedResultDialog'
+import { LevelChip, LEVEL_META } from '@/components/ui/chips'
 
 /**
  * Save to my knowledge (My secure knowledge v1.1, sections 07 to 12). The window shows what would be
@@ -234,6 +235,15 @@ export function SaveDialog({ open, onOpenChange, conversationId, messageId }: { 
           <Field label="Title" htmlFor="saved-title">
             <Input id="saved-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           </Field>
+
+          {draft.level && (
+            // Security levels C13, F11: the level the saved result gets, said before it is saved.
+            <p className="flex flex-wrap items-center gap-1.5 text-xs leading-4.5 text-ink-soft">
+              <span>Saved as</span>
+              <LevelChip level={draft.level} size="xs" />
+              <span className="text-ink-50">{LEVEL_META[draft.level].words} It keeps the highest level of what it came from.</span>
+            </p>
+          )}
 
           {!isAnswer && (
             <section className="flex flex-col gap-2" aria-label="Summary">

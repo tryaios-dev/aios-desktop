@@ -15,7 +15,7 @@ for the keyword index (B3, B4).
 import hashlib
 import json
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from aios_backend import retrieval
-from aios_backend.apps.knowledge import passages
+from aios_backend.apps.knowledge import finds, passages
 from aios_backend.apps.knowledge import repository as repo
 from aios_backend.apps.knowledge.schemas import (
     CollectionOut,
@@ -31,12 +31,15 @@ from aios_backend.apps.knowledge.schemas import (
     FolderFileOut,
     FolderPreviewOut,
     KnowledgeDocOut,
+    LevelOut,
+    LevelsOut,
     LibraryProgressOut,
     SavedOriginOut,
     SearchModelOut,
 )
 from aios_backend.errors import AppError, not_found
-from aios_backend.library import catalogue, meaning, reader
+from aios_backend.library import catalogue, levels, meaning, reader
+from aios_backend.privacy import documents
 from db.models import KnowledgeDoc, SavedResult
 
 ONE_BY_ONE = "Added one by one"
@@ -66,8 +69,15 @@ def _origin(saved: SavedResult | None) -> SavedOriginOut | None:
     )
 
 
-def _out(doc: KnowledgeDoc, saved: SavedResult | None = None) -> KnowledgeDocOut:
+def _out(
+    doc: KnowledgeDoc,
+    saved: SavedResult | None = None,
+    collection_level: str | None = None,
+    counts: dict[str, int] | None = None,
+) -> KnowledgeDocOut:
     return KnowledgeDocOut(
+        level=levels.effective(collection_level, doc.level),
+        own_level=levels.known(doc.level) if doc.level else None,
         id=doc.id,
         name=doc.name,
         kind=doc.kind,
@@ -83,6 +93,7 @@ def _out(doc: KnowledgeDoc, saved: SavedResult | None = None) -> KnowledgeDocOut
         doc_date=catalogue.as_utc(doc.doc_date),
         version=doc.version,
         saved=_origin(saved),
+        private=finds.private_out(doc, counts) if doc.status == READY else None,
         **_reading(doc),
     )
 
@@ -261,7 +272,8 @@ def _added(session: Session, results: list[tuple[KnowledgeDoc, bool]]) -> list[K
                 "size_bytes": sum(d.size_bytes for d in new),
             },
         )
-    return [_out(d) for d, _ in results]
+    by_collection = levels.collection_levels(session)
+    return [_out(d, None, by_collection.get(d.collection)) for d, _ in results]
 
 
 def _add_many(
@@ -292,7 +304,12 @@ def _checked(path_text: str) -> Path:
 
 def list_docs(session: Session) -> list[KnowledgeDocOut]:
     saved = repo.saved_by_doc(session)
-    return [_out(d, saved.get(d.id)) for d in repo.all_docs(session)]
+    by_collection = levels.collection_levels(session)
+    counts = repo.find_counts(session)
+    return [
+        _out(d, saved.get(d.id), by_collection.get(d.collection), counts.get(d.id))
+        for d in repo.all_docs(session)
+    ]
 
 
 def add_files(
@@ -353,7 +370,7 @@ def retry(session: Session, doc_id: str, read_now: bool = True) -> KnowledgeDocO
     elif doc.data:
         doc.status, doc.problem = WAITING, None
     session.flush()
-    return _out(doc)
+    return _out(doc, None, levels.collection_level(session, doc.collection))
 
 
 def doc_text(session: Session, doc_id: str) -> DocTextOut:
@@ -365,7 +382,13 @@ def remove(session: Session, doc_id: str) -> None:
     doc = _doc(session, doc_id)
     # Evidence takes plain codes only: "Web page" is recorded as "web-page".
     kind = doc.kind.lower().replace(" ", "-")
+    collection = doc.collection
+    levels.keep_for_answers(session, doc_id)
     repo.delete(session, doc)
+    if repo.count_in(session, collection) == 0:
+        # Security levels C3, B3: an emptied collection goes back to SECRET, so a new one of the
+        # same name starts at SECRET. Whether Auto uses it stays as the person set it.
+        repo.set_collection_level(session, collection, None)
     repo.record_event(
         session, "knowledge_removed", actor="user", body={"doc_id": doc_id, "kind": kind}
     )
@@ -375,16 +398,27 @@ def collections(session: Session) -> list[CollectionOut]:
     """Every collection, how many files it has, and whether Auto may use it (R11)."""
     scopes = repo.scopes(session)
     summaries = repo.collection_summaries(session)
-    return [
-        CollectionOut(
-            name=name,
-            documents=count,
-            ready=ready,
-            auto_use=scopes.get(name, True),
-            summary=summaries.get(name),
+    by_collection = levels.collection_levels(session)
+    counts = repo.linked_counts(session, documents.version())
+    out = []
+    for name, count, ready in repo.collections(session):
+        own = by_collection.get(name, levels.DEFAULT)
+        level = levels.effective(own)
+        out.append(
+            CollectionOut(
+                name=name,
+                documents=count,
+                ready=ready,
+                auto_use=scopes.get(name, True),
+                summary=summaries.get(name),
+                level=level,
+                own_level=own,
+                set_by_organisation=level != own,
+                stay_here=counts.get(name, (0, 0))[0],
+                checking=counts.get(name, (0, 0))[1],
+            )
         )
-        for name, count, ready in repo.collections(session)
-    ]
+    return out
 
 
 def set_auto_use(session: Session, name: str, auto_use: bool) -> list[CollectionOut]:
@@ -393,6 +427,141 @@ def set_auto_use(session: Session, name: str, auto_use: bool) -> list[Collection
     repo.set_scope(session, name, auto_use)
     repo.record_event(session, "knowledge_scope_changed", actor="user", body={"auto_use": auto_use})
     return collections(session)
+
+
+def set_linked(
+    session: Session, doc_id: str, released: bool | None, kept: bool | None
+) -> KnowledgeDocOut:
+    return _one(session, finds.set_linked(session, doc_id, released, kept))
+
+
+def _one(session: Session, doc: KnowledgeDoc) -> KnowledgeDocOut:
+    level = levels.collection_level(session, doc.collection)
+    counts = repo.find_counts(session, doc.id).get(doc.id)
+    return _out(doc, repo.saved_result(session, doc.id), level, counts)
+
+
+# ------------------------------------------------------------------ security levels (v1.0)
+def levels_out() -> LevelsOut:
+    """The five levels for the picker (F1, F13, C19)."""
+    return LevelsOut(
+        levels=[LevelOut.model_validate(lv) for lv in levels.levels_out()],
+        lowest=levels.floor(),
+    )
+
+
+def _checked_level(level: str) -> None:
+    if not levels.choosable(level):  # R14, C19, T11, T15: by the window or a direct call
+        raise AppError("level_not_allowed", 409)
+
+
+def _changed(session: Session, scope: str, before: str, after: str, documents: int) -> None:
+    """Recorded without content (R15, F14): two levels and a count, never a name."""
+    if before == after:
+        return
+    repo.record_event(
+        session,
+        "knowledge_level_changed",
+        actor="user",
+        body={"scope": scope, "from": before, "to": after, "documents": documents, "by": "user"},
+    )
+
+
+def _follow_up(session: Session, docs: list[KnowledgeDoc]) -> None:
+    """Documents were raised: saved results made from them follow them up, never down (B10, R10),
+    and the releases of all of them end."""
+    now = levels.of_docs(session, [d.id for d in docs])
+    all_raised = list(docs)
+    for _ in range(3):  # a saved result can itself be the source of another one
+        raised: list[KnowledgeDoc] = []
+        for saved in repo.saved_made_from(session, list(now)):
+            sources = [lv for i, lv in now.items() if i in _sources_of(session, saved.id)]
+            wanted = levels.highest(sources)
+            # Its own level, not the one that counts: that one may be the collection's, for now.
+            if wanted is not None and (
+                saved.level is None or levels.rank(wanted) > levels.rank(saved.level)
+            ):
+                saved.level, saved.level_by = wanted, "aios"
+                raised.append(saved)
+        if not raised:
+            break
+        session.flush()
+        all_raised += raised
+        now = levels.of_docs(session, [d.id for d in raised])
+    _unrelease(session, all_raised)
+
+
+def _unrelease(session: Session, docs: list[KnowledgeDoc]) -> None:
+    """A release was given for the level a document had: raised to one that stays here, it is held
+    back again, and lowering it later asks for a new release."""
+    level = levels.of_docs(session, [d.id for d in docs])
+    for doc in docs:
+        if doc.released and not levels.needs_door(level[doc.id]):
+            finds.set_linked(session, doc.id, released=False, kept=None)
+
+
+def _sources_of(session: Session, saved_id: str) -> set[str]:
+    return {r.doc_id for r in repo.saved_sources(session, saved_id) if r.doc_id}
+
+
+def set_collection_level(
+    session: Session, name: str, level: str, confirmed: bool, remove_own: Sequence[str] = ()
+) -> list[CollectionOut]:
+    """A collection's level (F2, F3, B12). Raising takes effect at once for every document in
+    it; lowering needs the window's confirmation (R12). A document keeps its own level, also one
+    the collection now reaches: it counts again when the collection is lowered. Only the person
+    removes one, document by document (``remove_own``), and that is confirmed too."""
+    _checked_level(level)
+    docs = list(repo.collection_docs(session, name))
+    if not docs:
+        raise not_found("collection")
+    before = levels.effective(levels.collection_level(session, name))
+    after = levels.effective(level)
+    removed = [d for d in docs if d.id in set(remove_own)]
+    if len(removed) != len(set(remove_own)):
+        raise not_found("document")
+    if (levels.lowered(before, after) or removed) and not confirmed:
+        raise AppError("confirmation_required", 409)
+    was = levels.of_docs(session, [d.id for d in removed])
+    repo.set_collection_level(session, name, None if level == levels.DEFAULT else level)
+    for doc in removed:
+        doc.level, doc.level_by = None, None
+    if levels.rank(after) > levels.rank(before):
+        _follow_up(session, docs)
+    if levels.TOP_SECRET in (before, after, *was.values()):
+        repo.drop_collection_summary(session, name)  # B15: written again without TOP SECRET
+    _changed(session, "collection", before, after, len(docs))
+    for doc_level in was.values():
+        if levels.lowered(doc_level, after):
+            _changed(session, "document", doc_level, after, 1)
+    session.flush()
+    return collections(session)
+
+
+def set_doc_level(
+    session: Session, doc_id: str, level: str | None, confirmed: bool
+) -> KnowledgeDocOut:
+    """Raise one document above its collection, or put it back with Same as the collection
+    (F5, R13: never below its collection). A lowering needs the window's confirmation."""
+    doc = _doc(session, doc_id)
+    collection_level = levels.collection_level(session, doc.collection)
+    if level is not None:
+        _checked_level(level)
+        if levels.rank(level) < levels.rank(collection_level):
+            raise AppError("below_collection", 409)
+    before = levels.effective(collection_level, doc.level)
+    after = levels.effective(collection_level, level)
+    if levels.lowered(before, after) and not confirmed:
+        raise AppError("confirmation_required", 409)
+    doc.level, doc.level_by = level, ("person" if level is not None else None)
+    session.flush()
+    if levels.rank(after) > levels.rank(before):
+        _follow_up(session, [doc])
+    if levels.TOP_SECRET in (before, after):
+        repo.drop_collection_summary(session, doc.collection)  # C4, B15
+    _changed(session, "document", before, after, 1)
+    session.flush()
+    return _one(session, doc)
 
 
 def search_model(session: Session, files: Any) -> SearchModelOut:

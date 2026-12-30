@@ -1,0 +1,69 @@
+NOTICE
+
+This model is a fine-tune of microsoft/Multilingual-MiniLM-L12-H384 (revision
+6e8c1ec6b4ec4e3fc6eb7d2cd834fcd582b61daf), released by Microsoft under the MIT
+License reproduced at the end of this file. The tokenizer is the XLM-R
+SentencePiece tokenizer shipped with that model.
+
+It was trained on the datasets below, all of which allow commercial use. Changes
+made to them: conversion to character spans and to the 15 entity types of this
+model, documents cut to at most 1,500 characters, random lower or upper casing
+of some documents, removal of documents that overlap any evaluation set, and for
+MultiCoNER removal of the sentences in which an earlier checkpoint found a
+person the dataset left unannotated. No dataset is redistributed here.
+
+Dataset (revision)                                   License       Attribution
+nvidia/Nemotron-PII (b70ffaf)                        CC BY 4.0     NVIDIA
+ai4privacy/pii-masking-openpii-1m (ecfdc54)          CC BY 4.0     Ai4Privacy / Ai Suisse SA,
+                                                                   https://huggingface.co/datasets/ai4privacy/pii-masking-openpii-1m
+gretelai/gretel-pii-masking-en-v1 (e06eb14)          Apache 2.0    Gretel.ai
+gretelai/synthetic_pii_finance_multilingual (7b844d1) Apache 2.0   Gretel.ai
+joelniklaus/mapa (bbb2a01)                           CC BY 4.0     MAPA project
+MultiCoNER v2 (4be2d62)                              CC BY 4.0     Fetahu et al., Amazon
+NewsEye subset of HIPE-2022 (hipe-eval/HIPE-2022-data@147f5bc)
+                                                     CC BY 4.0     NewsEye project, HIPE-2022 organisers
+  (HIPE-2022 as a whole is CC BY-NC-SA 4.0; its README lists the NewsEye
+  subset, the only one used, under CC BY 4.0.)
+Europeana Newspapers NER (6bf838d)                   CC0           Europeana Newspapers
+LeNER-Br (peluz/lener-br@4999cb7)                    MIT           Luz de Araujo et al.
+SmartData (DFKI-SLT/smartdata-corpus@bce87b6)        CC BY 4.0     DFKI
+MEDDOCAN (PlanTL-GOB-ES/SPACCC_MEDDOCAN@783a6df)     CC BY 4.0     Plan TL, Barcelona Supercomputing Center
+NERDE (Gpaiva/NERDE@3a0ac32)                         CC BY 4.0     NERDE authors (Gpaiva)
+SEI (gvic-unb/ner-brazilian-sei-v1@ad4b408)          CC BY 4.0     gvic-unb
+InLegalNER (OpenNyAI; mirror AjayMukundS/Indian_Legal_NER_Dataset@84f8b45)
+                                                     MIT           OpenNyAI
+Broad Twitter Corpus (GateNLP)                       CC BY 4.0     Derczynski, Bontcheva, Roberts
+WNUT-17 Emerging Entities (leondz/emerging_entities_17)
+                                                     CC BY 4.0     Derczynski et al.
+
+Used for checkpoint selection only (not trained on): GermEval 2014 dev
+(CC BY 4.0), and the dev splits of the datasets above.
+
+License texts: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/legalcode ,
+CC0 https://creativecommons.org/publicdomain/zero/1.0/legalcode ,
+Apache 2.0 https://www.apache.org/licenses/LICENSE-2.0 .
+
+-------------------------------------------------------------------------------
+microsoft/Multilingual-MiniLM-L12-H384
+
+The MIT License (MIT)
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

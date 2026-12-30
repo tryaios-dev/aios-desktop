@@ -21,6 +21,7 @@ import type {
   SavedDraft as LiveSavedDraft,
   SavedResult as LiveSavedResult,
   SavedSummary as LiveSavedSummary,
+  SecurityLevel,
   Settings as LiveSettings,
 } from "@aios/bridge-contract";
 import type { Conversation, EvidenceEvent, Message, Project } from "@/lib/types";
@@ -196,6 +197,9 @@ const state = {
   knowledge: [] as LiveKnowledgeDoc[],
   /** Collections left out of automatic use (whole-library spec R11). */
   offCollections: new Set<string>(),
+  // Security levels (v1.0): a collection's level and a document's own level; none is SECRET.
+  collectionLevels: new Map<string, SecurityLevel>(),
+  docLevels: new Map<string, SecurityLevel>(),
   /** Saved results (v1.1): the preview keeps them in memory, with the documents they are. */
   saved: new Map<string, LiveSavedResult>(),
   skills: [] as LiveInstalledSkill[],
@@ -449,14 +453,32 @@ function simCollections() {
   const names = [...new Set(state.knowledge.map((d) => d.collection))].sort();
   return names.map((name) => {
     const docs = state.knowledge.filter((d) => d.collection === name);
+    const level = state.collectionLevels.get(name) ?? "secret";
     return {
       name,
       documents: docs.length,
       ready: docs.filter((d) => d.status === "ready").length,
       auto_use: !state.offCollections.has(name),
       summary: null,
+      stay_here: 0,
+      checking: 0,
+      level,
+      own_level: level,
+      set_by_organisation: false,
     };
   });
+}
+
+// Security levels as the backend has them (library/levels.py): the door of Document masking is not
+// in this build, so RESTRICTED and GENERAL RELEASE cannot be chosen (C19).
+const SIM_LEVELS: SecurityLevel[] = ["top_secret", "secret", "confidential", "restricted", "general_release"];
+const simRank = (level: SecurityLevel) => SIM_LEVELS.length - 1 - SIM_LEVELS.indexOf(level);
+const simChoosable = (level: SecurityLevel) => level !== "restricted" && level !== "general_release";
+
+function simDocLevel(d: { id: string; collection: string }): { level: SecurityLevel; own_level: SecurityLevel | null } {
+  const collection = state.collectionLevels.get(d.collection) ?? "secret";
+  const own = state.docLevels.get(d.id) ?? null;
+  return { level: own && simRank(own) > simRank(collection) ? own : collection, own_level: own };
 }
 
 function simAdd(path: string, collection: string): LiveKnowledgeDoc {
@@ -810,6 +832,8 @@ export const simBridge: AiosBridge = {
       simMasking.categories = simMasking.categories.map((c) => (c.id in categories && !c.locked ? { ...c, on: categories[c.id] } : c));
       return { ...simMasking };
     },
+    namesModel: async () => ({ state: "not_installed" as const, received_bytes: 0, total_bytes: 135_185_195, model: "privaite-pii-minilm-int8" }),
+    downloadNamesModel: async () => fail("names_model_unavailable"),
     maskingTerms: async () => [...simTerms],
     addMaskingTerm: async (workspaceId: string, term: string, kind: "hide" | "allow") => {
       const row = { id: `term-${simTerms.length + 1}-${Date.now()}`, workspace_id: workspaceId, term, kind, created_at: new Date().toISOString() };
@@ -1044,6 +1068,7 @@ export const simBridge: AiosBridge = {
     stop: async () => fail("not_generating"),
     maskingPreview: async () => ({ applies: false, messages: [], details: [], hidden: 0, sent: 0, counts: {}, password: false }),
     maskingChoice: async () => undefined,
+    maskingCopy: async () => undefined,
     maskingRecord: async () => fail("masking_record_not_found"),
     // Checks across many files need the local model and the library: the desktop app only.
     startCheck: async () => fail("no_check_offered"),
@@ -1142,7 +1167,7 @@ export const simBridge: AiosBridge = {
     },
   },
   knowledge: {
-    list: async () => [...state.knowledge].reverse(),
+    list: async () => [...state.knowledge].reverse().map((d) => ({ ...d, ...simDocLevel(d) })),
     // A browser cannot open the system dialog for the backend, so the preview offers sample files.
     chooseFiles: async () => SIM_FILES.map((f) => `${SIM_FOLDER}/${f}`),
     chooseFolder: async () => SIM_FOLDER,
@@ -1188,6 +1213,48 @@ export const simBridge: AiosBridge = {
       if (autoUse) state.offCollections.delete(name);
       else state.offCollections.add(name);
       return simCollections();
+    },
+    // Finding private details needs the desktop app.
+    privateDetails: async (id) => ({ doc_id: id, total: 0, finds: [] }),
+    correctDetail: async () => fail("private_details_unavailable"),
+    setLinkedDocument: async () => fail("private_details_unavailable"),
+    levels: async () => ({
+      levels: SIM_LEVELS.map((level) => ({
+        level,
+        label: level.replace("_", " ").toUpperCase(),
+        words: "",
+        choosable: simChoosable(level),
+        why_not: simChoosable(level) ? null : "Private details are found in the desktop app only.",
+      })),
+      lowest: null,
+    }),
+    setCollectionLevel: async (name, level, confirmed, removeOwn = []) => {
+      if (!simChoosable(level)) fail("level_not_allowed");
+      const before = state.collectionLevels.get(name) ?? "secret";
+      if ((simRank(level) < simRank(before) || removeOwn.length) && !confirmed) fail("confirmation_required");
+      state.collectionLevels.set(name, level);
+      for (const id of removeOwn) state.docLevels.delete(id);
+      // R15: levels and a count, no names.
+      if (level !== before)
+        record("knowledge_level_changed", {
+          actor: "user",
+          payload: { scope: "collection", from: before, to: level, documents: state.knowledge.filter((x) => x.collection === name).length, by: "user" },
+        });
+      return simCollections();
+    },
+    setDocLevel: async (id, level, confirmed) => {
+      const doc = state.knowledge.find((d) => d.id === id) ?? fail("document_not_found");
+      const collection = state.collectionLevels.get(doc.collection) ?? "secret";
+      if (level && !simChoosable(level)) fail("level_not_allowed");
+      if (level && simRank(level) < simRank(collection)) fail("below_collection");
+      const before = simDocLevel(doc).level;
+      const after = level && simRank(level) > simRank(collection) ? level : collection;
+      if (simRank(after) < simRank(before) && !confirmed) fail("confirmation_required");
+      if (level) state.docLevels.set(id, level);
+      else state.docLevels.delete(id);
+      if (after !== before)
+        record("knowledge_level_changed", { actor: "user", payload: { scope: "document", from: before, to: after, documents: 1, by: "user" } });
+      return { ...doc, ...simDocLevel(doc) };
     },
     savedDraft: async (conversationId, messageId) => simSavedDraft(conversationId, messageId),
     save: async (input) => {

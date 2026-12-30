@@ -506,6 +506,12 @@ def wait(client: TestClient, until: Callable[[dict], bool]) -> dict:
         time.sleep(0.02)
 
 
+def just_now() -> datetime:
+    """For what goes through the app: it runs on the real clock and drops what is older than
+    KEEP_DAYS, so events at the fixed NOW would go missing two weeks later."""
+    return datetime.now(UTC) - timedelta(minutes=5)
+
+
 def idle(state: dict) -> bool:
     return state["running"] is None and state["admin"]["busy"] is None
 
@@ -543,13 +549,14 @@ def test_r2_one_approval_then_the_logs_are_read_with_each_check(
 ) -> None:
     client.post("/skills/network-security")
     wait(client, lambda s: s["last_check"] is not None)
+    at = just_now()
     logs.reading = LogReading(
         tuple(
-            FailedSignIn(NOW + timedelta(seconds=i), 3, LAN, "KALI", "local_network", False)
+            FailedSignIn(at + timedelta(seconds=i), 3, LAN, "KALI", "local_network", False)
             for i in range(12)
         ),
-        (Contact(NOW, UPDATER.path, "updater.exe", "203.0.113.7", 443, "internet"),),
-        (Lookup(NOW, UPDATER.path, "updater.exe", "updates.example", ("203.0.113.7",)),),
+        (Contact(at, UPDATER.path, "updater.exe", "203.0.113.7", 443, "internet"),),
+        (Lookup(at, UPDATER.path, "updater.exe", "updates.example", ("203.0.113.7",)),),
         {"sign_ins": "12", "activity_log": "300"},
         (LogUnchecked("activity_log", "not_on"),),
     )

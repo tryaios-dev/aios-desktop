@@ -149,6 +149,21 @@ def points_at_library(question: str) -> bool:
     return bool(_MINE.search(respelled(question)))
 
 
+# "How many documents do I have?", "what is in my library": what the person has, without "my
+# documents". Not "how many documents do I have to bring".
+_HAVE = re.compile(
+    r"\b(?:(?:i|we)\s+have|(?:do|did)\s+(?:i|we)\s+have|have\s+(?:i|we)\s+got)\b(?!\s+to\b)"
+    r"|\b(?:ho|abbiamo)\b|\bhaben?\s+(?:ich|wir)\b"
+    r"|\b(?:my|our|the|mia|nostra|meine[rn]?|unsere[rn]?)\s+(?:library|libreria|bibliothek)\b",
+    _I,
+)
+
+
+def about_own(question: str) -> bool:
+    """The question is about what the person has, not about documents in general."""
+    return points_at_library(question) or bool(_HAVE.search(respelled(question)))
+
+
 # "How many documents are in my secure knowledge?", "kitne documents hain": a count, which code
 # answers from the catalogue (R7), never the AI.
 _COUNT = re.compile(

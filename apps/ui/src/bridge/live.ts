@@ -59,6 +59,7 @@ const MESSAGES: Record<string, string> = {
     "AIOS could not read that skill file. It needs a name, a line saying what it does and an instruction.",
   no_check_offered: "This answer has no check of every file to start.",
   not_from_documents: "This answer was not written from your documents.",
+  names_model_unavailable: "The names model can be downloaded in the desktop app only.",
   search_model_unavailable: "The search model can be downloaded in the desktop app only.",
   local_model_only: "Your documents are used only with the AI on this computer. Move this conversation to this computer first.",
   document_not_found: "A document you chose is no longer in My secure knowledge. Choose it again.",
@@ -87,6 +88,10 @@ const MESSAGES: Record<string, string> = {
   model_not_found: "That AI model is not installed.",
   catalogue_entry_not_found: "That AI model is not in the list.",
   confirmation_required: "This needs your confirmation first.",
+  // Security levels (v1.0)
+  level_not_allowed: "That security level cannot be chosen here.",
+  below_collection: "A document is never below its collection. To lower documents, lower the collection.",
+  collection_not_found: "That collection is no longer in My secure knowledge.",
   company_provider_disabled: "The company server is not available on this installation.",
   no_model: "No AI model is installed yet. Add one in AI models.",
   model_missing: "No installed AI model can answer. Add one in AI models.",
@@ -105,6 +110,14 @@ const MESSAGES: Record<string, string> = {
   resource_model_not_listed: "This API key doesn't give access to the AI model. Check your account with the provider.",
   resource_key_unreadable: "The key store of this computer can't be used right now.",
   masking_failed: "AIOS could not check this message, so it did not send it. Nothing left this computer.",
+  prepare_again:
+    "Something changed since you checked what would be sent, so AIOS picked the parts again. Nothing was sent.",
+  search_names_hidden:
+    "These search results are about something this conversation hides, so AIOS did not send them. Nothing was sent.",
+  prepare_expired:
+    "Ten minutes passed since you checked what would be sent, so AIOS picked the parts again. Nothing was sent.",
+  private_details_unavailable: "Private details are found in the desktop app only.",
+  value_not_in_document: "Those words are not in this document. Copy them exactly as they are written.",
   masking_value_locked: "Passwords and keys are always hidden and cannot be sent.",
   masking_category_locked: "This one is always hidden.",
   masking_term_exists: "That is already on the list.",
@@ -411,6 +424,9 @@ export function toKnowledgeDoc(d: LiveKnowledgeDoc): KnowledgeDoc {
     parts_read: d.parts_read ?? undefined,
     parts: d.parts ?? undefined,
     saved: d.saved ?? undefined,
+    private: d.private ?? undefined,
+    level: d.level ?? undefined,
+    own_level: d.own_level ?? null,
   };
 }
 

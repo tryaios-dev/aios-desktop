@@ -6,6 +6,7 @@ import {
   Id,
   KnowledgeCollection,
   KnowledgeCollectionInfo,
+  KnowledgeDetails,
   KnowledgeDoc,
   KnowledgePaths,
   LibraryProgress,
@@ -14,6 +15,8 @@ import {
   SavedPatch,
   SavedResult,
   SearchModel,
+  SecurityLevel,
+  SecurityLevels,
 } from "@aios/bridge-contract";
 import type { Handler } from "./index.js";
 
@@ -74,6 +77,43 @@ export const knowledgeHandlers: Record<string, Handler> = {
       await b.client.request("PUT", "/knowledge/collections/auto", {
         name: z.string().min(1).max(260).parse(name),
         auto_use: z.boolean().parse(autoUse),
+      }),
+    ),
+  // Document masking: each document's private details, and whether it is held back.
+  "knowledge.privateDetails": async (b, id) =>
+    KnowledgeDetails.parse(await b.client.request("GET", `${doc(id)}/private`)),
+  "knowledge.correctDetail": async (b, id, value, hidden) =>
+    KnowledgeDetails.parse(
+      await b.client.request("PUT", `${doc(id)}/private`, {
+        value: z.string().min(1).max(2000).parse(value),
+        hidden: z.boolean().nullable().parse(hidden),
+      }),
+    ),
+  "knowledge.setLinkedDocument": async (b, id, change) =>
+    KnowledgeDoc.parse(
+      await b.client.request(
+        "PUT",
+        `${doc(id)}/linked`,
+        z.object({ released: z.boolean().optional(), kept: z.boolean().optional() }).strict().parse(change),
+      ),
+    ),
+  // Security levels (v1.0): raising takes effect at once; a lowering is refused by the backend
+  // without the confirmation the window sets after it asked (R12).
+  "knowledge.levels": async (b) => SecurityLevels.parse(await b.client.request("GET", "/knowledge/levels")),
+  "knowledge.setCollectionLevel": async (b, name, level, confirmed, removeOwn) =>
+    z.array(KnowledgeCollectionInfo).parse(
+      await b.client.request("PUT", "/knowledge/collections/level", {
+        name: z.string().min(1).max(260).parse(name),
+        level: SecurityLevel.parse(level),
+        confirmed: z.boolean().optional().parse(confirmed) ?? false,
+        remove_own: z.array(Id).optional().parse(removeOwn) ?? [],
+      }),
+    ),
+  "knowledge.setDocLevel": async (b, id, level, confirmed) =>
+    KnowledgeDoc.parse(
+      await b.client.request("PUT", `/knowledge/documents/${encodeURIComponent(Id.parse(id))}/level`, {
+        level: SecurityLevel.nullable().parse(level),
+        confirmed: z.boolean().optional().parse(confirmed) ?? false,
       }),
     ),
   // Save to my knowledge (v1.1). The summary is written by the local AI in the backend (R13).

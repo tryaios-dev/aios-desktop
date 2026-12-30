@@ -39,6 +39,7 @@ from aios_backend.apps.chat.schemas import (
 from aios_backend.config import Settings
 from aios_backend.errors import AppError, not_found
 from aios_backend.library import answers as library_answers
+from aios_backend.library import levels
 from aios_backend.runtime import STOP_WAIT_SECONDS, Generation, Generations
 from aios_common.logging import get_logger, log_event
 from db.models import Conversation, Document, DocumentVersion, Message
@@ -69,6 +70,9 @@ class Material:
     # title and version.
     from_document: dict[str, Any] | None = None
     details_hidden: int = 0
+    # Security levels B11, R9: the highest level of the library material (documents, answers
+    # from documents in the conversation, an earlier document); None when it holds none.
+    level: str | None = None
 
 
 # ------------------------------------------------------------------ helpers
@@ -303,6 +307,7 @@ def _material(
         if step is not None and step.note:
             notes.append(step.note)
     out.notes = "\n\n".join(notes) or None
+    out.level = _material_level(session, history, out)
     count = chat.token_counter(answers, provider, info.model_id)
     reserve = count(out.notes or "") + 1500
     out.history = chat._fit_history(
@@ -310,6 +315,31 @@ def _material(
     )
     out.text = "\n".join([out.notes or "", *(m["content"] for m in out.history)])
     return out
+
+
+def _material_level(session: Session, history: list[Message], out: Material) -> str | None:
+    """The level of what a document is written from (B11, R9): the library documents it reads,
+    the answers from documents in the conversation, and an earlier document it is written from.
+    None when none of it comes from My secure knowledge."""
+    found: list[str | None] = [levels.of_answer(session, m) for m in history]
+    if out.doc_ids:
+        found.append(levels.of_sources(session, out.doc_ids))
+    if out.from_document:
+        source = session.get(Document, str(out.from_document.get("id")))
+        found.append(levels.of_document(session, source) if source is not None else None)
+    return levels.highest(found)
+
+
+def _raise_material(document: Document, material: Material) -> None:
+    """Material read for a later part raises the document's level; it never lowers it."""
+    kept = _json(document.material, {})
+    if not isinstance(kept, dict):
+        kept = {}
+    level = levels.highest([kept.get("level"), material.level])
+    ids = list(dict.fromkeys([*(kept.get("doc_ids") or []), *material.doc_ids]))
+    if level != kept.get("level") or ids != (kept.get("doc_ids") or []):
+        kept["level"], kept["doc_ids"] = level, ids
+        document.material = json.dumps(kept)
 
 
 # ------------------------------------------------------------------ requests to the model
@@ -559,6 +589,8 @@ def plan(
                     )[:20],
                     "from_document": material.from_document,
                 },
+                "level": material.level,
+                "doc_ids": material.doc_ids,
             }
         ),
         allowed=provider == "resource" and body.allowed,
@@ -973,6 +1005,7 @@ def _write(
             session, answers, conv, job.info, job.provider, chosen, document.request
         )
         sources = _merge_sources(_json(earlier.sources if earlier else None, []), material.sources)
+        _raise_material(document, material)
         figures: list[dict[str, str]] = []
         total = len(items)
         # Up to four slides a request (B10); the small model of this computer runs four together.

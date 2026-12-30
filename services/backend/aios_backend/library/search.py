@@ -7,23 +7,27 @@ it; files used for the previous answer get a small boost, not a lock (C10). Of c
 of one document only the newest is used, unless the question names another (C2). Collections
 left out of automatic use, and a question kept to one collection, are applied before the search
 (R11). Only documents that are Ready are searched; the coverage says how many others there are
-(C1, C8, F8).
+(C1, C8, F8). Security levels are checked before the search too (Security levels spec R4, R5,
+B5): Auto never finds a TOP SECRET document, and another model's search gets only what
+``levels.allows`` gives it. Their titles and passages never reach the request.
 
 A question becomes an FTS5 query of quoted words only, so no question can break it (C12).
 Everything happens on this computer, inside the encrypted chats.db; nothing is logged.
 """
 
+import functools
+import json
 import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select, text
+from sqlalchemy import false, func, select, text
 from sqlalchemy.orm import Session
 
 from aios_backend import retrieval
-from aios_backend.library import catalogue, meaning
+from aios_backend.library import catalogue, levels, meaning
 from aios_backend.library.kinds import is_follow_up
 from db.models import KnowledgeDoc, KnowledgePassage, KnowledgeScope
 
@@ -61,6 +65,7 @@ STEM_MIN = 4  # a stem keeps at least this many letters
 STEMMED_FROM = 5  # shorter words are searched as they are ("days", "plan")
 
 
+@functools.lru_cache(maxsize=1 << 16)  # called for each word of every file name, every question
 def light_stem(word: str) -> str:
     """A word without its ending, the same for its singular and plural in English, Italian and
     German ("contracts" and "contract", "contratti" and "contratto", "Verträge" and
@@ -142,15 +147,27 @@ class Found:
 
 @dataclass(frozen=True)
 class Scope:
-    """What automatic use may search (R11): collections left out, or one collection only."""
+    """What automatic use may search (R11): collections left out, or one collection only; and
+    documents its level keeps out (Security levels R4, R5): whole collections in ``off``, and
+    documents raised above their collection in ``off_docs``."""
 
     off: frozenset[str] = frozenset()
     only: str | None = None
+    # Only these documents: the ones that may go to a linked model (``library.door``).
+    among: frozenset[str] | None = None
+    off_docs: frozenset[str] = frozenset()
+    # Collections out only because of their level (R5): not even named in a list or a count.
+    unlisted: frozenset[str] = frozenset()
 
     def allows(self, collection: str) -> bool:
+        if collection in self.unlisted:
+            return False
         if self.only is not None:
             return collection == self.only
         return collection not in self.off
+
+    def allows_doc(self, doc_id: str, collection: str) -> bool:
+        return self.allows(collection) and doc_id not in self.off_docs
 
 
 @dataclass(frozen=True)
@@ -189,11 +206,38 @@ class Result:
         return bool(wanted & meaning_tops)
 
 
-def scope(session: Session, only: str | None = None) -> Scope:
+def scope(session: Session, only: str | None = None, route: str = levels.AUTO) -> Scope:
+    """What a search for ``route`` may look in: Auto leaves out collections left out of
+    automatic use and TOP SECRET (R5); another model's search leaves out every level
+    ``levels.allows`` refuses it (R4)."""
     off = session.scalars(
         select(KnowledgeScope.collection).where(KnowledgeScope.auto_use.is_(False))
     ).all()
-    return Scope(off=frozenset(off), only=only)
+    by_level, docs = levels.hidden(session, route)
+    return Scope(off=frozenset(off) | by_level, only=only, off_docs=docs, unlisted=by_level)
+
+
+def listable(session: Session) -> Scope:
+    """What a list or a count of the library may name (R5): everything but TOP SECRET."""
+    by_level, docs = levels.hidden(session, levels.AUTO)
+    return Scope(off=by_level, off_docs=docs, unlisted=by_level)
+
+
+def _in_scope(stmt, where: Scope):  # type: ignore[no-untyped-def]
+    """``stmt`` kept to the documents ``where`` allows. A question kept to one collection
+    searches it even when it is left out of Auto (R11), never when its level keeps it out."""
+    if where.only is not None:
+        stmt = stmt.where(KnowledgeDoc.collection == where.only)
+        if where.only in where.unlisted:
+            stmt = stmt.where(false())
+    elif where.off:
+        stmt = stmt.where(KnowledgeDoc.collection.not_in(where.off))
+    if where.off_docs:
+        stmt = stmt.where(KnowledgeDoc.id.not_in(where.off_docs))
+    if where.among is not None:
+        among = text("knowledge_docs.id IN (SELECT value FROM json_each(:among))")
+        stmt = stmt.where(among.bindparams(among=json.dumps(sorted(where.among))))
+    return stmt
 
 
 def _doc_columns() -> tuple:  # type: ignore[type-arg]
@@ -218,20 +262,12 @@ def catalogue_docs(session: Session, where: Scope, ready_only: bool = True) -> l
     stmt = select(*_doc_columns())
     if ready_only:
         stmt = stmt.where(KnowledgeDoc.status == "ready")
-    if where.only is not None:
-        stmt = stmt.where(KnowledgeDoc.collection == where.only)
-    elif where.off:
-        stmt = stmt.where(KnowledgeDoc.collection.not_in(where.off))
-    return [_doc(r) for r in session.execute(stmt).all()]
+    return [_doc(r) for r in session.execute(_in_scope(stmt, where)).all()]
 
 
 def coverage(session: Session, where: Scope) -> Coverage:
     stmt = select(KnowledgeDoc.status, func.count()).group_by(KnowledgeDoc.status)
-    if where.only is not None:
-        stmt = stmt.where(KnowledgeDoc.collection == where.only)
-    elif where.off:
-        stmt = stmt.where(KnowledgeDoc.collection.not_in(where.off))
-    counts = {status: int(n) for status, n in session.execute(stmt).all()}
+    counts = {status: int(n) for status, n in session.execute(_in_scope(stmt, where)).all()}
     return Coverage(
         total=sum(counts.values()),
         ready=counts.get("ready", 0),
@@ -316,15 +352,16 @@ def with_same_stems(stems: Iterable[str]) -> set[str]:
 
 def _kind_words(words: Iterable[str]) -> set[str]:
     """The kinds of document among words, also inside German compounds ("liefervertrag")."""
-    out = set()
-    for w in words:
-        if w in _KIND_OF:
-            out.add(_KIND_OF[w])
-            continue
-        for known, kind in _KIND_OF.items():
-            if len(known) >= 6 and w.endswith(known):
-                out.add(kind)
-    return out
+    return set().union(*map(_kinds_of, words))
+
+
+# Remembered: every planner run calls it for each word of every file name (measured: 78% of a
+# question's planning time in a library of 20,000 documents).
+@functools.lru_cache(maxsize=1 << 16)
+def _kinds_of(word: str) -> frozenset[str]:
+    if word in _KIND_OF:
+        return frozenset({_KIND_OF[word]})
+    return frozenset(k for known, k in _KIND_OF.items() if len(known) >= 6 and word.endswith(known))
 
 
 def named_scored(session: Session, question: str, where: Scope) -> list[tuple[float, Doc]]:
@@ -404,9 +441,17 @@ def keyword(
     if where.only is not None:
         clauses.append("d.collection = :only")
         params["only"] = where.only
-    for i, name in enumerate(sorted(where.off)):
+        if where.only in where.unlisted:
+            return []
+    for i, name in enumerate(sorted(where.off if where.only is None else ())):
         clauses.append(f"d.collection != :off{i}")
         params[f"off{i}"] = name
+    if where.among is not None:
+        clauses.append("d.id IN (SELECT value FROM json_each(:among))")
+        params["among"] = json.dumps(sorted(where.among))
+    for i, doc_id in enumerate(sorted(where.off_docs)):
+        clauses.append(f"d.id != :offdoc{i}")
+        params[f"offdoc{i}"] = doc_id
     if doc_ids is not None:
         if not doc_ids:
             return []
@@ -532,17 +577,19 @@ def merge(*rankings: Sequence[Found]) -> list[Found]:
     return [first[pid] for pid in order]
 
 
-def newest_only(session: Session, found: Sequence[Found], keep: Iterable[str] = ()) -> list[Found]:
+def newest_only(
+    session: Session, found: Sequence[Found], keep: Iterable[str] = (), where: Scope | None = None
+) -> list[Found]:
     """Of copies and versions of one document, only passages of the newest (C2), unless the
-    question named that copy (``keep``)."""
+    question named that copy (``keep``). The newest is the newest the search may have (a newer
+    TOP SECRET copy does not hide an older one, and is not found itself)."""
     groups = {f.doc.group_key for f in found if f.doc.group_key}
     if not groups:
         return list(found)
-    rows = session.execute(
-        select(*_doc_columns()).where(
-            KnowledgeDoc.group_key.in_(groups), KnowledgeDoc.status == "ready"
-        )
-    ).all()
+    stmt = select(*_doc_columns()).where(
+        KnowledgeDoc.group_key.in_(groups), KnowledgeDoc.status == "ready"
+    )
+    rows = session.execute(_in_scope(stmt, where) if where is not None else stmt).all()
     newest: dict[str, Doc] = {}
     for doc in (_doc(r) for r in rows):
         key = doc.group_key or doc.id
@@ -670,7 +717,7 @@ def search(
             rankings.append(near)
     if not rankings:
         return result
-    merged = newest_only(session, merge(*rankings), keep=only or ())
+    merged = newest_only(session, merge(*rankings), keep=only or (), where=where)
     result.found = boosted(merged, earlier_docs)
     return result
 

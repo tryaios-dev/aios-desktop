@@ -16,8 +16,10 @@ from db.models import (
     EvidenceOutbox,
     KnowledgeCheck,
     KnowledgeDoc,
+    KnowledgePassage,
     LinkedModelPrice,
     LinkedResource,
+    MaskingPart,
     MaskingRecord,
     MaskingValue,
     Message,
@@ -276,6 +278,40 @@ def masking_records(session: Session, message_ids: list[str]) -> list[MaskingRec
     return list(
         session.scalars(select(MaskingRecord).where(MaskingRecord.message_id.in_(message_ids)))
     )
+
+
+def masking_parts(session: Session, message_ids: list[str]) -> list[MaskingPart]:
+    """The parts of documents and files as a linked model received them, in order."""
+    if not message_ids:
+        return []
+    return list(
+        session.scalars(
+            select(MaskingPart)
+            .where(MaskingPart.message_id.in_(message_ids))
+            .order_by(MaskingPart.message_id, MaskingPart.n)
+        )
+    )
+
+
+def set_masking_parts(session: Session, message_id: str, rows: list[MaskingPart]) -> None:
+    session.execute(delete_(MaskingPart).where(MaskingPart.message_id == message_id))
+    session.add_all(rows)
+    session.flush()
+
+
+def passage_sizes(session: Session, doc_ids: list[str]) -> list[tuple[int, int]]:
+    """(passage id, characters) of these documents, in reading order, document by document."""
+    rows = session.execute(
+        select(KnowledgePassage.id, func.length(KnowledgePassage.text), KnowledgePassage.doc_id)
+        .where(KnowledgePassage.doc_id.in_(doc_ids))
+        .order_by(KnowledgePassage.seq)
+    ).all()
+    order = {doc_id: n for n, doc_id in enumerate(doc_ids)}
+    return [(int(i), int(size)) for i, size, _ in sorted(rows, key=lambda r: order[r[2]])]
+
+
+def passages_there(session: Session, ids: list[int]) -> set[int]:
+    return set(session.scalars(select(KnowledgePassage.id).where(KnowledgePassage.id.in_(ids))))
 
 
 def searches_since(session: Session, service: str, since: datetime) -> int:

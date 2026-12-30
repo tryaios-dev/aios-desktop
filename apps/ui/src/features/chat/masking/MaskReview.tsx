@@ -3,7 +3,7 @@ import type { MaskDetail, MaskPreview } from '@aios/bridge-contract'
 import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/button'
 import { Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from '@/components/ui/overlays'
-import { MaskText } from './MaskText'
+import { MaskText, PartLabel } from './MaskText'
 import { kindOf } from './words'
 
 /** What the person picks for one detail. */
@@ -89,6 +89,12 @@ export function MaskReview({
               <div key={i}>
                 {move && <div className="label-mono mb-1">{m.role === 'user' ? 'You' : 'Answer'}</div>}
                 <MaskText segments={m.segments} onHide={onHide} />
+              </div>
+            ))}
+            {preview.parts?.map((p) => (
+              <div key={p.label}>
+                <PartLabel part={p} />
+                <MaskText segments={p.segments} onHide={onHide} />
               </div>
             ))}
           </div>

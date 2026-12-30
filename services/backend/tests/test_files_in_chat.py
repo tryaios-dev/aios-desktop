@@ -648,9 +648,10 @@ def test_t18_an_answer_written_from_a_file_stays_behind_on_another_model(
     p.write_text(NOTICE, "utf-8")
     conv = conversation(client)
     file_id = add(client, conv, p)["files"][0]["id"]
-    ask(client, conv, "What is the notice period?", [file_id])
-    model.text = "Spring is green."
+    text, model.text = model.text, "Spring is green."
     ask(client, conv, "Write a short poem about spring.", [])
+    model.text = text
+    ask(client, conv, "What is the notice period?", [file_id])
     with db.session() as s:
         row = s.get(Conversation, conv)
         assert row is not None

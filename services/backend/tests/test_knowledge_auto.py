@@ -366,9 +366,11 @@ def test_r3_answers_from_documents_stay_behind_when_the_model_changes(
     app_client: TestClient, library: dict[str, str], db: Database, model: FakeAnswers
 ) -> None:
     conv = conversation(app_client)
-    ask(app_client, conv, "What does the contract say about the notice period?")
-    model.text = "Spring is green."  # an answer that used no documents
+    # Before it, an answer that used no documents (one after it may repeat it, and stays too).
+    text, model.text = model.text, "Spring is green."
     ask(app_client, conv, "Write a short poem about spring.")
+    model.text = text
+    ask(app_client, conv, "What does the contract say about the notice period?")
     with db.session() as s:
         row = s.get(Conversation, conv)
         assert row is not None
@@ -552,6 +554,14 @@ def test_c9_the_summary_of_a_long_document_has_it_read_in_full(
 def test_r3_the_person_can_add_an_answer_from_documents(
     app_client: TestClient, library: dict[str, str], db: Database, model: FakeAnswers
 ) -> None:
+    # Security levels R11: only an answer at CONFIDENTIAL or below may go to the company server, so
+    # the library is lowered first (asked and confirmed, R12). A SECRET answer stays behind.
+    for c in app_client.get("/knowledge/collections").json():
+        lowered = app_client.put(
+            "/knowledge/collections/level",
+            json={"name": c["name"], "level": "confidential", "confirmed": True},
+        )
+        assert lowered.status_code == 200
     conv = conversation(app_client)
     answer = ask(app_client, conv, "What does the contract say about the notice period?")
     resp = app_client.put(
@@ -567,9 +577,10 @@ def test_r3_the_person_can_add_an_answer_from_documents(
     assert any("ninety days" in m["content"] for m in moved)  # sent because the person said so
     # a message that is not from documents cannot be "added"
     model.text = "Hello."
-    plain = app_client.post(f"/conversations/{conv}/messages", json={"text": "Hi"}).json()
+    other = conversation(app_client)
+    plain = app_client.post(f"/conversations/{other}/messages", json={"text": "Hi"}).json()
     refused = app_client.put(
-        f"/conversations/{conv}/messages/{plain['assistant']['id']}/added", json={"added": True}
+        f"/conversations/{other}/messages/{plain['assistant']['id']}/added", json={"added": True}
     )
     assert refused.status_code == 409
 
@@ -632,9 +643,10 @@ def test_t15_a_summary_made_from_document_answers_is_not_sent_to_another_model(
     from db.models import Summary
 
     conv = conversation(app_client)
-    answer = ask(app_client, conv, "What does the contract say about the notice period?")
-    model.text = "Spring is green."
+    text, model.text = model.text, "Spring is green."
     ask(app_client, conv, "Write a short poem about spring.")
+    model.text = text
+    answer = ask(app_client, conv, "What does the contract say about the notice period?")
     with db.session() as s:
         row = s.get(Conversation, conv)
         assert row is not None

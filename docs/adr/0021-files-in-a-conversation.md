@@ -2,6 +2,9 @@
 
 **Status:** proposed · **Date:** 2026-12-15
 
+Changed by [ADR 0023](0023-documents-to-linked-models.md): with D1, files can go to a linked model,
+masked and after Allow once.
+
 **Context.** Until now a file could be used in a conversation only after it had been added to
 My secure knowledge. The spec "Files in a conversation v1.0" (F1–F14, R1–R14, B1–B14, C1–C20,
 T1–T18) lets a person add a file straight into a conversation with the + button, a drop or a
@@ -33,7 +36,7 @@ ADR 0020, but that number is already taken by network security v2, so this is 00
   notebooks. It refuses key and password files by their name, files that are not text, and Office
   files that would unpack to more than 500 MB. The library reads and refuses the same kinds
   (section 03, R6, R14).
-- **Local only until D1 is approved.** On any model other than the AI on this computer, nothing of
+- **Local only until D1 is approved.** (Changed by ADR 0023.) On any model other than the AI on this computer, nothing of
   a file is sent. The line under the answer says so ("Not sent: files are used with the AI on this
   computer only") and offers Answer on this computer (C9). Allow once with files, masking of file
   text, Review and the cost count (F12, F13, R5, B11, T8–T10, T16) are built once D1 is approved;

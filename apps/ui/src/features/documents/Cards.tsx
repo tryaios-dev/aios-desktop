@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { resourceForModel, type Conversation, type Message } from '@/lib/types'
 import { modelLabelById } from '@/lib/words'
 import { formatCost } from '@/data/resources'
-import { Badge, ProviderBadge } from '@/components/ui/chips'
+import { Badge, LevelChip, ProviderBadge } from '@/components/ui/chips'
 import { Button, IconButton } from '@/components/ui/button'
 import { Callout, Progress } from '@/components/ui/feedback'
 import { ConfirmDialog, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger } from '@/components/ui/overlays'
@@ -585,6 +585,8 @@ export function DocumentCard({ doc, version }: { doc: WrittenDocument; version?:
               {doc.title}
             </span>
             <VersionMenu doc={doc} shown={shown} onOpen={(n) => open(doc.conversation_id, doc.id, n)} open={versions} onOpenChange={setVersions} />
+            {/* Security levels F11: the level of what it was written from, the highest one (R9). */}
+            {doc.level && <LevelChip level={doc.level} size="xs" />}
             {unfinished && (
               <Badge tone="brass" icon={<CircleDashed />}>
                 Not finished

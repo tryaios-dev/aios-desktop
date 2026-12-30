@@ -130,7 +130,8 @@ async function save(
   const input = DocumentSaveInput.parse(raw);
   const target = DocumentSaveTarget.parse(await b.client.request("GET", targetUrl));
   if (!target.file_types.includes(input.file_type)) throw new Error("unsupported_type");
-  if (target.restricted && !input.confirmed) throw new Error("confirmation_required");
+  // A Sensitive project (C19), and material at CONFIDENTIAL or above (Security levels F12, B11).
+  if ((target.restricted || target.asks_first) && !input.confirmed) throw new Error("confirmation_required");
   const chosen = await chooseTarget(target.file_name, target.file_types, input.file_type);
   if (!chosen) return null;
   if (chosen.type === "pdf" && !input.html) throw new Error("pdf_required");

@@ -37,6 +37,7 @@ from aios_backend.apps.documents.schemas import (
     WorkbookOut,
 )
 from aios_backend.errors import AppError, not_found
+from aios_backend.library import levels
 from aios_backend.office import blocks, excel, pdf, props, slides, word, words
 from db.models import Conversation, Document, DocumentVersion, Message
 
@@ -183,6 +184,7 @@ def document_out(
         provider=document.provider,
         model_id=document.model_id,
         from_knowledge=document.from_knowledge,
+        level=levels.of_document(session, document),
         from_document=_from_document(notes.get("from_document") or planned.get("from_document")),
         plan_details_hidden=int(planned.get("details_hidden") or 0),
         plan_library_documents=int(planned.get("library_documents") or 0),
@@ -295,6 +297,12 @@ def _restricted(conv: Conversation | None) -> bool:
     return conv is not None and conv.classification_effective == "restricted"
 
 
+def _asks_first(conv: Conversation | None, level: str | None) -> bool:
+    """Save as and Save a copy ask first in a Sensitive project (C19) and for material at
+    CONFIDENTIAL or above (Security levels F12, B11)."""
+    return _restricted(conv) or levels.asks_before_copy(level)
+
+
 def _path(raw: str, extension: str) -> Path:
     path = Path(raw)
     if not path.is_absolute() or path.is_dir() or not path.parent.is_dir():
@@ -401,10 +409,13 @@ def save_target(session: Session, document_id: str) -> SaveTargetOut:
     conv = repo.conversation(session, document.conversation_id)
     version = repo.version(session, document.id, document.version)
     text = markdown(_sections(version))
+    level = levels.of_document(session, document)
     return SaveTargetOut(
         file_name=props.safe_file_name(document.title, "docx").rsplit(".", 1)[0],
         file_types=_types_for(document.kind, text),
         restricted=_restricted(conv),
+        level=level,
+        asks_first=_asks_first(conv, level),
     )
 
 
@@ -412,7 +423,7 @@ def save_copy(session: Session, document_id: str, body: SaveCopyIn) -> SavedOut:
     """Save a copy of a document (F8, F11: any version)."""
     document = _document(session, document_id)
     conv = repo.conversation(session, document.conversation_id)
-    if _restricted(conv) and not body.confirmed:
+    if _asks_first(conv, levels.of_document(session, document)) and not body.confirmed:
         raise AppError("confirmation_required", 400)
     number = body.version or document.version
     version = repo.version(session, document.id, number)
@@ -500,10 +511,13 @@ def answer_target(session: Session, message_id: str) -> SaveTargetOut:
     the conversation, cleaned for a file name; Excel only with a table or a chart."""
     answer, conv = _answer(session, message_id)
     title = blocks.first_heading(blocks.read(answer.content)) or conv.title
+    level = levels.of_answer(session, answer)
     return SaveTargetOut(
         file_name=props.safe_file_name(title, "docx").rsplit(".", 1)[0],
         file_types=_types_for("document", answer.content),
         restricted=_restricted(conv),
+        level=level,
+        asks_first=_asks_first(conv, level),
     )
 
 
@@ -511,7 +525,7 @@ def save_answer(session: Session, message_id: str, body: SaveCopyIn) -> SavedOut
     """Save as (F1, D3): the file straight from the answer as it is shown, with the details put
     back (C9: the answer is kept that way). No AI is used and nothing is sent (R2)."""
     answer, conv = _answer(session, message_id)
-    if _restricted(conv) and not body.confirmed:
+    if _asks_first(conv, levels.of_answer(session, answer)) and not body.confirmed:
         raise AppError("confirmation_required", 400)
     if body.file_type not in _types_for("document", answer.content):
         raise AppError("unsupported_type", 409)

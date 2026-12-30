@@ -68,7 +68,7 @@ export function ClassPicker({ value, onChange, current }: { value: Classificatio
 /* ---------------- Create project ---------------- */
 
 /**
- * Asks for a name. The sensitivity label is shown with its default (Restricted)
+ * Asks for a name. The sensitivity label is shown with its default (Sensitive)
  * so nobody is surprised by it later, and can be changed in place.
  */
 export function CreateProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -141,7 +141,7 @@ export function CreateProjectDialog({ open, onOpenChange }: { open: boolean; onO
           {missing ? <FieldError>Give the project a name first.</FieldError> : <Hint>You can rename it at any time.</Hint>}
         </div>
 
-        {/* Decision D7: a new project asks for a name only. It is Restricted unless the person opens this. */}
+        {/* Decision D7: a new project asks for a name only. It is Sensitive unless the person opens this. */}
         <div className="flex flex-col">
           <button
             type="button"

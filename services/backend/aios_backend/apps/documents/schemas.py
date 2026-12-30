@@ -114,6 +114,8 @@ class DocumentOut(BaseModel):
     provider: str | None = None
     model_id: str | None = None
     from_knowledge: bool = False
+    # Security levels F11: the level of its material (None: nothing from My secure knowledge).
+    level: str | None = None
     from_document: FromDocumentOut | None = None
     # What the plan was made with, before anything is written (F4): details hidden, library
     # documents read.
@@ -204,3 +206,7 @@ class SaveTargetOut(BaseModel):
     file_name: str
     file_types: list[FileType]
     restricted: bool  # C19: ask the person to confirm first
+    # Security levels F12, B11: the level of the material (None: nothing from My secure
+    # knowledge), and whether the window asks before writing the file.
+    level: str | None = None
+    asks_first: bool = False

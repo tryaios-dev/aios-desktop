@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from aios_backend import linked_config
 from aios_backend.apps.attachments import repository as repo
 from aios_backend.apps.attachments.schemas import (
     AddChatFilesOut,
@@ -20,9 +21,12 @@ from aios_backend.apps.attachments.schemas import (
     RefusedFileOut,
 )
 from aios_backend.errors import AppError, not_found
-from aios_backend.library import reader
+from aios_backend.library import door, reader
+from aios_common.logging import get_logger, log_event
 from db.models import ChatFile, Conversation
 from db.session import Database
+
+log = get_logger("files")
 
 READING, READY, FAILED = "reading", "ready", "failed"
 MAX_FILES = 10  # files in use at once in a conversation (Build details)
@@ -171,6 +175,17 @@ def read_one(file: ChatFile) -> None:
     file.status, file.problem = READY, None
 
 
+def _find_details(session: Session, file: ChatFile) -> None:
+    """Its private details, before a linked model could be asked about it (Document masking B19).
+    The file is Ready already. If this fails, it is tried again when the file would be sent."""
+    try:
+        door.file_finds(file)
+        session.commit()
+    except Exception:  # the names model could not run
+        session.rollback()
+        log_event(log, "file_not_checked")
+
+
 def read_waiting(db: Database) -> int:
     """Read every file that is waiting, one at a time, each in its own transaction (B6)."""
     done = 0
@@ -179,9 +194,12 @@ def read_waiting(db: Database) -> int:
             batch = list(repo.waiting(session, limit=1))
             if not batch:
                 return done
-            read_one(batch[0])
+            file = batch[0]
+            read_one(file)
             session.commit()
             done += 1
+            if file.status == READY and linked_config.any_linked():
+                _find_details(session, file)
 
 
 def remove(session: Session, conversation_id: str, file_id: str) -> None:

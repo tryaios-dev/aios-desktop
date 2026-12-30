@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, Trash2, X } from 'lucide-react'
+import { AlertTriangle, BookmarkCheck, LockKeyhole, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, ShieldCheck, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
 import { Art, ArtTile } from '@/components/ui/art'
 import { cn } from '@/lib/cn'
 import { knowledgeTotals } from '@/lib/extras'
+import type { KnowledgeCollectionInfo, SecurityLevels } from '@aios/bridge-contract'
 import type { KnowledgeDoc } from '@/lib/types'
 import { READABLE_KINDS } from '@/data/knowledge'
 import { formatDate, formatDateTime, pluralise, relativeTime } from '@/lib/format'
@@ -17,9 +18,12 @@ import { Highlight } from '@/features/search/highlight'
 import { DrawnCheck, Reveal } from '@/features/settings/shared'
 import { FileTile } from './KnowledgeArt'
 import { DROPPED, LOOSE, SAVED_COLLECTION, SAVED_KIND, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { LinkedStatus, PrivateLine } from './PrivateDetails'
 import { SavedResultDialog } from './SavedResultDialog'
 import { api } from '@/lib/api'
 import { Switch } from '@/components/ui/fields'
+import { LevelChip, type SecurityLevel } from '@/components/ui/chips'
+import { autoAgainLine, CollectionLevel, collectionLevelOf, DocLevelDialog, LEVEL_LINES, levelLeaves, RedundantLevel, useSecurityLevels } from './Levels'
 
 /** Everything, one kind of document, or the ones AIOS could not read. */
 export type LibraryFilter = 'all' | 'failed' | `kind:${string}`
@@ -60,24 +64,41 @@ const sum = (docs: KnowledgeDoc[]) => docs.reduce((n, d) => n + d.size_bytes, 0)
  */
 export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, onAddFiles, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: LibraryProps) {
   const totals = useMemo(() => knowledgeTotals(docs), [docs])
-  // Collections left out of automatic use (whole-library spec R11): asked again when the list changes.
+  // Collections left out of automatic use (whole-library spec R11), and their security level
+  // (Security levels F1): asked again when the list or a level changes.
   const [autoUse, setAutoUse] = useState<Record<string, boolean>>({})
-  const collectionKey = useMemo(() => [...new Set(docs.map((d) => d.collection))].sort().join('\n'), [docs])
+  const [infos, setInfos] = useState<Record<string, KnowledgeCollectionInfo>>({})
+  const collectionKey = useMemo(() => [...new Set(docs.map((d) => `${d.collection}\t${d.level ?? ''}`))].sort().join('\n'), [docs])
+  const took = (list: KnowledgeCollectionInfo[]) => {
+    setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+    setInfos(Object.fromEntries(list.map((c) => [c.name, c])))
+  }
   useEffect(() => {
     let live = true
     void api.knowledge.collections().then((list) => {
-      if (live) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+      if (live) took(list)
     })
     return () => {
       live = false
     }
-  }, [collectionKey])
+    // docs: a document released, kept or checked changes its collection's counts.
+  }, [collectionKey, docs])
+  // Documents become usable one by one as each is checked (Document masking C10): asked again
+  // while any is still to be checked. Each answer brings new documents, which asks once more.
+  const levels = useSecurityLevels()
+  const checking = Object.values(infos).some((c) => c.level && levelLeaves(levels, c.level) && (c.checking ?? 0) > 0)
+  useEffect(() => {
+    if (!checking) return
+    const timer = setTimeout(() => void api.knowledge.refresh(), 3000)
+    return () => clearTimeout(timer)
+  }, [checking, infos])
   const changeAutoUse = async (name: string, on: boolean) => {
     setAutoUse((now) => ({ ...now, [name]: on }))
     const list = await api.knowledge.setAutoUse(name, on)
-    if (list) setAutoUse(Object.fromEntries(list.map((c) => [c.name, c.auto_use])))
+    if (list) took(list)
     else setAutoUse((now) => ({ ...now, [name]: !on }))
   }
+  const reloadCollections = () => void api.knowledge.collections().then(took)
   const kinds = useMemo(() => {
     const counts = new Map<string, number>()
     for (const d of docs) counts.set(d.kind, (counts.get(d.kind) ?? 0) + 1)
@@ -197,7 +218,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
             {groups
               .filter((g) => g.shown.length)
               .map((group, i) => (
-                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
+                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} info={infos[group.name]} levels={levels} onLevel={reloadCollections} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
               ))}
           </div>
         )}
@@ -300,7 +321,7 @@ function Summary({ totals, docs, run, onAddFiles, onShowFailed }: { totals: Retu
       <dl className="grid grid-cols-1 divide-y divide-line-soft border-t border-line-soft bg-paper-raised @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
         <Fact label="The copies">Encrypted, on this computer</Fact>
         <Fact label="Your originals">Still where they were, unchanged</Fact>
-        <Fact label="Your AI uses them">When a question needs them, on this computer</Fact>
+        <Fact label="Your AI uses them">When a question needs them. A linked AI model only when you allow it</Fact>
       </dl>
     </section>
   )
@@ -398,11 +419,23 @@ interface RowActions {
   onRetry: (doc: KnowledgeDoc) => void
 }
 
-function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void } & RowActions) {
+function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, info, levels, onLevel, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void; /** Its security level (Security levels F1). */ info?: KnowledgeCollectionInfo; levels: SecurityLevels; onLevel: () => void } & RowActions) {
   // A folder that has only now been added fades in; one that was here already does not.
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
   const where = group.origin === null ? null : isPath(group.origin) ? group.origin : group.origin === DROPPED ? 'Dragged in' : null
+  const level: SecurityLevel = collectionLevelOf(info, group.all)
+  // F4: a TOP SECRET collection locks Auto. The switch shows off and cannot be pressed.
+  const topSecret = level === 'top_secret'
+  // F4, C1: once it leaves TOP SECRET, say so when Auto is on again (only for a change the
+  // backend reported, not the first load).
+  const before = useRef(info?.level)
+  const [again, setAgain] = useState<string | null>(null)
+  useEffect(() => {
+    if (!info?.level || before.current === info.level) return
+    setAgain(autoAgainLine(before.current, info.level, autoUse))
+    before.current = info.level
+  }, [info?.level, autoUse])
   return (
     <section aria-label={group.name} className={cn('flex flex-col gap-2', arrived && 'animate-fade')}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-1">
@@ -411,16 +444,31 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
           <span className="truncate">{group.name}</span>
         </h3>
         <span className="text-sm leading-5 tabular text-ink-50">{narrowed ? `${group.shown.length} of ${group.all.length}` : `${pluralise(group.all.length, 'document')} · ${sizeWords(sum(group.all))}`}</span>
-        <label className="inline-flex items-center gap-1.5 text-xs leading-4.5 text-ink-soft" title="Auto: AIOS may use this collection when a question needs it. Chosen files still work either way.">
-          <Switch checked={autoUse} onCheckedChange={onAutoUse} aria-label={`Use ${group.name} automatically`} />
-          {autoUse ? 'Used by Auto' : 'Left out of Auto'}
+        <label className="inline-flex items-center gap-1.5 text-xs leading-4.5 text-ink-soft" title={topSecret ? LEVEL_LINES.topSecretAuto : 'Auto: AIOS may use this collection when a question needs it. Chosen files still work either way.'}>
+          <Switch checked={autoUse && !topSecret} disabled={topSecret} onCheckedChange={onAutoUse} aria-label={`Use ${group.name} automatically`} />
+          {autoUse && !topSecret ? 'Used by Auto' : 'Left out of Auto'}
         </label>
+        <CollectionLevel name={group.name} level={level} docs={group.all} documents={info?.documents ?? group.all.length} locked={info?.set_by_organisation} onChanged={onLevel} />
+        {info && levelLeaves(levels, level) && <LinkedStatus info={info} />}
         {where && (
           <span className="ml-auto min-w-0 truncate font-mono text-xs leading-5 tracking-[0.02em] text-ink-50" title={isPath(where) ? `The originals are in ${where}` : undefined}>
             {where}
           </span>
         )}
       </header>
+
+      {again && !topSecret && (
+        <p className="flex items-center gap-1.5 px-1 text-xs leading-4.5 text-ink-50" role="status">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
+          {again}
+        </p>
+      )}
+      {(topSecret || info?.set_by_organisation) && (
+        <p className="flex items-center gap-1.5 px-1 text-xs leading-4.5 text-ink-50">
+          <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
+          {[topSecret && LEVEL_LINES.topSecretAuto, info?.set_by_organisation && info.level && LEVEL_LINES.organisation(info.level)].filter(Boolean).join(' ')}
+        </p>
+      )}
 
       {heads && (
         <div aria-hidden className="hidden items-center gap-3.5 px-[17px] pt-1 @3xl:flex">
@@ -435,7 +483,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
       <ul className="overflow-hidden rounded-xl border border-line bg-white">
         {group.shown.map((doc) => (
-          <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} {...actions} />
+          <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} collectionLevel={level} linkedUse={levelLeaves(levels, doc.level ?? level)} {...actions} />
         ))}
       </ul>
     </section>
@@ -444,7 +492,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
 /* ---------------- One document ---------------- */
 
-function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean } & RowActions) {
+function DocRow({ doc, query, leaving, collectionLevel, linkedUse, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean; collectionLevel: SecurityLevel; /** Its level lets it go to linked AI models. */ linkedUse: boolean } & RowActions) {
   // A document added a moment ago opens into the list. One that was already here is simply there.
   const [entered, setEntered] = useState(() => !isFresh(doc.added_at))
   // The tick is drawn only when this row watched the document become ready.
@@ -469,6 +517,9 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
   // A saved conversation or answer (v1.1): opened in its own window, with no original file.
   const saved = doc.kind === SAVED_KIND
   const [showSaved, setShowSaved] = useState(false)
+  const [showLevel, setShowLevel] = useState(false)
+  // F5: a document raised above its collection shows its level beside its name.
+  const raised = doc.level && doc.level !== collectionLevel ? doc.level : null
   const pages = saved ? null : pagesWords(doc.pages)
   const kindLine = [doc.kind, pages].filter(Boolean).join(' · ')
   const added = relativeTime(doc.added_at)
@@ -484,14 +535,18 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
           <div className="flex min-h-[60px] items-center gap-3.5 px-4 py-2.5">
             <FileTile name={doc.name} kind={doc.kind} />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-base font-medium leading-5.5 text-ink" title={doc.name}>
-                {saved ? (
-                  <button type="button" className="max-w-full truncate rounded-xs text-left hover:underline" onClick={() => setShowSaved(true)}>
+              <div className="flex min-w-0 items-center gap-2 text-base font-medium leading-5.5 text-ink" title={doc.name}>
+                <span className="min-w-0 truncate">
+                  {saved ? (
+                    <button type="button" className="max-w-full truncate rounded-xs text-left hover:underline" onClick={() => setShowSaved(true)}>
+                      <Highlight text={doc.name} query={query} />
+                    </button>
+                  ) : (
                     <Highlight text={doc.name} query={query} />
-                  </button>
-                ) : (
-                  <Highlight text={doc.name} query={query} />
-                )}
+                  )}
+                </span>
+                {raised && <LevelChip level={raised} size="xs" />}
+                <RedundantLevel doc={doc} collectionLevel={collectionLevel} />
               </div>
               {saved ? (
                 <SavedLine doc={doc} />
@@ -528,6 +583,14 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
                     Where the original is
                   </MenuItem>
                 )}
+                {linkedUse && doc.private && !doc.private.kept && (
+                  <MenuItem icon={<LockKeyhole />} onSelect={() => void api.knowledge.setLinkedDocument(doc.id, { kept: true })}>
+                    Keep on this computer
+                  </MenuItem>
+                )}
+                <MenuItem icon={<ShieldCheck />} onSelect={() => setShowLevel(true)}>
+                  Security level
+                </MenuItem>
                 <MenuSeparator />
                 <MenuItem destructive icon={<Trash2 />} onSelect={() => onRemove(doc)}>
                   Remove from my knowledge
@@ -536,7 +599,13 @@ function DocRow({ doc, query, leaving, onAsk, onOriginal, onRemove, onRemoveNow,
             </Menu>
           </div>
 
+          {linkedUse && doc.private && doc.status === 'ready' && (
+            <div className="pb-2.5 pl-[64px] pr-4">
+              <PrivateLine doc={doc} />
+            </div>
+          )}
           {saved && <SavedResultDialog docId={doc.id} open={showSaved} onOpenChange={setShowSaved} />}
+          {showLevel && <DocLevelDialog open={showLevel} onOpenChange={setShowLevel} docId={doc.id} name={doc.name} collectionLevel={collectionLevel} own={doc.own_level ?? null} />}
           <Reveal open={failed}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 pl-[64px] pr-4">
               <p className="min-w-0 flex-1 basis-72 text-sm leading-5 text-ink-soft">{problem ?? 'AIOS could not read this document.'}</p>

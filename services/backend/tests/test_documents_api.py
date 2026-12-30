@@ -139,6 +139,9 @@ def test_f1_save_as_offers_word_pdf_and_excel_only_with_a_table(client: TestClie
         "file_name": "Supplier review Q4 2026",
         "file_types": ["docx", "pdf", "xlsx"],
         "restricted": False,
+        # Security levels F12: an answer from no library document has no level, and does not ask.
+        "level": None,
+        "asks_first": False,
     }
 
 

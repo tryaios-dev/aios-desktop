@@ -128,6 +128,17 @@ class MaskingOut(BaseModel):
     organisation_hide: list[str] = Field(default_factory=list)
 
 
+class NamesModelOut(BaseModel):
+    """The better names model of prompt masking: installed or not, and its download. Without it
+    AIOS finds names with the smaller model it comes with."""
+
+    state: Literal["installed", "downloading", "failed", "not_installed"]
+    received_bytes: int
+    total_bytes: int
+    error: str | None = None
+    model: str
+
+
 class MaskingPatch(BaseModel):
     """Categories to switch on (true) or off (false); omitted ones stay as they are."""
 

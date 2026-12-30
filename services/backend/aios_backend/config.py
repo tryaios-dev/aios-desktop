@@ -60,7 +60,15 @@ _OPERATOR_KEYS = {
     # hidden ("Set by your organisation" in Settings).
     "masking_locked",
     "masking_hide",
+    # False: no document of My secure knowledge goes to a linked AI model, whatever its
+    # level (Document masking specs C13).
+    "linked_documents",
+    # Security levels (spec v1.0, R14, B13): the organisation's lowest level for My secure
+    # knowledge. Levels below it cannot be chosen, and levels stored below it count as it.
+    "knowledge_lowest_level",
 }
+# The five codes of ``aios_backend.library.levels`` (B2); a value AIOS cannot read is SECRET (C20).
+_LEVEL_CODES = ("top_secret", "secret", "confidential", "restricted", "general_release")
 
 
 class Profile(StrEnum):
@@ -101,6 +109,10 @@ class Settings:
     # The organisation's fixed masking choices (operator.json): locked categories, hidden words.
     masking_locked: tuple[str, ...] = ()
     masking_hide: tuple[str, ...] = ()
+    linked_documents: bool = True  # operator.json: may documents go to a linked model at all
+    # The organisation's lowest security level in My secure knowledge (operator.json, R14).
+    # None: no lowest level.
+    knowledge_lowest_level: str | None = None
     # Paths reachable without the token. Empty in the shipped app.
     public_paths: frozenset[str] = frozenset()
     docs_enabled: bool = False
@@ -176,6 +188,8 @@ def masking_from_file(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or not set(data) <= _OPERATOR_KEYS:
         return {}
     out: dict[str, Any] = {"prompt_masking": False} if data.get("prompt_masking") is False else {}
+    if data.get("linked_documents") is False:
+        out["linked_documents"] = False
     locked = data.get("masking_locked")
     if isinstance(locked, list):
         out["masking_locked"] = tuple(str(c) for c in locked if isinstance(c, str))[:40]
@@ -185,6 +199,22 @@ def masking_from_file(path: Path) -> dict[str, Any]:
             " ".join(t.split()) for t in hide if isinstance(t, str) and 0 < len(t.strip()) <= 200
         )[:500]
     return out
+
+
+def levels_from_file(path: Path) -> dict[str, Any]:
+    """The organisation's lowest security level (R14) written in ``path``: one of the five
+    codes, and SECRET for a value AIOS cannot read (C20). Empty when there is none, or the file
+    is missing, unreadable or holds anything unexpected."""
+    try:
+        data = json.loads(path.read_text("utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not set(data) <= _OPERATOR_KEYS:
+        return {}
+    if "knowledge_lowest_level" not in data or data["knowledge_lowest_level"] is None:
+        return {}
+    value = data["knowledge_lowest_level"]
+    return {"knowledge_lowest_level": value if value in _LEVEL_CODES else "secret"}
 
 
 def with_company(settings: Settings, path: Path | None) -> Settings:
@@ -233,6 +263,7 @@ def load(profile: Profile | str | None = None) -> Settings:
                 models_dir=_models_dir(),
                 **company_from_file(paths.operator_file()),
                 **masking_from_file(paths.operator_file()),
+                **levels_from_file(paths.operator_file()),
             ),
             company_file(chosen),
         )
@@ -255,6 +286,7 @@ def load(profile: Profile | str | None = None) -> Settings:
                 docs_enabled=True,
                 **company_from_file(DEV_DIR / OPERATOR_FILE),
                 **masking_from_file(DEV_DIR / OPERATOR_FILE),
+                **levels_from_file(DEV_DIR / OPERATOR_FILE),
             ),
             company_file(chosen),
         )

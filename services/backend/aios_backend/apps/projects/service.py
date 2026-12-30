@@ -35,7 +35,9 @@ from aios_common.canonical import sha256_hex, utc_time
 from db.models import Conversation, Message, Project, Summary, Workspace
 
 CLASS_ORDER = {"restricted": 0, "internal": 1, "public": 2}
-LABEL = {"restricted": "Restricted", "internal": "Internal", "public": "Public"}
+# How a class reads on screen. The stored value ``restricted`` reads Sensitive (Security levels
+# D7, B17), so that RESTRICTED means one thing in AIOS: the level of My secure knowledge.
+LABEL = {"restricted": "Sensitive", "internal": "Internal", "public": "Public"}
 UNTITLED = "Untitled project"
 # The workspace made for projects that name none (first run, upgrades, older callers).
 FIRST_WORKSPACE = "My Workspace"
@@ -259,9 +261,13 @@ def reclassify(session: Session, project_id: str, to: str) -> ReclassifyOut:
                     completion_tokens=m.completion_tokens,
                     created_at=m.created_at,
                     previous_versions=m.previous_versions,
+                    # The marks that keep an answer from documents here (Security levels R11).
+                    knowledge=m.knowledge,
                 ),
             )
+        repo.copy_sources(session, id_map)
         for s in repo.summaries(session, conv.id):
+            read = json.loads(s.read_answers) if s.read_answers is not None else None
             repo.add(
                 session,
                 Summary(
@@ -276,6 +282,9 @@ def reclassify(session: Session, project_id: str, to: str) -> ReclassifyOut:
                     model_id=s.model_id,
                     provider=s.provider,
                     created_at=s.created_at,
+                    read_answers=None
+                    if read is None
+                    else json.dumps([id_map.get(i, i) for i in read]),
                 ),
             )
     repo.record_event(

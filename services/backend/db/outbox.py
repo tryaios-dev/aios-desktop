@@ -32,6 +32,9 @@ def check_body(body: dict[str, BodyValue]) -> None:
             raise ContentInEvidence("evidence body type")
 
 
+ACTORS = ("user", "app", "operator")
+
+
 def record(
     session: Session,
     type: str,
@@ -44,6 +47,8 @@ def record(
 ) -> EvidenceOutbox:
     data = dict(body or {})
     check_body(data)
+    if actor not in ACTORS:  # the list of events could not be read again, and events stay
+        raise ValueError(f"unknown actor: {actor}")
     row = EvidenceOutbox(
         event_id=event_id or str(uuid.uuid4()),
         type=type,

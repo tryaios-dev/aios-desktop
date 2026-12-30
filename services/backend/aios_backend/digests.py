@@ -27,9 +27,11 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import Session
 
 from aios_backend import retrieval
 from aios_backend.apps.chat.answers import AnswerSource
+from aios_backend.library import levels
 from aios_backend.library.answers import figures_not_in
 from aios_backend.runtime import Generations, Stopped, giving_way
 from aios_common.logging import get_logger, log_event
@@ -160,6 +162,22 @@ def _capped(chunks: Iterator[str], limit: int) -> str:
         if callable(close):
             close()
     return "".join(parts).strip()
+
+
+def collection_gists(session: Session, collection: str) -> list[tuple[str, str | None]]:
+    """The name and gist of each ready document a collection's summary is written from: never a
+    TOP SECRET one (Security levels B15, R5), and nothing from a TOP SECRET collection."""
+    off, off_docs = levels.hidden(session, levels.AUTO)
+    if collection in off:
+        return []
+    stmt = (
+        select(KnowledgeDoc.name, KnowledgeDoc.gist)
+        .where(KnowledgeDoc.collection == collection, KnowledgeDoc.status == "ready")
+        .order_by(KnowledgeDoc.name)
+    )
+    if off_docs:
+        stmt = stmt.where(KnowledgeDoc.id.not_in(off_docs))
+    return [(name, gist) for name, gist in session.execute(stmt).all()]
 
 
 class Digests:
@@ -294,7 +312,10 @@ class Digests:
         """A collection's summary from its gists, once every ready document in it has one and
         the summary was made from fewer (B11: kept ready for a library summary)."""
         with self._db.session() as session:
-            counts = session.execute(
+            # Security levels B15: a summary is written without the collection's TOP SECRET
+            # documents, and a TOP SECRET collection has none.
+            off, off_docs = levels.hidden(session, levels.AUTO)
+            stmt = (
                 select(
                     KnowledgeDoc.collection,
                     func.count(KnowledgeDoc.gist),
@@ -302,7 +323,10 @@ class Digests:
                 )
                 .where(KnowledgeDoc.status == "ready")
                 .group_by(KnowledgeDoc.collection)
-            ).all()
+            )
+            if off_docs:
+                stmt = stmt.where(KnowledgeDoc.id.not_in(off_docs))
+            counts = [row for row in session.execute(stmt).all() if row[0] not in off]
             made = {
                 c.collection: c.docs for c in session.scalars(select(KnowledgeCollectionSummary))
             }
@@ -310,11 +334,7 @@ class Digests:
             if not due:
                 return False
             collection = sorted(due)[0]
-            rows = session.execute(
-                select(KnowledgeDoc.name, KnowledgeDoc.gist)
-                .where(KnowledgeDoc.collection == collection, KnowledgeDoc.status == "ready")
-                .order_by(KnowledgeDoc.name)
-            ).all()
+            rows = collection_gists(session, collection)
         lines, size = [], 0
         for name, gist in rows:
             line = f"- {name}: {' '.join((gist or '').split())}"
