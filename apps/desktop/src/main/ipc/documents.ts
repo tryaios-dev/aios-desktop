@@ -69,12 +69,14 @@ async function chooseTarget(
 async function printToPdf(html: string): Promise<string> {
   const partition = "aios-print";
   const printing = session.fromPartition(partition, { cache: false });
+  printing.setSpellCheckerEnabled(false); // no dictionary download (C-01)
+  printing.setSpellCheckerLanguages([]);
   printing.webRequest.onBeforeRequest((details, cb) => cb({ cancel: !details.url.startsWith("data:") }));
   const win = new BrowserWindow({
     show: false,
     width: 794,
     height: 1123,
-    webPreferences: { javascript: false, sandbox: true, partition, images: true, webgl: false },
+    webPreferences: { javascript: false, sandbox: true, partition, images: true, webgl: false, spellcheck: false },
   });
   try {
     await win.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, "utf8").toString("base64")}`);

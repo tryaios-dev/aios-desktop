@@ -18,9 +18,11 @@ unchanged. Tests fail if OS-specific code appears outside these layers.
 All three use the same platform ids: `windows`, `linux`; `macos` later.
 
 Each code layer also has a **development fallback** called `generic`, used on an OS with no
-port (a developer's Mac). It lets the dev and test profiles, the CLI, `pnpm dev:desktop` and all
-tests run there. CI on Ubuntu runs with the `linux` platform. A platform that is not shipped (the
-fallback, and Linux before B14) never runs as the installed app:
+port (a developer's Mac). It lets the dev and test profiles, the CLI and all tests run there. CI on
+Ubuntu runs with the `linux` platform. `pnpm dev:desktop` starts the backend's desktop profile, so
+on a platform that is not shipped it needs this computer's own `services/backend/.dev/local.json`
+(gitignored) to say `{"shipped": true}`. Only a backend run from source reads that file. A
+platform that is not shipped (the fallback, and Linux before B14) never runs as the installed app:
 
 - The Python desktop profile raises `UnsupportedPlatform` on it.
 - The installed Electron app shows "This version of AIOS does not run on this operating system"

@@ -24,11 +24,11 @@ from collections.abc import Callable
 import psutil
 import uvicorn
 
-from aios_backend import linked_config
+from aios_backend import linked_config, testing_mode
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.checks import Checks
 from aios_backend.company import CompanyModels
-from aios_backend.config import Profile, Settings, load
+from aios_backend.config import Profile, Settings, load, offline_cloud, shipped_platform
 from aios_backend.digests import Digests
 from aios_backend.gateway.app import create_gateway_app
 from aios_backend.linked import LinkedResources
@@ -36,7 +36,7 @@ from aios_backend.main import configure_logging, create_app
 from aios_backend.media.company import CompanyMedia
 from aios_backend.media.fal import FalMedia, MediaSides
 from aios_backend.providers import ProviderRouter
-from aios_common import keystore, platforms
+from aios_common import keystore
 from aios_common.handshake import HandshakeError, read_handshake
 from aios_common.logging import get_logger, log_event
 from db import migrate
@@ -119,7 +119,8 @@ async def serve(
     gateway_port: int | None = None
     engine_side = app.state.answers
     company_side = _company_side(settings)
-    resource_side = LinkedResources()  # answers only while a resource is linked
+    # Answers only while a resource is linked; in testing mode, here and offline.
+    resource_side = testing_mode.EchoLinked() if offline_cloud() else LinkedResources()
     # R-7: pictures and videos come from the same company server's media service, and videos also
     # from a linked video resource (fal.ai), only while it is linked.
     media_side = MediaSides(
@@ -189,7 +190,7 @@ def main() -> None:
     except HandshakeError as exc:
         sys.stderr.write(f"backend: handshake rejected: {exc}\n")
         sys.exit(EXIT_BAD_HANDSHAKE)
-    platforms.require_shipped().secure_process()
+    shipped_platform().secure_process()
     try:
         keystore.ensure_available()
     except keystore.KeystoreUnavailable:
@@ -197,6 +198,9 @@ def main() -> None:
         sys.exit(EXIT_KEYSTORE)
     settings = load(Profile.DESKTOP)
     configure_logging(settings)
+    if offline_cloud():  # from source only, before the app reads linked.check
+        testing_mode.stand_ins()
+        sys.stderr.write("backend: testing mode: linked cloud models answer offline\n")
     db = Database(settings)
     try:
         migrate.upgrade(db)  # synchronous, before the event loop starts

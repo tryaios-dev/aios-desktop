@@ -140,7 +140,7 @@ export function createStartupWindow(): BrowserWindow {
     autoHideMenuBar: true,
     title: "AIOS",
     ...windowIcon(),
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false, spellcheck: false },
   });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

@@ -17,6 +17,7 @@ describe("the real-window test backend (M-03)", () => {
       "aios_backend.cli",
       "serve-e2e",
       "--echo",
+      "--offline",
       "--data",
       "/tmp/aios-window/store",
     ]);

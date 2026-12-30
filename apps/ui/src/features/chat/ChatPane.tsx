@@ -57,7 +57,10 @@ export function ChatPane({ conversation, project, onBack }: { conversation: Conv
   }, [conversation.id])
   const highlightId = params.get('m')
 
-  const noModel = installed.length === 0
+  // No model to chat with: none on this computer, the conversation runs here, and no cloud model
+  // is linked to move it to (the move is in the composer).
+  const anyLinked = useExtras((s) => s.linkedResources.some(isChatResource))
+  const noModel = installed.length === 0 && conversation.current_provider === 'local' && !anyLinked
   const isCompany = conversation.current_provider === 'company'
   /** "Standard · Qwen3 8B" for an answer from this computer; the server's own name otherwise. */
   const companyModel = useStore(selectCompanyModelName)

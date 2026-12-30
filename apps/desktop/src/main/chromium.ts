@@ -4,7 +4,7 @@
  * Electron embeds Chromium, which on its own may contact Google services: component updates,
  * domain reliability reports, DNS prefetching, hyperlink auditing pings, field trials. AIOS may
  * contact only the hosts on the allowlist (M-22), so these are all disabled here. Spellcheck
- * (which can download dictionaries) is off per window in window.ts. Whatever an idle network
+ * (which downloads dictionaries on Linux) is off in every session and window. Whatever an idle network
  * capture still shows after this is recorded under question 15, not accepted quietly.
  */
 export const CHROMIUM_SWITCHES: ReadonlyArray<readonly [string, string?]> = [

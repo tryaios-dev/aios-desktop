@@ -50,11 +50,18 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
   }, [entryId, skipped])
 
   const needGb = spaceNeededGb(entry)
-  const enoughSpace = installed || hw.free_disk_gb * GIB >= entry.size_bytes + WORKING_SPACE_BYTES
+  const fits = (freeGb: number) => installed || freeGb * GIB >= entry.size_bytes + WORKING_SPACE_BYTES
+  const enoughSpace = fits(hw.free_disk_gb)
   const toFreeGb = Math.max(1, needGb - hw.free_disk_gb)
 
   const start = () => {
     if (enoughSpace) api.models.download(entryId)
+  }
+  // The person may have freed space since: measure again rather than trust the first reading.
+  const tryAgain = async () => {
+    await api.system.recheck().catch(() => undefined)
+    if (download) api.models.resume(entryId)
+    else if (fits(useStore.getState().hardware.free_disk_gb)) api.models.download(entryId)
   }
 
   const status = download?.status
@@ -134,7 +141,7 @@ export function SettingUpStep({ note, tier, skipped, onSkip, onUnskip, onBack, o
   else if (model === 'unreachable') attention = { tone: 'deny', text: 'Check that this computer is online, then carry on. Nothing has been lost. If a model file came with your installer, AIOS can use that instead.', action: <Button size="sm" variant="primary" leading={<RotateCw className="size-3.5" />} onClick={() => api.models.retryNow(entryId)}>Try again</Button> }
   else if (model === 'dropped') attention = { tone: 'deny', text: 'Check that this computer is online, then carry on from where it stopped.', action: <Button size="sm" variant="primary" leading={<RotateCw className="size-3.5" />} onClick={() => api.models.retryNow(entryId)}>Carry on</Button> }
   else if (model === 'damaged') attention = { tone: 'deny', text: 'It was damaged or changed on the way. Downloading again usually fixes this.', action: <Button size="sm" variant="primary" leading={<RotateCw className="size-3.5" />} onClick={() => api.models.download(entryId)}>Download again</Button> }
-  else if (model === 'no-space') attention = { tone: 'deny', text: `Free about ${toFreeGb} GB, then try again. ${download?.received_bytes ? 'What has arrived is saved.' : 'Nothing has been downloaded yet.'}`, action: <Button size="sm" variant="primary" leading={<RotateCw className="size-3.5" />} onClick={() => (download ? api.models.resume(entryId) : start())}>Try again</Button> }
+  else if (model === 'no-space') attention = { tone: 'deny', text: `Free about ${toFreeGb} GB, then try again. ${download?.received_bytes ? 'What has arrived is saved.' : 'Nothing has been downloaded yet.'}`, action: <Button size="sm" variant="primary" leading={<RotateCw className="size-3.5" />} onClick={() => void tryAgain()}>Try again</Button> }
   else if (model === 'skipped' && enoughSpace) attention = { tone: 'brass', text: 'AIOS will open without chat until an AI model is added.', action: <Button size="sm" onClick={resumeAfterSkip}>{download && !damaged ? 'Carry on downloading' : 'Download it now'}</Button> }
 
   return (

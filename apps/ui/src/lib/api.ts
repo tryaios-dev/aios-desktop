@@ -695,6 +695,8 @@ export const api = {
   /** GET /system/hardware, POST /system/benchmark */
   system: {
     hardware: () => s().hardware,
+    /** Measures this computer again: free space changes when the person removes files. */
+    recheck: (): Promise<void> => refreshModels(true),
     /** Starts the AI model with the default one and times a short answer. The result is kept by the backend. */
     benchmark: async (): Promise<void> => {
       try {

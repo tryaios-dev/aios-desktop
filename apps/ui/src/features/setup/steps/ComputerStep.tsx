@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Cpu, HardDrive, MemoryStick, Monitor } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { api } from '@/lib/api'
+import { Button } from '@/components/ui/button'
 import type { Hardware, ModelTier } from '@/lib/types'
 import { formatBytes } from '@/lib/format'
 import { fitOnThisComputer, modelLabel, sizeBlurb, sizeWord } from '@/lib/words'
@@ -124,6 +126,9 @@ export function ComputerStep({ note, tier, recommended, onTierChange, checked, o
                     </p>
                   </div>
                   <p className="border-t border-line-soft pt-4 text-sm leading-5 text-ink">AIOS will open without chat. Your projects, search and backups still work.</p>
+                  <Button size="sm" variant="secondary" className="self-start" onClick={() => void api.system.recheck()}>
+                    Check again
+                  </Button>
                 </Plate>
               )}
 

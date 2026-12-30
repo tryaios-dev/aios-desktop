@@ -18,7 +18,8 @@ let failure = "";
 let home = "";
 let logs = "";
 
-vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] } }));
+const session = { defaultSession: { setSpellCheckerEnabled: vi.fn(), setSpellCheckerLanguages: vi.fn() } };
+vi.mock("electron", () => ({ app, dialog, session, BrowserWindow: { getAllWindows: () => [] } }));
 vi.mock("../../src/main/platform/index.js", () => ({ currentPlatform: () => platform, UNSUPPORTED_MESSAGE: "no" }));
 vi.mock("../../src/main/backend/spawn.js", () => ({ startBackend, stopBackend: async () => undefined }));
 vi.mock("../../src/main/ipc/index.js", () => ({ registerIpc: vi.fn() }));
@@ -42,6 +43,7 @@ describe("r3 b14 a start that is refused", () => {
     await vi.waitFor(() => expect(app.quit).toHaveBeenCalled());
     expect(dialog.showErrorBox).toHaveBeenCalled();
     expect(startBackend).not.toHaveBeenCalled();
+    expect(session.defaultSession.setSpellCheckerLanguages).not.toHaveBeenCalled(); // no profile write
     expect(readdirSync(home)).toEqual([]);
   });
 

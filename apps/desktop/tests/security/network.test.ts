@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHROMIUM_SWITCHES, disableBackgroundNetworking } from "../../src/main/chromium.js";
+import { RENDERER_PREFERENCES } from "../../src/main/window.js";
 
 /** C-01 / AC-21: Electron itself makes no network connections of its own. */
 describe("ac-21 chromium background networking", () => {
@@ -28,9 +29,29 @@ describe("ac-21 chromium background networking", () => {
     expect(applied).toBeLessThan(index.indexOf("app.whenReady()"));
   });
 
-  it("windows never spellcheck (dictionary downloads)", () => {
-    const window = readFileSync(path.join(import.meta.dirname, "../../src/main/window.ts"), "utf8");
-    expect(window).toContain("spellcheck: false");
+  it("no window spellchecks: on Linux, Chromium downloads its dictionaries from Google", () => {
+    const main = path.join(import.meta.dirname, "../../src/main");
+    const sources = readdirSync(main, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+    const windows = sources.flatMap((f) =>
+      readFileSync(path.join(main, f), "utf8")
+        .split("new BrowserWindow(")
+        .slice(1)
+        .map((rest) => [f, rest.slice(0, rest.indexOf("\n  });"))] as const),
+    );
+    expect(windows.length).toBeGreaterThanOrEqual(3);
+    for (const [file, options] of windows) {
+      expect(options.includes("spellcheck: false") || options.includes("...RENDERER_PREFERENCES"), file).toBe(true);
+    }
+    expect(RENDERER_PREFERENCES.spellcheck).toBe(false);
+  });
+
+  it("no session has a spellcheck language, so none fetches a dictionary (seen on Linux)", () => {
+    const read = (f: string) => readFileSync(path.join(import.meta.dirname, "../../src/main", f), "utf8");
+    const index = read("index.ts");
+    const emptied = index.indexOf("session.defaultSession.setSpellCheckerLanguages([])");
+    expect(emptied).toBeGreaterThan(index.indexOf("app.whenReady()"));
+    expect(emptied).toBeLessThan(index.indexOf("runStartup("));
+    expect(read("ipc/documents.ts")).toContain("printing.setSpellCheckerLanguages([])");
   });
 
   it("never starts Electron's crash reporter", () => {

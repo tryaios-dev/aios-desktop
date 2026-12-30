@@ -274,10 +274,47 @@ def test_r3_backend_stops_with_its_own_code_when_the_key_store_is_unavailable(
         raise AssertionError("settings were loaded")
 
     monkeypatch.setattr(backend_main, "read_handshake", lambda: None)
-    monkeypatch.setattr(backend_main.platforms, "require_shipped", lambda: Shipped())
+    monkeypatch.setattr(backend_main, "shipped_platform", lambda: Shipped())
     monkeypatch.setattr(backend_main.keystore, "ensure_available", unavailable)
     monkeypatch.setattr(backend_main, "load", must_not_load)
     with pytest.raises(SystemExit) as exit_:
         backend_main.main()
     assert exit_.value.code == backend_main.EXIT_KEYSTORE == 5
     assert Shipped.secured  # umask before anything else (R4)
+
+
+# ------------------------------------------------------------------ an OS that does not ship yet
+@pytest.mark.parametrize(
+    ("local", "frozen", "allowed"),
+    [
+        ('{"shipped": true}', False, True),  # from source, the developer said so
+        ('{"shipped": true}', True, False),  # the installed backend never reads the file
+        ('{"shipped": "yes"}', False, False),
+        ("not json", False, False),
+        (None, False, False),
+    ],
+)
+def test_from_source_a_gitignored_file_can_treat_this_os_as_shipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: str | None, frozen: bool, allowed: bool
+) -> None:
+    from aios_backend import config
+    from aios_common.platforms import UnsupportedPlatform
+    from aios_common.platforms.generic import GenericPlatform
+
+    if local is not None:
+        (tmp_path / "local.json").write_text(local, "utf-8")
+    monkeypatch.setattr(config, "LOCAL", tmp_path / "local.json")
+    monkeypatch.setattr(config.sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(config.platforms, "current", GenericPlatform)  # never shipped
+    if allowed:
+        assert config.shipped_platform().id == "generic"
+    else:
+        with pytest.raises(UnsupportedPlatform):
+            config.shipped_platform()
+
+
+def test_the_local_file_is_never_committed() -> None:
+    from aios_backend import config
+
+    ignored = (config.REPO_ROOT / ".gitignore").read_text("utf-8").splitlines()
+    assert config.DEV_DIR.name + "/" in ignored and config.DEV_DIR.name == ".dev"

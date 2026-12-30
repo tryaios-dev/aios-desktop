@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, session } from "electron";
 import { startBackend, stopBackend } from "./backend/spawn.js";
 import { registerIpc } from "./ipc/index.js";
 import { currentPlatform, UNSUPPORTED_MESSAGE } from "./platform/index.js";
@@ -29,6 +29,8 @@ function showStarting(): BrowserWindow {
 app.on("before-quit", () => {
   quitting = true;
 });
+// app.quit() (Quit in the menu or the tray) skips window-all-closed, so the backend stops here too.
+app.on("will-quit", () => void stopBackend());
 
 app.on("second-instance", () => {
   if (!app.isReady()) return;
@@ -44,6 +46,9 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  // Before the first window: off in a window is not enough, the session fetches dictionaries.
+  session.defaultSession.setSpellCheckerEnabled(false);
+  session.defaultSession.setSpellCheckerLanguages([]);
   // Only after that check: a refused start leaves no folder behind (B14).
   const logs = currentPlatform().logsDir(app.isPackaged);
   if (logs) configureLogFile(logs);

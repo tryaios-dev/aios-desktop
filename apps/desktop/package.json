@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "pnpm --filter @aios/bridge-contract build && pnpm --filter @aios/ui build && tsc -p tsconfig.json && node scripts/start-electron.mjs",
+    "dev": "turbo run build --filter=@aios/desktop --filter=@aios/ui && node scripts/start-electron.mjs",
     "lint": "echo ok",
     "test": "vitest run tests/unit",
     "test:security": "vitest run tests/security",

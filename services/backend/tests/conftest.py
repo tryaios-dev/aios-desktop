@@ -7,13 +7,21 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from aios_backend import prices
+from aios_backend import config, prices
 from aios_backend.apps.chat.answers import ModelInfo
 from aios_backend.config import Profile, Settings, load
 from aios_backend.main import create_app
 from aios_common.handshake import set_token_for_tests
 from db import migrate
 from db.session import Database
+
+
+@pytest.fixture(autouse=True)
+def no_local_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """A developer's own ``services/backend/.dev/local.json`` never changes what a test sees."""
+    monkeypatch.setattr(config, "LOCAL", tmp_path_factory.getbasetemp() / "no-local.json")
 
 
 @pytest.fixture(autouse=True)

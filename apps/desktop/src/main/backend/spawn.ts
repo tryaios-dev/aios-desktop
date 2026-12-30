@@ -26,13 +26,13 @@ export const BACKEND_START_TIMEOUT_MS = 120_000;
 /** Set by the real-window end-to-end test (M-03) to a throw-away folder. */
 export const E2E_DATA_ENV = "AIOS_E2E_DATA";
 
-/** From source only, for the real-window end-to-end test: the throw-away e2e backend (test
- * profile, fixed test keys, never the key store or the user's data) instead of the desktop one.
- * The installed app ignores the variable. */
+/** From source only, for the real-window end-to-end tests: the throw-away e2e backend (test
+ * profile, fixed test keys, never the key store or the user's data, nothing sent off this
+ * computer: --offline) instead of the desktop one. The installed app ignores the variable. */
 export function withTestBackend(command: BackendCommand, packaged = app.isPackaged): BackendCommand {
   const data = process.env[E2E_DATA_ENV];
   if (packaged || !data) return command;
-  return { ...command, args: ["-m", "aios_backend.cli", "serve-e2e", "--echo", "--data", data] };
+  return { ...command, args: ["-m", "aios_backend.cli", "serve-e2e", "--echo", "--offline", "--data", data] };
 }
 
 /** Start the backend; the token goes over stdin, then stdin is closed (Process and IPC Contract v1).
