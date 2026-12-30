@@ -1,0 +1,16 @@
+{
+  "_readme": "ADR 0023: pinned iroh link library. Bumping it means re-applying the patch, re-running build/iroh/check.py and the connector tests, and a new review (CODEOWNERS covers build/).",
+  "repository": "https://github.com/n0-computer/iroh-ffi",
+  "tag": "v2.0.0",
+  "commit": "ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb",
+  "iroh": "1.7.0",
+  "patch": "patches/0001-no-port-mapping-no-services.patch",
+  "patch_sha256": "1d79b84ce571cc8d370bf86beb2c54d43f375143ccd7dc27963edde159a540cc",
+  "targets": {
+    "windows-x64": { "tool": "maturin", "output": "iroh-2.0.0-py3-none-win_amd64.whl" },
+    "linux-x64": { "tool": "maturin", "output": "iroh-2.0.0-py3-none-manylinux_2_28_x86_64.whl" },
+    "android-arm64": { "tool": "cargo-ndk 3.5.4, NDK r28c", "output": "libiroh_ffi.so" }
+  },
+  "maturin": "1.9.0",
+  "licence": "MIT OR Apache-2.0"
+}

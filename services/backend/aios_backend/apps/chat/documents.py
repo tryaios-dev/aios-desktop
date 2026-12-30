@@ -36,7 +36,7 @@ from aios_backend.library.kinds import (
 )
 
 __all__ = ["AUTO", "CHOSEN", "LIBRARY_MODEL", "OFF", "Kind", "Plan", "Written"]
-from db import outbox
+from db import drawn, outbox
 from db.lookups import prompt_speed, setting_flag
 from db.models import KnowledgeDoc, KnowledgeScope, Message, MessageSource, SavedResult
 
@@ -536,6 +536,13 @@ def save(session: Session, message: Message, conv_project: str, conv_id: str, p:
         )
     if not p.meta.get("used"):
         return
+    # MOB-KNOW-06: the collections it was written from, kept after a document is removed.
+    drawn.record(
+        session,
+        conv_id,
+        message.id,
+        [*p.meta.get("doc_ids", []), *(f.doc.id for f in p.sources)],
+    )
     if "level" not in p.meta:  # R9: the highest level of the documents it was made from
         ids = [d for d in p.meta.get("doc_ids", []) if isinstance(d, str)]
         p.meta["level"] = levels.of_sources(session, [*ids, *(f.doc.id for f in p.sources)])

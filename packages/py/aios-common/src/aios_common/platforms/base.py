@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psutil
 
 if TYPE_CHECKING:
+    from aios_common.platforms.link_firewall import LinkFirewall
     from aios_common.platforms.network import NetworkReader
     from aios_common.platforms.network_logs import NetworkLogs
 
@@ -133,6 +134,13 @@ class Platform(ABC):
     def make_private_dir(self, path: Path) -> None:
         """Create the per-user data folder (and parents) so only this user can open it."""
         path.mkdir(parents=True, exist_ok=True)
+
+    def link_firewall(self, program: Path | None) -> "LinkFirewall":
+        """The firewall rule the phone link needs (ADR 0023): ``program`` is the installed
+        connector, None when it runs from source. Base: no rule is needed."""
+        from aios_common.platforms.link_firewall import LinkFirewall
+
+        return LinkFirewall(program)
 
     def network_logs(self) -> "NetworkLogs":
         """Network security version 2: administrator mode and the logs the OS itself writes

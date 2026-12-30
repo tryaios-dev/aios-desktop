@@ -17,6 +17,7 @@ members = ["packages/py/*", "services/*"]
 aios-common = { workspace = true }
 aios-backend = { workspace = true }
 aios-evidence-writer = { workspace = true }
+aios-connector = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -61,12 +62,12 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["sqlcipher3", "sqlcipher3.*", "openpyxl", "openpyxl.*", "xx_ent_wiki_sm", "onnxruntime", "onnxruntime.*"]   # ship no type information
+module = ["sqlcipher3", "sqlcipher3.*", "openpyxl", "openpyxl.*", "xx_ent_wiki_sm", "onnxruntime", "onnxruntime.*", "iroh", "iroh.*"]   # ship no type information (iroh: built by build/iroh, not installed in CI)
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- import boundaries
 [tool.importlinter]
-root_packages = ["aios_backend", "db", "aios_common", "aios_evidence_writer"]
+root_packages = ["aios_backend", "db", "aios_common", "aios_evidence_writer", "aios_connector"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -86,6 +87,18 @@ name = "The evidence writer never imports the backend or chats.db code"
 type = "forbidden"
 source_modules = ["aios_evidence_writer"]
 forbidden_modules = ["aios_backend", "db"]
+
+[[tool.importlinter.contracts]]
+name = "The connector never imports the backend or chats.db code (process-ipc v2, IPC-70)"
+type = "forbidden"
+source_modules = ["aios_connector"]
+forbidden_modules = ["aios_backend", "db", "aios_evidence_writer"]
+
+[[tool.importlinter.contracts]]
+name = "The backend never imports the connector: it only starts it (process-ipc v2)"
+type = "forbidden"
+source_modules = ["aios_backend", "db"]
+forbidden_modules = ["aios_connector"]
 
 [[tool.importlinter.contracts]]
 name = "Only db.sqlcipher imports sqlcipher3"
@@ -109,14 +122,14 @@ allow_indirect_imports = true
 name = "Backend apps never import each other (same rule as apps/ui/src/features)"
 type = "independence"
 modules = [
-    "aios_backend.apps.attachments", "aios_backend.apps.chat", "aios_backend.apps.documents", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
+    "aios_backend.apps.attachments", "aios_backend.apps.chat", "aios_backend.apps.devices", "aios_backend.apps.documents", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
 ]
 
 [[tool.importlinter.contracts]]
 name = "App layers: router -> service -> repository -> models"
 type = "layers"
 containers = [
-    "aios_backend.apps.attachments", "aios_backend.apps.chat", "aios_backend.apps.documents", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
+    "aios_backend.apps.attachments", "aios_backend.apps.chat", "aios_backend.apps.devices", "aios_backend.apps.documents", "aios_backend.apps.evidence", "aios_backend.apps.knowledge", "aios_backend.apps.models", "aios_backend.apps.network_security", "aios_backend.apps.projects", "aios_backend.apps.search", "aios_backend.apps.settings", "aios_backend.apps.setup", "aios_backend.apps.skills", "aios_backend.apps.voice",
 ]
 layers = ["router", "service", "repository", "models"]
 
@@ -129,7 +142,7 @@ source_modules = [
     "aios_backend.deps", "aios_backend.digests", "aios_backend.library", "aios_backend.office",
     "aios_backend.engine", "aios_backend.errors", "aios_backend.evidence", "aios_backend.linked",
     "aios_backend.linked_config", "aios_backend.local", "aios_backend.main", "aios_backend.media",
-    "aios_backend.net", "aios_backend.origin", "aios_backend.prompting", "aios_backend.retrieval",
+    "aios_backend.net", "aios_backend.origin", "aios_backend.device_api", "aios_backend.connector_manager", "aios_backend.prompting", "aios_backend.retrieval",
     "aios_backend.routes", "aios_backend.runtime", "aios_backend.voice", "db",
 ]
 forbidden_modules = ["aios_backend.gateway"]
@@ -142,6 +155,7 @@ source_modules = [
     "aios_backend.routes",
     "aios_backend.apps.attachments.router",
     "aios_backend.apps.chat.router",
+    "aios_backend.apps.devices.router",
     "aios_backend.apps.documents.router",
     "aios_backend.apps.evidence.router",
     "aios_backend.apps.knowledge.router",

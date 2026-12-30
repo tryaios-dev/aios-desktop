@@ -164,6 +164,8 @@ async def serve(
         # The media app asks the router too: every model request goes through the gateway.
         app.state.media = router
 
+    if local:  # phone access (ADR 0023): the connector starts if it is switched on
+        app.state.phone_start(sock.getsockname()[1])
     if gateway_port is None:
         on_ready(sock.getsockname()[1])
     else:

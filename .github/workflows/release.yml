@@ -83,10 +83,15 @@ jobs:
       - run: pnpm build:llama                      # patched llama-server, CPU + Vulkan (D-03)
       - run: pnpm build:whisper                    # patched whisper-server, CPU + Vulkan (ADR 0016)
       - run: pnpm build:backend
-      - name: Sign backend.exe, evidence-writer.exe, both llama-server and whisper-server builds (+ their DLLs)
+      - name: maturin (version pinned in build/iroh/manifest.json)
+        shell: pwsh
+        run: uv tool install "maturin==$((Get-Content build/iroh/manifest.json | ConvertFrom-Json).maturin)"
+      - run: pnpm build:connector                  # patched iroh link library + connector.exe (ADR 0023)
+      - name: Sign backend.exe, evidence-writer.exe, connector.exe, both llama-server and whisper-server builds (+ their DLLs)
         run: |
           powershell -File build/signing/sign.ps1 build/out/backend
           powershell -File build/signing/sign.ps1 build/out/evidence-writer
+          powershell -File build/signing/sign.ps1 build/out/connector
           powershell -File build/signing/sign.ps1 build/out/llama/cpu
           powershell -File build/signing/sign.ps1 build/out/llama/vulkan
           powershell -File build/signing/sign.ps1 build/out/whisper/cpu

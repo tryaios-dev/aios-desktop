@@ -770,6 +770,36 @@ export function startHealthPoll(): void {
   }, HEALTH_POLL_MS);
 }
 
+/* ------------------------------------------------------------------ phones */
+export const PHONE_POLL_MS = 2_000;
+let phonePoll: ReturnType<typeof setInterval> | undefined;
+let phoneChats: number | undefined;
+
+/** A phone changed a conversation (new, sent, answered, stopped): reload the lists and the open
+ * conversations, so the window follows without a reload. Only a number is read every
+ * two seconds; the lists are read only when it moves. */
+export async function checkPhoneChanges(): Promise<void> {
+  const { chats } = await bridge().devices.changes();
+  const before = phoneChats;
+  phoneChats = chats;
+  if (before === undefined || before === chats) return; // the first read only sets the mark
+  await refreshConversations();
+  // The question is saved before the answer, and the conversation's time moves only with the
+  // answer: so every conversation already open here is read again (a phone's changes are rare),
+  // except one this window is answering itself.
+  const s = useStore.getState();
+  const open = new Set(s.messages.map((m) => m.conversation_id));
+  const touched = s.conversations.filter((c) => open.has(c.id) && s.generation?.conversation_id !== c.id);
+  await Promise.all(touched.map((c) => loadMessages(c.id)));
+}
+
+export function startPhonePoll(): void {
+  if (phonePoll !== undefined) return;
+  phonePoll = setInterval(() => {
+    if (useStore.getState().ui.firstRunComplete) void checkPhoneChanges().catch(() => undefined);
+  }, PHONE_POLL_MS);
+}
+
 /* ------------------------------------------------------------------ model downloads */
 export const DOWNLOAD_POLL_MS = 1_000;
 let downloadPoll: ReturnType<typeof setInterval> | undefined;
@@ -888,6 +918,7 @@ export async function hydrate(): Promise<void> {
     await refreshDownloads().catch(() => undefined); // a download that ran before a restart
     await refreshUpdateOutcome();
     startHealthPoll();
+    startPhonePoll(); // conversations a phone changed show without a reload
   } catch (err) {
     reportFailure(err, "Could not reach the AIOS backend");
   }

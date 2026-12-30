@@ -39,6 +39,16 @@
 
 # evidence writer and verifier
 /services/evidence-writer/                                   @tryaios-dev/security-reviewers
+
+# phones and tablets (ADR 0023): the connector, the device API, pairing and the firewall rule
+/services/connector/                                         @tryaios-dev/security-reviewers
+/services/backend/aios_backend/device_api.py                 @tryaios-dev/security-reviewers
+/services/backend/aios_backend/connector_manager.py          @tryaios-dev/security-reviewers
+/services/backend/aios_backend/apps/devices/                 @tryaios-dev/security-reviewers
+/services/backend/db/drawn.py                                @tryaios-dev/security-reviewers
+/packages/py/aios-common/src/aios_common/platforms/*link_firewall*  @tryaios-dev/security-reviewers
+/packages/py/aios-common/src/aios_common/platforms/link-firewall.ps1 @tryaios-dev/security-reviewers
+/apps/desktop/src/main/ipc/devices.ts                        @tryaios-dev/security-reviewers
 /apps/verifier-cli/                                          @tryaios-dev/security-reviewers
 
 # contracts (frozen formats)

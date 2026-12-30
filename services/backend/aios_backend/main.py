@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import platform
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -10,11 +12,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from aios_backend import linked, prices
+from aios_backend import connector_manager, linked, prices
 from aios_backend.apps.attachments import service as attachments_service
 from aios_backend.apps.attachments.router import router as attachments_router
 from aios_backend.apps.chat.answers import AnswerSource
 from aios_backend.apps.chat.router import router as chat_router
+from aios_backend.apps.devices import repository as devices_repository
+from aios_backend.apps.devices import service as devices_service
+from aios_backend.apps.devices.pairing import PhoneRuntime
+from aios_backend.apps.devices.router import connector_router
+from aios_backend.apps.devices.router import router as devices_router
 from aios_backend.apps.documents.router import router as documents_router
 from aios_backend.apps.evidence.router import router as evidence_router
 from aios_backend.apps.knowledge import service as knowledge_service
@@ -42,6 +49,7 @@ from aios_backend.apps.voice.service import Recordings as VoiceRecordings
 from aios_backend.apps.voice.service import Sessions as VoiceSessions
 from aios_backend.components import Components, ComponentState
 from aios_backend.config import Profile, Settings
+from aios_backend.device_api import router as device_api_router
 from aios_backend.engine import EngineManager
 from aios_backend.engine.launcher import DEFAULT_STEP
 from aios_backend.errors import AppError
@@ -299,6 +307,8 @@ def create_app(
                 log_event(log, "shutdown_checkpoint_failed", error_code=type(exc).__name__)
         if child is not None:
             child.stop()
+        if app.state.phone_manager is not None:  # phone access: the connector ends first
+            await asyncio.to_thread(app.state.phone_manager.stop)
         await asyncio.to_thread(app.state.network.close)
         await app.state.voice_sessions.close()
         await app.state.voice_recordings.close()
@@ -356,6 +366,44 @@ def create_app(
         lambda: app.state.answers,
         logs=network_logs or (lambda: platforms.current().network_logs()),
     )
+    # Phones and tablets (ADR 0023): nothing runs until phone access is switched on.
+    phone = PhoneRuntime(host_name=platform.node())
+    app.state.phone = phone
+    app.state.phone_firewall = platforms.current().link_firewall(
+        connector_manager.installed_program()
+    )
+    app.state.phone_manager = None
+    app.state.phone_switch = lambda enabled: None  # until the API serves (tests pass a fake)
+    app.state.phone_restart = lambda: None  # remote access changed: the connector starts again
+
+    def phone_remote() -> tuple[bool, list[str]]:
+        """Read at every connector start (MOB-CONN-01): remote access and its relays, or
+        (False, []) - then the connector names no relay (MOB-CONN-02)."""
+        with database.session() as session:
+            found = devices_service.remote_now(session, settings.phone_relay_urls)
+            session.commit()
+        return found
+
+    def phone_start(port: int) -> None:
+        """backend.exe, once the local API answers: the connector can now reach it."""
+        manager = connector_manager.ConnectorManager(
+            phone,
+            lambda: connector_manager.start(settings, engine.job, port, phone_remote()),
+        )
+        app.state.phone_manager = manager
+        app.state.phone_switch = manager.switch
+        app.state.phone_restart = manager.restart
+        try:
+            with database.session() as session:
+                enabled = devices_repository.access(session).enabled
+                session.commit()
+        except Exception as exc:  # chats.db locked: phone access stays off this time
+            log_event(log, "phone_access_unreadable", error_code=type(exc).__name__)
+            return
+        if enabled:
+            threading.Thread(target=manager.start, name="aios-connector-start", daemon=True).start()
+
+    app.state.phone_start = phone_start
     register_error_handlers(app)
     app.include_router(system_router)
     for router in (
@@ -374,7 +422,16 @@ def create_app(
         resources_router,
         voice_router,
         network_router,
+        devices_router,
+        connector_router,
+        device_api_router,
     ):
         app.include_router(router)
-    app.add_middleware(LoopbackTokenMiddleware, public_paths=settings.public_paths)
+    app.add_middleware(
+        LoopbackTokenMiddleware,
+        public_paths=settings.public_paths,
+        # process-ipc v2, IPC-71: the connector's token here and nowhere else; never the launch
+        # token here.
+        scoped=((("/device/v1/", "/connector/v1/"), connector_manager.connector_token),),
+    )
     return app

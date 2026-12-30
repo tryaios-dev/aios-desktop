@@ -1,0 +1,37 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 1e0a008..bae5b89 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -34,11 +34,10 @@ jni = "0.22"
+ [dependencies]
+ anyhow = "1.0.69"
+ async-trait = "0.1.80"
+-iroh = { version = "1.7.0" }
++iroh = { version = "1.7.0", default-features = false, features = ["metrics", "fast-apple-datapath", "tls-ring-ml-kem"] }
+ iroh-base = { version = "1.7.0" }
+ iroh-metrics = { version = "1.0.0" }
+ iroh-relay = { version = "1.7.0", default-features = false }
+-iroh-services = { version = "2.1.0", default-features = false }
+ iroh-tickets = { version = "1.0.0" }
+ n0-error = { version = "1.0.0" }
+ thiserror = "2.0"
+diff --git a/src/lib.rs b/src/lib.rs
+index 3d77cb7..eadef0d 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -7,14 +7,13 @@ mod key;
+ mod net;
+ mod path;
+ mod relay;
+-mod services;
+ mod ticket;
+ mod watch;
+ 
+ use tracing_subscriber::filter::LevelFilter;
+ 
+ pub use self::{
+-    accept::*, endpoint::*, error::*, key::*, net::*, path::*, relay::*, services::*, ticket::*,
++    accept::*, endpoint::*, error::*, key::*, net::*, path::*, relay::*, ticket::*,
+     watch::*,
+ };
+ 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiosBridge, DownloadState, Exchange, Health, InstalledModel, Settings, SetupStatus } from "@aios/bridge-contract";
 import { RECOVERY_KEY_LENGTH, api } from "@/lib/api";
-import { ANSWER_POLL_MS, applySystemStatus, hydrate, refreshDownloads, refreshEvents, refreshHealth, resetCaughtUpForTests, resetEngineMemory, stopWatchingDownloads, watchAnswer } from "./live";
+import { ANSWER_POLL_MS, applySystemStatus, checkPhoneChanges, hydrate, refreshDownloads, refreshEvents, refreshHealth, resetCaughtUpForTests, resetEngineMemory, stopWatchingDownloads, watchAnswer } from "./live";
 import { selectRecommendedEntry, useStore } from "@/lib/store";
 
 const STATUS: SetupStatus = {
@@ -147,6 +147,7 @@ function fakeBridge() {
     resources: { ...unused(), list: vi.fn(async () => []) },
     skills: { ...unused(), list: vi.fn(async () => ({ catalogue: [], installed: [] })) },
     networkSecurity: unused(),
+    devices: unused(),
     evidence: {
       ...unused(),
       list: vi.fn(async () => []),
@@ -716,5 +717,29 @@ describe("activity recording caught up (error messages vs design, situation 2)",
     resetCaughtUpForTests();
     applySystemStatus(status(new Date(Date.now() - 10 * 60_000).toISOString()));
     expect(caughtUp()).toHaveLength(0);
+  });
+});
+describe("desktop app: what a phone changes shows without a reload (ADR 0023)", () => {
+  it("reads only a number until it moves, then the lists and the open conversation", async () => {
+    let chats = 0;
+    fake.bridge.devices = { changes: vi.fn(async () => ({ chats })) } as unknown as AiosBridge["devices"];
+    const p = { id: "p1" } as ReturnType<typeof useStore.getState>["projects"][number];
+    const m = { id: "m1", conversation_id: "c1" } as ReturnType<typeof useStore.getState>["messages"][number];
+    useStore.setState({ projects: [p], messages: [m] });
+    vi.mocked(fake.bridge.conversations.list).mockResolvedValue([
+      { id: "c1", project_id: "p1", updated_at: "2026-12-29T12:00:00Z" } as never,
+    ]);
+    const list = vi.mocked(fake.bridge.conversations.list);
+    const messages = vi.mocked(fake.bridge.conversations.messages);
+    list.mockClear();
+    messages.mockClear();
+    await checkPhoneChanges(); // the first read sets the mark
+    await checkPhoneChanges(); // nothing moved
+    expect(list).not.toHaveBeenCalled();
+    expect(messages).not.toHaveBeenCalled();
+    chats = 1; // a phone sent a question
+    await checkPhoneChanges();
+    expect(list).toHaveBeenCalledWith("p1");
+    expect(messages).toHaveBeenCalledWith("c1");
   });
 });

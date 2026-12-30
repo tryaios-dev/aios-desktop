@@ -18,6 +18,7 @@ from aios_common.platforms.base import ChildJob, Hardware, Platform, physical_co
 from aios_common.platforms.smbios import Memory, parse_memory
 
 if TYPE_CHECKING:
+    from aios_common.platforms.link_firewall import LinkFirewall
     from aios_common.platforms.network import NetworkReader
     from aios_common.platforms.network_logs import NetworkLogs
 
@@ -90,6 +91,11 @@ class WindowsPlatform(Platform):
         installer (the backend is ``<install folder>/resources/backend/backend.exe``). The
         installer keeps this folder on update (build/installer/installer.nsh)."""
         return program.resolve().parents[2] / "models"
+
+    def link_firewall(self, program: Path | None) -> "LinkFirewall":
+        from aios_common.platforms.windows_link_firewall import WindowsLinkFirewall
+
+        return WindowsLinkFirewall(program)
 
     def network_logs(self) -> "NetworkLogs":
         from aios_common.platforms.windows_network_logs import WindowsNetworkLogs

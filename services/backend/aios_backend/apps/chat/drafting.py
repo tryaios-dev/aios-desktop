@@ -42,6 +42,7 @@ from aios_backend.library import answers as library_answers
 from aios_backend.library import levels
 from aios_backend.runtime import STOP_WAIT_SECONDS, Generation, Generations
 from aios_common.logging import get_logger, log_event
+from db import drawn
 from db.models import Conversation, Document, DocumentVersion, Message
 from db.session import Database
 
@@ -557,6 +558,8 @@ def plan(
     if body.asked_for is not None:
         user.knowledge = json.dumps({"kind": "asked_for", "asked_for": body.asked_for})
     repo.add(session, user, card)
+    if material.from_knowledge:  # MOB-KNOW-06: the collections it is written from
+        drawn.record(session, conv.id, card.id, material.doc_ids)
     document = Document(
         id=document_id,
         conversation_id=conv.id,

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tryaios.com/contracts/network-allowlist/v2/links",
+  "title": "network-allowlist/v2/links",
+  "description": "Every device link AIOS may open, in addition to the HTTPS flows of network-allowlist v1. Anything not listed is refused.",
+  "x-status": "draft",
+  "type": "object",
+  "required": ["version", "links"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 2 },
+    "links": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "transport", "client", "peers", "addresses", "when"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$" },
+          "transport": {
+            "description": "QUIC with TLS 1.3 over UDP, both ends proving an Ed25519 key.",
+            "const": "quic-udp"
+          },
+          "client": { "description": "Which component opens the link.", "enum": ["connector"] },
+          "peers": {
+            "description": "Who may be on the other end: only keys paired at this computer (and, during a pairing window, the one phone that holds the QR secret).",
+            "const": "paired-devices"
+          },
+          "addresses": {
+            "description": "local-network: on-link addresses only (in the subnet of one of the computer's own interfaces) and IPv6 link-local; no relay, no discovery service, no port mapping. relay (added in v2 as optional, rule 7): the relays the organisation names, and direct paths found through them, only while remote access is on.",
+            "enum": ["local-network", "relay"]
+          },
+          "relays": {
+            "description": "Optional, only with addresses relay (rule 7): where the relay hosts come from. configured = operator.json phone_relay_urls, at most two HTTPS DNS names on port 443; each also uses address discovery on UDP 7842. No host is listed here: none is named yet (MOB-RLY-02).",
+            "const": "configured"
+          },
+          "when": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "patternProperties": { "^x-": {} },
+  "additionalProperties": false
+}

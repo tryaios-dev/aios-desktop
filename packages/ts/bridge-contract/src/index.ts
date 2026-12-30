@@ -1824,6 +1824,85 @@ export type MediaContent = z.infer<typeof MediaContent>;
 export const MediaSaved = z.object({ path: z.string(), size_bytes: z.number().int() });
 export type MediaSaved = z.infer<typeof MediaSaved>;
 
+/* ------------------------------------------------------------------ phones and tablets (ADR 0023) */
+/** A paired phone's key, as the link proves it: 64 hex characters. */
+export const DeviceId = z.string().regex(/^[0-9a-f]{64}$/);
+export const PhoneFirewall = z.enum(["added", "declined", "needed", "not_needed"]);
+export type PhoneFirewall = z.infer<typeof PhoneFirewall>;
+
+export const PhonePath = z.enum(["local", "direct", "relay"]);
+export type PhonePath = z.infer<typeof PhonePath>;
+
+export const PairedDevice = z.object({
+  id: z.string(),
+  name: z.string(),
+  platform: z.string(),
+  paired_at: z.string(),
+  last_seen: z.string().nullable(),
+  connected: z.boolean(),
+  /** How it is connected now (MOB-CONN-04): on this network, direct over the internet, or
+   * through the organisation's relay. "direct" and "relay" only with remote access on. */
+  path: PhonePath.nullable(),
+  projects: z.array(z.string()),
+  collections: z.array(z.string()),
+});
+export type PairedDevice = z.infer<typeof PairedDevice>;
+
+export const Phones = z.object({
+  enabled: z.boolean(),
+  locked: z.boolean(),
+  /** The connector is up and reachable on this network. */
+  running: z.boolean(),
+  /** On-link addresses the connector found; 0: this computer is not on a network. */
+  addresses: z.number().int(),
+  /** False while the phone link has just started and not yet found its addresses. */
+  addresses_known: z.boolean().default(true),
+  firewall: PhoneFirewall,
+  /** Remote access can be offered: the organisation names a relay (MOB-RLY-02). */
+  remote_available: z.boolean().default(false),
+  /** Remote access is on (MOB-CONN-01): off by default, only ever switched on by the user. */
+  remote: z.boolean().default(false),
+  /** The relays' host names, for the explanation before Remote access is switched on. */
+  relay_hosts: z.array(z.string()).default([]),
+  devices: z.array(PairedDevice),
+});
+export type Phones = z.infer<typeof Phones>;
+
+/** How many times phones changed a conversation since AIOS started: the window reloads its lists
+ * when the number moves. A number only: no content, no ids. */
+export const PhoneChanges = z.object({ chats: z.number().int().nonnegative() });
+export type PhoneChanges = z.infer<typeof PhoneChanges>;
+
+export const PairingRequest = z.object({
+  request_id: z.string(),
+  name: z.string(),
+  platform: z.string(),
+  /** The 6-digit matching code, shown here and on the phone (MOB-PAIR-04). */
+  code: z.string(),
+});
+export type PairingRequest = z.infer<typeof PairingRequest>;
+
+/** The pairing window. The QR is a PNG picture (data URL): the pairing secret is never text here. */
+export const Pairing = z.object({
+  state: z.enum(["closed", "open", "waiting"]),
+  qr: z
+    .string()
+    .regex(/^data:image\/png;base64,/)
+    .nullable()
+    .default(null),
+  /** Unix seconds when the window closes. */
+  expires_at: z.number().int().nullable().default(null),
+  request: PairingRequest.nullable().default(null),
+});
+export type Pairing = z.infer<typeof Pairing>;
+
+/** What one phone may use: nothing by default (MOB-PAIR-05). */
+export const DeviceGrants = z.object({
+  projects: z.array(z.string().min(1).max(64)).max(500),
+  collections: z.array(z.string().min(1).max(260)).max(500),
+});
+export type DeviceGrants = z.infer<typeof DeviceGrants>;
+
 /* ------------------------------------------------------------------ bridge */
 /** The argument Electron main gives the preload with the platform id (`--aios-platform=linux`). */
 export const PLATFORM_ARG = "--aios-platform=";
@@ -2015,6 +2094,34 @@ export interface AiosBridge {
     /** What the file holds; adds nothing. */
     checkFile(path: string): Promise<SkillFileCheck>;
     installFile(path: string): Promise<InstalledSkill>;
+  };
+  /** Phones and tablets (ADR 0023): phones paired with this computer reach it over the local
+   * network only. The pairing secret never reaches the window: the QR comes as a picture. */
+  devices: {
+    status(): Promise<Phones>;
+    /** A number that moves when a phone changes a conversation (new, sent, answered, stopped). */
+    changes(): Promise<PhoneChanges>;
+    /** Phone access on or off. Off ends every session; paired phones stay paired. */
+    setAccess(enabled: boolean): Promise<Phones>;
+    /** Lock: every phone is cut off at once until unlocked (MOB-AVL-02). */
+    setLock(locked: boolean): Promise<Phones>;
+    /** Remote access on or off (MOB-CONN-01). On needs `confirmed`, set only after the window
+     * explained the relay and the person agreed; off never asks. */
+    setRemote(enabled: boolean, confirmed?: boolean): Promise<Phones>;
+    /** Adds the firewall rule for phones; the system asks for an approval once. */
+    addFirewall(): Promise<Phones>;
+    removeFirewall(): Promise<Phones>;
+    /** Opens a pairing window: a QR picture for two minutes. */
+    openPairing(): Promise<Pairing>;
+    pairing(): Promise<Pairing>;
+    closePairing(): Promise<void>;
+    approve(requestId: string, grants: DeviceGrants): Promise<PairedDevice>;
+    reject(requestId: string): Promise<void>;
+    setPermissions(deviceId: string, grants: DeviceGrants): Promise<void>;
+    /** Ends its session now; it stays paired. */
+    disconnect(deviceId: string): Promise<void>;
+    /** Forgets the phone: it must pair again. */
+    remove(deviceId: string): Promise<void>;
   };
   /** Network security: checks only while the skill is added and on; it changes nothing. */
   networkSecurity: {

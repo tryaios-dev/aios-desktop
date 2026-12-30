@@ -34,6 +34,8 @@ export interface PlatformText {
   soundSettings: string;
   /** Network security: the OS's own names for what it reads and where its steps send a person. */
   network: NetworkText;
+  /** Phones and tablets (ADR 0023): the one approval that lets phones on this network reach AIOS. */
+  phones: { firewallPrompt: string; firewallDeclined: string };
   /** Null: AIOS checks for updates itself. Otherwise how a newer version is installed by hand,
    * shown in Settings > General instead of the update check. */
   manualUpdate: string | null;
@@ -168,6 +170,10 @@ const WINDOWS: PlatformText = {
       },
     },
   },
+  phones: {
+    firewallPrompt: "Windows asks once for your permission, so phones on this network can reach AIOS. It lets in nothing else.",
+    firewallDeclined: "Windows did not get the permission, so phones cannot reach AIOS yet. Ask again to allow it.",
+  },
   manualUpdate: null,
 };
 
@@ -241,6 +247,10 @@ const LINUX: PlatformText = {
         remote_desktop: "",
       },
     },
+  },
+  phones: {
+    firewallPrompt: "Ubuntu may ask once for your password, so phones on this network can reach AIOS. It lets in nothing else.",
+    firewallDeclined: "Ubuntu did not get the permission, so phones cannot reach AIOS yet. Ask again to allow it.",
   },
   manualUpdate:
     "AIOS for Ubuntu does not update itself. To update, download the newer .deb package from the AIOS download page, check it, and install it over this one with apt. Your projects, conversations and settings are kept.",

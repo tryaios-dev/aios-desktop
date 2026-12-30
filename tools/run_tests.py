@@ -9,6 +9,7 @@ SUITES = [
     (ROOT, ["packages/py", "tests/security", "tests/engine"]),  # engine: skipped without a build
     (ROOT / "services" / "backend", []),
     (ROOT / "services" / "evidence-writer", []),
+    (ROOT / "services" / "connector", []),
 ]
 
 code = 0

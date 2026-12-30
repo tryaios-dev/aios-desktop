@@ -647,3 +647,33 @@ class DocumentVersion(Base):
     sources: Mapped[str] = mapped_column(Text, default="[]")
     notes: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class DrawnCollection(Base):
+    """A collection of My secure knowledge that an answer or a document in a conversation was
+    written from (Mobile and Desktop Connectivity v1.1, MOB-KNOW-06). Kept with the conversation
+    after the document is removed, so a phone that may not use the collection never sees the
+    conversation. ``collection`` is ``UNKNOWN`` when it could not be told (its document was
+    already gone): such a conversation is shown on no phone. Written by chat, read by devices."""
+
+    __tablename__ = "drawn_collections"
+    __table_args__ = (
+        Index(
+            "ix_drawn_collections_unique",
+            "conversation_id",
+            "message_id",
+            "collection",
+            unique=True,
+        ),
+    )
+
+    UNKNOWN = "?"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[str] = mapped_column(
+        ID, ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    # The answer it was written for. No foreign key: an answer asked again keeps its earlier
+    # versions' text (previous_versions), so the record outlives the row.
+    message_id: Mapped[str] = mapped_column(ID)
+    collection: Mapped[str] = mapped_column(String(260))

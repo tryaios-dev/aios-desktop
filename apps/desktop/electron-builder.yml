@@ -44,6 +44,10 @@ win:
   extraResources:
     - from: ../../build/installer/aios-verify.cmd
       to: verifier/aios-verify.cmd
+    # the Desktop Connector, the one program paired phones reach (ADR 0023); started by the
+    # backend when Phone access is on. Windows only in this version.
+    - from: ../../build/out/connector
+      to: connector
   # AIOS Soft Square app icon (dark A on a white rounded tile), made by build/icons/make_icons.py
   icon: ../../build/icons/icon.ico
   # Every .exe/.dll is signed through build/signing/azure-sign.js (B-04); credentials come

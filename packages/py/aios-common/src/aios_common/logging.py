@@ -71,8 +71,13 @@ def log_event(logger: logging.Logger, event: str, **fields: object) -> None:
 MAX_AGE_DAYS = 14
 MAX_TOTAL_BYTES = 20 * 1024 * 1024
 # Per-process rotation, sized so all of them together stay under MAX_TOTAL_BYTES:
-# backend 4 MB x 3 files, evidence writer 1 MB x 2, Electron main 1 MB x 2 = 16 MB.
-ROTATION = {"backend": (4 * 1024 * 1024, 2), "evidence-writer": (1024 * 1024, 1)}
+# backend 4 MB x 3 files, evidence writer 1 MB x 2, Electron main 1 MB x 2, connector 1 MB x 2
+# = 18 MB.
+ROTATION = {
+    "backend": (4 * 1024 * 1024, 2),
+    "evidence-writer": (1024 * 1024, 1),
+    "connector": (1024 * 1024, 1),
+}
 
 
 def prune(folder: Path, now: float | None = None) -> None:
