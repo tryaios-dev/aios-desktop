@@ -215,11 +215,14 @@ def test_cancel_deletes_the_partial_file(
     mirror.gate = threading.Event()
     runtime.post("/models/downloads", json={"entry_id": tiny_entry.id})
     wait_for(runtime, tiny_entry.id, "downloading")
+    job = runtime.app.state.downloads.get(tiny_entry.id)  # type: ignore[attr-defined]
     canceller = threading.Thread(
         target=lambda: runtime.delete(f"/models/downloads/{tiny_entry.id}")
     )
     canceller.start()
-    time.sleep(0.05)
+    # Release the mirror only once Stop has reached the download: on a busy runner a fixed
+    # sleep was not always long enough, the file finished and was installed (flaky on CI).
+    assert job is not None and job.cancel.wait(5)
     mirror.gate.set()
     canceller.join(5)
     assert runtime.get("/models/downloads").json() == []

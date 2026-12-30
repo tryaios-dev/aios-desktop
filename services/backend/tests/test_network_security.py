@@ -814,7 +814,8 @@ def test_a_file_whose_key_is_gone_is_deleted(settings: Settings) -> None:
     store = Store(settings)
     store.save(check(reading(shares=(CLIENTS,))))
     assert store.load().findings
-    store.path.write_bytes(store.path.read_bytes()[:-1] + b"x")  # tampered or a different key
+    data = store.path.read_bytes()  # tampered or a different key: the last byte changes always
+    store.path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))  # (b"x" was already it 1 in 256)
     assert store.load() == Kept() and not store.path.exists()
 
 
