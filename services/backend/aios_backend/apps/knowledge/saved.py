@@ -327,19 +327,18 @@ def _level(
     answers: Sequence[_Answer],
     sources: Sequence[SavedSourceOut],
     earlier: KnowledgeDoc | None = None,
-) -> str:
-    """The level a saved result gets (R9, B9, C13, C14): the highest of the answers it holds and
-    the documents it is based on, never below its collection, and never below SECRET when it is
-    saved from a Sensitive project (stored class ``restricted``). Saved again with Update, it
-    keeps a higher level it already has (D5, R10, R12: a level is never lowered by itself)."""
+) -> str | None:
+    """A saved result's own level (R9, B9, C13, C14): the highest of the answers it holds and the
+    documents it is based on, and never below SECRET when it is saved from a Sensitive project
+    (stored class ``restricted``). Saved again with Update, it keeps a higher level it already has
+    (D5, R10, R12: a level is never lowered by itself). None when nothing in it has a level."""
     found = [levels.of_answer(session, a.message) for a in answers]
     if earlier is not None:
         found.append(earlier.level)
     found += list(levels.of_docs(session, [s.doc_id for s in sources if s.doc_id]).values())
     if conv.classification_effective == "restricted":
         found.append(levels.SECRET)
-    found.append(levels.collection_level(session, saving.SAVED_COLLECTION))
-    return levels.floored(levels.highest(found))
+    return levels.highest(found)
 
 
 # ------------------------------------------------------------------ the window (F14)
@@ -400,16 +399,19 @@ def draft(
             for a in target
         ],
         sources=_shown(_sources(session, target, existing.doc_id if existing else None), unticked),
-        level=_level(
-            session,
-            conv,
-            target,
-            [
-                s
-                for s in _sources(session, target, existing.doc_id if existing else None)
-                if s.key not in unticked
-            ],
-            earlier,
+        level=levels.effective(
+            levels.collection_level(session, saving.SAVED_COLLECTION),
+            _level(
+                session,
+                conv,
+                target,
+                [
+                    s
+                    for s in _sources(session, target, existing.doc_id if existing else None)
+                    if s.key not in unticked
+                ],
+                earlier,
+            ),
         ),
         messages=len(messages),
         project_name=repo.project_name(session, conv.project_id),
@@ -494,13 +496,10 @@ def save(session: Session, body: SavedIn) -> SavedResultOut:
             raise not_found("document")
         doc = found
     _write(session, doc, title, text)
-    # Security levels B9: the level from its sources, kept on the document (above its
-    # collection's; otherwise it follows the collection).
+    # Security levels B9: the level from its sources is kept on the document, also when its
+    # collection is as strict now: the collection may be lowered later.
     level = _level(session, conv, target, chosen, doc if update else None)
-    above = levels.rank(level) > levels.rank(levels.collection_level(session, doc.collection))
-    if not above:
-        doc.level, doc.level_by = None, None
-    elif level != doc.level:
+    if level != doc.level:
         doc.level, doc.level_by = level, "aios"
     # The same level as before keeps who set it: a level the person raised stays theirs.
     saved.conversation_id = conv.id

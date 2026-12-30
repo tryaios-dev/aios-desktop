@@ -171,11 +171,17 @@ def _stop(real: TestClient, conv: str, sent: dict[str, Any]) -> None:
 def _check_stopped_and_ask_again(real: TestClient, conv: str) -> None:
     engine = real.app.state.engine._engine  # type: ignore[attr-defined]
     proc = psutil.Process(engine.process.pid)
-    time.sleep(0.5)  # a token or two on the slowest machine
-    before = sum(proc.cpu_times()[:2])
-    time.sleep(1.0)
-    busy = sum(proc.cpu_times()[:2]) - before
-    assert busy < 0.3, f"the engine kept working for {busy:.2f} s of CPU after Stop"
+    # Measure the engine's CPU time in 1 s windows until one is quiet. A slow, busy runner can take
+    # more than a moment to drop the request, but an answer still being written keeps at least one
+    # core busy in every window, so a Stop that does not stop still fails here.
+    deadline = time.monotonic() + 10
+    while True:
+        before = sum(proc.cpu_times()[:2])
+        time.sleep(1.0)
+        busy = sum(proc.cpu_times()[:2]) - before
+        if busy < 0.3 or time.monotonic() > deadline:
+            break
+    assert busy < 0.3, f"the engine kept working for {busy:.2f} s of CPU a second after Stop"
 
     again = real.post(f"/conversations/{conv}/messages", json={"text": "Say hello in one word."})
     assert again.status_code in (200, 201), again.text

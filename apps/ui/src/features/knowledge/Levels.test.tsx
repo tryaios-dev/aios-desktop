@@ -143,8 +143,16 @@ describe('Collection levels in the library (F1 to F4, F13, C1)', () => {
   const open = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'ArrowDown' })
   const none = () => undefined
 
+  let levels = LIST
+  afterEach(() => {
+    levels = LIST
+  })
+  let docs = ['a', 'b', 'c'].map(doc)
+  afterEach(() => {
+    docs = ['a', 'b', 'c'].map(doc)
+  })
   function showLibrary(...lists: KnowledgeCollectionInfo[][]) {
-    vi.spyOn(api.knowledge, 'levels').mockResolvedValue(LIST)
+    vi.spyOn(api.knowledge, 'levels').mockResolvedValue(levels)
     const collections = vi.spyOn(api.knowledge, 'collections')
     for (const list of lists.slice(0, -1)) collections.mockResolvedValueOnce(list)
     collections.mockResolvedValue(lists[lists.length - 1])
@@ -152,7 +160,7 @@ describe('Collection levels in the library (F1 to F4, F13, C1)', () => {
     render(
       <MemoryRouter>
         <TooltipProvider>
-          <Library docs={['a', 'b', 'c'].map(doc)} query="" onQuery={none} filter="all" onFilter={none} run={null} leaving={new Set()} onAddFiles={none} onAsk={none} onOriginal={none} onRemove={none} onRemoveNow={none} onRetry={none} />
+          <Library docs={docs} query="" onQuery={none} filter="all" onFilter={none} run={null} leaving={new Set()} onAddFiles={none} onAsk={none} onOriginal={none} onRemove={none} onRemoveNow={none} onRetry={none} />
         </TooltipProvider>
       </MemoryRouter>,
     )
@@ -184,6 +192,65 @@ describe('Collection levels in the library (F1 to F4, F13, C1)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Lower the level' }))
     await waitFor(() => expect(set).toHaveBeenCalledWith('Board', 'secret', true))
     expect(await screen.findByText(LEVEL_LINES.autoAgain)).toBeTruthy()
+  })
+
+  it('F3: lowering to a level linked AI models may use says what is sent, before anything changes', async () => {
+    levels = { ...LIST, levels: LIST.levels.map((l) => ({ ...l, choosable: true, why_not: null })) }
+    const set = showLibrary([info()])
+    open(await levelButton())
+    await waitFor(async () => expect((await item('GENERAL RELEASE')).getAttribute('data-disabled')).toBeNull())
+    fireEvent.click(await item('GENERAL RELEASE'))
+    const dialog = (await screen.findByText('Lower Board to GENERAL RELEASE?')).closest('[role="alertdialog"], [role="dialog"]') as HTMLElement
+    expect(within(dialog).getByText(/AIOS can miss one/)).toBeTruthy()
+    expect(within(dialog).getByText('Names of people, companies and places are sent as they are written.')).toBeTruthy()
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  const withOwn = () => [{ ...doc('a'), level: 'top_secret', own_level: 'top_secret' } as KnowledgeDoc, { ...doc('b'), own_level: 'confidential' } as KnowledgeDoc, doc('c')]
+  const asked = async () => (await screen.findByText('2 documents in Board have their own security level')).closest('[role="alertdialog"]') as HTMLElement
+
+  it('raising a collection lists the documents with their own level, and keeps them all by default', async () => {
+    docs = withOwn()
+    const set = showLibrary([info()])
+    open(await levelButton())
+    fireEvent.click(await item('TOP SECRET'))
+    const dialog = await asked()
+    expect(set).not.toHaveBeenCalled()
+    expect(within(dialog).getByText('Redundant with TOP SECRET, but counts again if the collection is lowered')).toBeTruthy()
+    expect(within(dialog).queryByText(/^More restrictive/)).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep all and raise the collection' }))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('Board', 'top_secret'))
+  })
+
+  it('lowering removes only the own level the person picked, after both windows', async () => {
+    docs = withOwn()
+    const set = showLibrary([info()])
+    open(await levelButton())
+    fireEvent.click(await item('CONFIDENTIAL'))
+    const dialog = await asked()
+    expect(within(dialog).getByText('More restrictive than CONFIDENTIAL')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove the own level of b.txt' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove 1 and continue' }))
+    expect(set).not.toHaveBeenCalled()
+    const last = (await screen.findByText('Lower Board to CONFIDENTIAL?')).closest('[role="alertdialog"]') as HTMLElement
+    expect(within(last).getByText(/This applies to 2 documents\./)).toBeTruthy() // a.txt stays TOP SECRET
+    fireEvent.click(within(last).getByRole('button', { name: 'Lower the level' }))
+    await waitFor(() => expect(set).toHaveBeenCalledWith('Board', 'confidential', true, ['b']))
+  })
+
+  it('a redundant own level has an info mark that keeps or removes it', async () => {
+    docs = withOwn()
+    showLibrary([info()])
+    const setDoc = vi.spyOn(api.knowledge, 'setDocLevel').mockResolvedValue(true)
+    await levelButton()
+    expect(screen.queryByRole('button', { name: 'Own security level of a.txt' })).toBeNull() // it counts, and shows its chip
+    fireEvent.click(screen.getByRole('button', { name: 'Own security level of b.txt' }))
+    expect(await screen.findByText(/its own security level, CONFIDENTIAL\. It is redundant with the collection's level, SECRET/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }))
+    expect(setDoc).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Own security level of b.txt' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(setDoc).toHaveBeenCalledWith('b', null))
   })
 
   it('F4: a TOP SECRET collection locks Auto off and says why', async () => {

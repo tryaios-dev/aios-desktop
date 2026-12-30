@@ -10,6 +10,7 @@ no program starts are logged.
 import importlib.util
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
@@ -24,6 +25,7 @@ from tests.test_network_security_v2 import (  # noqa: F401 (fixtures)
     client,
     found,
     idle,
+    just_now,
     logs,
     wait,
 )
@@ -421,13 +423,14 @@ def logs() -> FakeLogs:  # noqa: F811 (the fixture of the v2 tests, with the rea
 def test_f9_f10_findings_come_with_the_checks(client: TestClient, logs: FakeLogs) -> None:  # noqa: F811
     client.post("/skills/network-security")
     wait(client, lambda s: s["last_check"] is not None)
+    at = just_now()
     logs.reading = LogReading(
         (),
-        (contact("C:\\Users\\Sam\\Downloads\\tool.exe", "203.0.113.7", 3389),),
+        (replace(contact("C:\\Users\\Sam\\Downloads\\tool.exe", "203.0.113.7", 3389), at=at),),
         (),
         {"activity_log": "300"},
         file_changes=tuple(
-            FileChange(e.at, e.program_path, e.program_name, e.folder, e.change)
+            FileChange(at + (e.at - NOW), e.program_path, e.program_name, e.folder, e.change)
             for e in changes(110)
         ),
     )

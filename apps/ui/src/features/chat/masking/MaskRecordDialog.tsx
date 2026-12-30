@@ -3,7 +3,7 @@ import type { MaskRecord } from '@aios/bridge-contract'
 import { formatTime } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/overlays'
-import { MaskText, Placeholder } from './MaskText'
+import { MaskText, PartLabel, Placeholder } from './MaskText'
 import { details } from './words'
 
 function sentOn(iso: string): string {
@@ -40,6 +40,17 @@ export function MaskRecordDialog({ open, onOpenChange, record, target }: { open:
             <h3 className="text-sm font-medium text-ink">The message as {target} received it</h3>
             <MaskText segments={record.text} className="mt-1.5" />
           </section>
+          {!!record.parts?.length && (
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium text-ink">Parts of documents that went with it</h3>
+              {record.parts.map((p) => (
+                <div key={p.label}>
+                  <PartLabel part={p} />
+                  <MaskText segments={p.segments} />
+                </div>
+              ))}
+            </section>
+          )}
           {record.placeholders.length > 0 && (
             <section>
               <h3 className="text-sm font-medium text-ink">What each placeholder stands for</h3>

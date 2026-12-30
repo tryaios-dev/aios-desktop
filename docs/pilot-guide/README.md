@@ -49,7 +49,13 @@ answers come from an AI model that runs here too. Nothing leaves the computer un
   is never used by Auto; choose its documents yourself. CONFIDENTIAL also lets answers written
   from it go to your organisation's AI server. Raising a level takes effect at once; lowering
   asks first and is listed in Activity. One document can be raised above its collection from its
-  row menu. RESTRICTED and GENERAL RELEASE are shown but cannot be chosen in this version. The
+  row menu. It keeps that level when you change the collection, unless you remove it: AIOS lists
+  such documents first, and an info mark shows a level that has no effect for now. RESTRICTED and GENERAL RELEASE also let parts of a document go to a linked AI model
+  (Claude, ChatGPT and others), after you press **Allow once** for that question. AIOS hides the
+  private details it recognises and sends the rest of the text; GENERAL RELEASE sends names as
+  written. It can miss a detail, so **Review** shows exactly what goes. A document with a password,
+  a key or health details stays here until you release it, and nothing goes from a Sensitive
+  project. Your organisation can switch this off, and then the two levels cannot be chosen. The
   levels are your own or your organisation's marking: AIOS is not approved to hold government
   classified information.
 - **Add skills to my AI:** add a skill (for example Meeting minutes or Chart maker) and switch

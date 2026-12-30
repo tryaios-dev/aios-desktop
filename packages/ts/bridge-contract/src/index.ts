@@ -147,6 +147,23 @@ export const Restored = z.object({
 });
 export type Restored = z.infer<typeof Restored>;
 
+/** Why a document stays on this computer: a password or key, or health details, was found in it,
+ * or the person keeps it here (Document masking specs F6, F7). */
+export const StaysReason = z.enum(["password", "health", "kept"]);
+export type StaysReason = z.infer<typeof StaysReason>;
+
+export const KnowledgePrivate = z.object({
+  checked: z.boolean(),
+  counts: z.record(z.string(), z.number().int()),
+  /** Empty: nothing holds it back. */
+  stays: z.array(StaysReason),
+  /** What was found that holds a document back, also when the person released it. */
+  held: z.array(StaysReason),
+  released: z.boolean(),
+  kept: z.boolean(),
+});
+export type KnowledgePrivate = z.infer<typeof KnowledgePrivate>;
+
 /** Security levels of My secure knowledge (Security levels spec v1.0, B2), strictest first.
  * Never mixed with a project's class, where `restricted` is the strictest. */
 export const SecurityLevel = z.enum(["top_secret", "secret", "confidential", "restricted", "general_release"]);
@@ -204,12 +221,36 @@ export const KnowledgeDoc = z.object({
     })
     .nullable()
     .optional(),
+  /** Its private details, counted by kind, and whether it may go to a linked model. */
+  private: KnowledgePrivate.nullable().optional(),
   /** Security levels (F5, R3): the level that counts, and its own level when it was raised above
    * its collection (null: Same as the collection). */
   level: SecurityLevel.optional(),
   own_level: SecurityLevel.nullable().optional(),
 });
 export type KnowledgeDoc = z.infer<typeof KnowledgeDoc>;
+
+/** One private detail of a document, with the words around the place it first stands (F4). */
+export const KnowledgeFind = z.object({
+  value: z.string(),
+  kind: z.string(),
+  times: z.number().int(),
+  hidden: z.boolean(),
+  by: z.enum(["aios", "person"]),
+  /** A password or key, or what the organisation fixed: always hidden. */
+  locked: z.boolean(),
+  place: z.string(),
+  before: z.string(),
+  after: z.string(),
+});
+export type KnowledgeFind = z.infer<typeof KnowledgeFind>;
+
+export const KnowledgeDetails = z.object({
+  doc_id: z.string(),
+  total: z.number().int(),
+  finds: z.array(KnowledgeFind),
+});
+export type KnowledgeDetails = z.infer<typeof KnowledgeDetails>;
 
 /** What adding a folder would copy, shown before anything is added. */
 export const FolderPreview = z.object({
@@ -241,6 +282,9 @@ export const KnowledgeCollectionInfo = z.object({
   ready: z.number().int(),
   auto_use: z.boolean(),
   summary: z.string().nullable().optional(),
+  /** Of its ready documents: those that stay here, and those not checked yet. */
+  stay_here: z.number().int().optional(),
+  checking: z.number().int().optional(),
   /** Security levels (F1, F13): the level that counts, the one the person gave it, and whether
    * the organisation's lowest level holds it above that. */
   level: SecurityLevel.optional(),
@@ -378,6 +422,10 @@ export const SearchModel = z.object({
   passages: z.number().int().optional(),
 });
 export type SearchModel = z.infer<typeof SearchModel>;
+
+/** The better names model of prompt masking: pinned files, downloaded on request (D7). */
+export const NamesModel = SearchModel.omit({ indexed: true, passages: true });
+export type NamesModel = z.infer<typeof NamesModel>;
 
 /** A skill: an instruction the AI on this computer follows while it is on. */
 export const SkillEntry = z.object({
@@ -957,10 +1005,18 @@ export const AnswerKnowledge = z
     files: z.number().int().optional(),
     /** Files in a conversation (R11): the answer was written from this many files of it. */
     from_files: z.number().int().optional(),
+    /** Written while the AI could read this many answers from documents or files: it may repeat them. */
+    from_answers: z.number().int().optional(),
     covered: z.number().int().optional(),
     doc_ids: z.array(z.string()).optional(),
     reason: z.enum(["nothing_found", "still_indexing", "no_documents", "left_out"]).optional(),
     local_only: z.boolean().optional(),
+    /** Written by a linked AI model, from parts the person allowed. */
+    linked: z.boolean().optional(),
+    /** AIOS answered it itself while the conversation uses a linked AI model. Nothing was sent. */
+    here: z.boolean().optional(),
+    /** Documents that matched and stayed on this computer (F13). */
+    left_out: z.number().int().optional(),
     choices: z.array(z.string()).optional(),
     /** "Budget plan.xlsx · Finance": one per choice, to tell them apart. */
     choice_labels: z.array(z.string()).optional(),
@@ -1037,6 +1093,7 @@ export const Message = z.object({
    * chose to send as they are. Null when it was not sent there. */
   hidden: z.number().int().nullable().optional(),
   sent_as_is: z.number().int().nullable().optional(),
+  parts_sent: z.number().int().nullable().optional(),
   /** An answer that used the web (F7): the service, the words searched after the person's check,
    * and the pages AIOS gave the AI. */
   web: z
@@ -1347,6 +1404,9 @@ export const SearchRun = z.object({
   searches_so_far: z.number().int(),
   /** Every search failed: why (search_key_rejected, search_refused, search_timeout, search_unreachable). */
   failed: z.string().nullable(),
+  /** Details the conversation hides that these searches are about: their results do not go to a
+   * linked AI model until the person chooses (`search_names_hidden`). */
+  held: z.array(z.string()).optional(),
 });
 export type SearchRun = z.infer<typeof SearchRun>;
 
@@ -1387,17 +1447,71 @@ export const MaskPreviewInput = z.object({
   send_once: z.array(z.string().max(2000)).max(200).optional(),
   resource_id: z.string().max(64).optional(),
   model_id: z.string().max(100).optional(),
+  /** The documents of the question, as they will be sent with it. */
+  knowledge_ids: KnowledgeIds,
+  knowledge_mode: KnowledgeMode.optional(),
+  /** The files of the conversation it is sent with (Ask again uses the same ones). */
+  attachment_ids: AttachmentIds,
+  /** A web search already made for it, when it is shown again: its pages go with it. */
+  search_id: z.string().max(64).optional(),
 });
 export type MaskPreviewInput = z.infer<typeof MaskPreviewInput>;
 
+/** A part of a document as the linked model gets it, under a plain label ("Document 1, page 4").
+ * ``name``: the document's own name, shown on this computer only. */
+export const MaskPart = z.object({
+  label: z.string(),
+  doc_id: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  segments: z.array(MaskSegment),
+});
+export type MaskPart = z.infer<typeof MaskPart>;
+
+/** A document that may not leave, and the gate that is closed (F14). */
+export const MaskBlocked = z.object({
+  doc_id: z.string(),
+  name: z.string(),
+  reason: z.enum(["locked", "restricted", "level", "password", "health", "kept", "unchecked", "removed"]),
+});
+export type MaskBlocked = z.infer<typeof MaskBlocked>;
+
+/** A copy of a hidden name typed in lower case ("ask rossi"): the name or the word? It goes as
+ * written unless the person hides this copy ("Hide this one"). */
+export const MaskUnsure = z.object({
+  id: z.string(),
+  value: z.string(),
+  /** The hidden name it may be. */
+  name: z.string(),
+  /** Its placeholder when hidden; null: sent as written. */
+  key: z.string().nullable(),
+  before: z.string(),
+  after: z.string(),
+});
+export type MaskUnsure = z.infer<typeof MaskUnsure>;
+
+/** ``MaskUnsure.id``. */
+export const MaskCopyId = z.string().regex(/^[0-9a-f]{32}$/);
+
 export const MaskPreview = z.object({
   applies: z.boolean(),
+  /** AIOS answers it itself on this computer: nothing is sent, so nothing is asked. */
+  here: z.boolean().optional(),
   messages: z.array(MaskMessage),
   details: z.array(MaskDetail),
   hidden: z.number().int(),
   sent: z.number().int(),
   counts: z.record(z.string(), z.number().int()),
   password: z.boolean(),
+  /** Documents parts of which would be sent, with how many details are hidden in each (F9). */
+  documents: z.array(z.object({ doc_id: z.string(), name: z.string(), hidden: z.number().int() })).optional(),
+  parts: z.array(MaskPart).optional(),
+  /** This request, kept for ten minutes: a send that names it sends exactly these parts. */
+  prepared_id: z.string().nullable().optional(),
+  part_tokens: z.number().int().optional(),
+  left_out: z.number().int().optional(),
+  blocked: z.array(MaskBlocked).optional(),
+  /** Copies of a hidden name typed in lower case, in the question and the documents shown. */
+  unsure: z.array(MaskUnsure).optional(),
 });
 export type MaskPreview = z.infer<typeof MaskPreview>;
 
@@ -1408,6 +1522,7 @@ export const MaskRecord = z.object({
   model_id: z.string().nullable(),
   model_name: z.string().nullable(),
   text: z.array(MaskSegment),
+  parts: z.array(MaskPart).optional(),
   placeholders: z.array(z.object({ key: z.string(), value: z.string() })),
   hidden: z.number().int(),
   sent_as_is: z.number().int(),
@@ -1960,6 +2075,9 @@ export interface AiosBridge {
     /** What is hidden before a message goes to a cloud AI model. */
     masking(): Promise<MaskingSettings>;
     updateMasking(categories: Record<string, boolean>): Promise<MaskingSettings>;
+    /** The better names model, and its download. */
+    namesModel(): Promise<NamesModel>;
+    downloadNamesModel(): Promise<NamesModel>;
     /** A workspace's "Always hide" (hide) and "Never hide" (allow) lists. */
     maskingTerms(workspaceId: string): Promise<MaskingTerm[]>;
     addMaskingTerm(workspaceId: string, term: string, kind: "hide" | "allow"): Promise<MaskingTerm>;
@@ -2016,6 +2134,8 @@ export interface AiosBridge {
       searchId?: string,
       /** Files in a conversation (B10): the files of this conversation that go with it. */
       attachmentIds?: string[],
+      /** The request the person was shown, with parts of documents (``MaskPreview.prepared_id``). */
+      preparedId?: string,
     ): Promise<Exchange>;
     /** Ask the conversation's model what to search the web for. Nothing is searched yet. */
     searchSuggest(
@@ -2033,6 +2153,7 @@ export interface AiosBridge {
       sendOnce?: string[],
       mode?: KnowledgeMode,
       searchId?: string,
+      preparedId?: string,
     ): Promise<Exchange>;
     /** Check every matching file for a question across many files (F11), in the background. */
     startCheck(id: string, messageId: string): Promise<KnowledgeCheck>;
@@ -2049,6 +2170,8 @@ export interface AiosBridge {
     maskingPreview(id: string, input: MaskPreviewInput): Promise<MaskPreview>;
     /** "Always send in this conversation" (send), "Hide this" (hide), or back to AIOS (null). */
     maskingChoice(id: string, value: string, choice: MaskChoice): Promise<void>;
+    /** "Hide this one" (true) for one copy of a name typed in lower case, or send it as written. */
+    maskingCopy(id: string, copy: string, hide: boolean): Promise<void>;
     /** What a sent message looked like when it left this computer. */
     maskingRecord(id: string, messageId: string): Promise<MaskRecord>;
     /** GET /conversations/{id}/generation: answering now, its phase and the answer so far. */
@@ -2209,11 +2332,18 @@ export interface AiosBridge {
     collections(): Promise<KnowledgeCollectionInfo[]>;
     /** Leave a collection out of automatic use, or use it again. Chosen files still work. */
     setAutoUse(name: string, autoUse: boolean): Promise<KnowledgeCollectionInfo[]>;
+    /** A document's private details, each in its sentence. */
+    privateDetails(id: string): Promise<KnowledgeDetails>;
+    /** Hide a value in the whole document (true), do not hide it (false), or as AIOS found it. */
+    correctDetail(id: string, value: string, hidden: boolean | null): Promise<KnowledgeDetails>;
+    /** Release a held-back document, or keep a document on this computer. */
+    setLinkedDocument(id: string, change: { released?: boolean; kept?: boolean }): Promise<KnowledgeDoc>;
     /** Security levels: the five levels for the picker, and which can be chosen (F1, F13, C19). */
     levels(): Promise<SecurityLevels>;
     /** A collection's level (F2, F3). Raising takes effect at once; lowering needs `confirmed`, set
-     * after the window asked (R12). */
-    setCollectionLevel(name: string, level: SecurityLevel, confirmed?: boolean): Promise<KnowledgeCollectionInfo[]>;
+     * after the window asked (R12). Documents keep their own level, except those in `removeOwn`
+     * (ids): the person chose it for each one, and that needs `confirmed` too. */
+    setCollectionLevel(name: string, level: SecurityLevel, confirmed?: boolean, removeOwn?: string[]): Promise<KnowledgeCollectionInfo[]>;
     /** Raise one document above its collection, or put it back with null (F5, R13). */
     setDocLevel(id: string, level: SecurityLevel | null, confirmed?: boolean): Promise<KnowledgeDoc>;
     /** The search model for meaning search, and how far the library is indexed. */

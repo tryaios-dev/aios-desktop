@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { useStore, useStoreShallow } from '@/lib/store'
 import { useExtras } from '@/lib/extras'
 import { answerAllowOnce, maskPreview, updateAllowOnce } from '@/lib/allowOnce'
+import { answerHeld } from '@/lib/webSearch'
 import { pluralise } from '@/lib/format'
 import { isChatResource, resourceForModel, resourceModels } from '@/lib/types'
 import { RESOURCES, formatCost, resourceById } from '@/data/resources'
@@ -13,6 +14,8 @@ import { ConfirmDialog, Dialog } from '@/components/ui/overlays'
 import { Button } from '@/components/ui/button'
 import { RadioCard, RadioGroup } from '@/components/ui/fields'
 import { Callout } from '@/components/ui/feedback'
+import { MaskDocuments } from '@/features/chat/masking/MaskDocuments'
+import { MaskUnsure } from '@/features/chat/masking/MaskUnsure'
 import { MaskReview } from '@/features/chat/masking/MaskReview'
 import { MaskSummary } from '@/features/chat/masking/MaskSummary'
 import { applyHide, applyPick } from '@/features/chat/masking/choices'
@@ -25,6 +28,7 @@ export function GlobalDialogs() {
       <ContinueLocallyDialog />
       <ModelChoiceDialog />
       <AllowOnceDialog />
+      <HeldSearchDialog />
       <DocumentDialogs />
     </>
   )
@@ -145,7 +149,8 @@ function AllowOnceDialog() {
   const listed = priceList?.providers.find((p) => p.id === linked?.id)?.models.find((m) => m.id === model?.id)
   const priceIn = linkedModel?.price_in ?? listed?.price_in ?? null
   const priceOut = linkedModel?.price_out ?? listed?.price_out ?? null
-  const cost = priceIn !== null && priceOut !== null ? estimateCost(history, priceIn, priceOut) : null
+  const documents = prompt?.preview?.documents ?? []
+  const cost = priceIn !== null && priceOut !== null ? estimateCost(history, priceIn, priceOut, prompt?.preview?.part_tokens) : null
   const short = entry?.short ?? 'the provider'
   const target = linked?.name ?? entry?.name ?? 'the cloud AI model'
   const [busy, setBusy] = useState(false)
@@ -157,7 +162,7 @@ function AllowOnceDialog() {
   // A choice in Review: kept (or sent once), then the preview is asked for again.
   const refresh = async (sendOnce: string[]) => {
     if (!prompt) return
-    const next = await maskPreview(prompt.conversation_id, prompt.again, prompt.text, sendOnce)
+    const next = await maskPreview(prompt.conversation_id, prompt.again, prompt.text, sendOnce, prompt.documents)
     updateAllowOnce({ sendOnce, ...(next && next !== 'failed' && next.applies ? { preview: next } : {}) })
   }
 
@@ -218,6 +223,7 @@ function AllowOnceDialog() {
         cancelLabel="Stay on this computer"
         onConfirm={() => answerAllowOnce(true)}
       >
+        {preview && prompt && <MaskUnsure conversationId={prompt.conversation_id} preview={preview} onChanged={() => refresh(prompt.sendOnce)} />}
         {preview && (
           <div className="mb-3">
             <MaskSummary preview={preview} target={target} onReview={() => updateAllowOnce({ view: 'review' })} backIn={document.sections === null ? 'the plan and the document' : 'the document'} />
@@ -268,12 +274,29 @@ function AllowOnceDialog() {
         if (!o) answerAllowOnce(false)
       }}
       eyebrow="This will leave your computer"
-      title={`Send ${pluralise(sent, 'message')} from “${title}” to ${name}${where}?`}
-      description="Only this conversation goes, and only this time. Activity keeps a note of it."
+      title={documents.length ? `Send parts of ${pluralise(documents.length, 'document')} to ${name}${where}?` : `Send ${pluralise(sent, 'message')} from “${title}” to ${name}${where}?`}
+      description={
+        documents.length
+          ? `They go with ${pluralise(sent, 'message')} from “${title}”, and only this time. Activity keeps a note of it.`
+          : 'Only this conversation goes, and only this time. Activity keeps a note of it.'
+      }
+      extra={
+        (documents.length > 0 || !!preview?.blocked?.length) && (
+          <Button variant="ghost" onClick={() => answerAllowOnce(false, true)}>
+            Answer on this computer
+          </Button>
+        )
+      }
+      width={documents.length || preview?.blocked?.length ? 'md' : 'sm'}
       confirmLabel="Allow once"
       cancelLabel="Stay on this computer"
       onConfirm={() => answerAllowOnce(true)}
     >
+      {prompt?.why && (
+        <div className="mb-3">
+          <Callout tone="caution">{prompt.why}</Callout>
+        </div>
+      )}
       {conv?.web_search && !prompt?.again && searchService && (
         <div className="mb-3 rounded-lg border border-line bg-paper-raised px-3 py-2.5">
           <p className="text-sm font-medium text-ink">Search the web is on</p>
@@ -282,6 +305,8 @@ function AllowOnceDialog() {
           </p>
         </div>
       )}
+      {preview && <MaskDocuments preview={preview} onReleased={() => refresh(prompt?.sendOnce ?? [])} />}
+      {preview && prompt && <MaskUnsure conversationId={prompt.conversation_id} preview={preview} onChanged={() => refresh(prompt.sendOnce)} />}
       {preview && (
         <div className="mb-3">
           <MaskSummary preview={preview} target={target} onReview={() => updateAllowOnce({ view: 'review' })} />
@@ -298,16 +323,49 @@ function AllowOnceDialog() {
   )
 }
 
+/**
+ * Search results about a detail the conversation hides (Document masking R16). The linked model
+ * sees a placeholder; the results would show who or what it is, masked or not. So they go nowhere
+ * until the person chooses.
+ */
+function HeldSearchDialog() {
+  const held = useStore((s) => s.heldSearch)
+  const named = held?.names.join(', ') ?? ''
+  return (
+    <ConfirmDialog
+      open={!!held}
+      onOpenChange={(o) => {
+        if (!o) answerHeld('cancel')
+      }}
+      eyebrow="Search results"
+      title={named ? `The results are about ${named}` : 'The results are about something this conversation hides'}
+      description={`The linked AI model sees only a placeholder for ${named || 'it'}. The results would show who or what it is, so AIOS has not sent them to it. The local AI can read them as they are.`}
+      confirmLabel="Answer on this computer"
+      cancelLabel="Don't send"
+      onConfirm={() => answerHeld('here')}
+      extra={
+        !!named && (
+          <Button variant="ghost" onClick={() => answerHeld('send')}>
+            Always send {named} in this conversation
+          </Button>
+        )
+      }
+      width="md"
+    />
+  )
+}
+
 /** Tokens in a message, roughly: about four characters each. */
 const roughTokens = (text: string) => Math.ceil(text.length / 4)
 /** What an answer is assumed to write, until the provider says. */
 const ANSWER_TOKENS = 500
 
 /**
- * AIOS's estimate before anything is sent: the conversation read again, plus a typical answer, at
+ * AIOS's estimate before anything is sent: the conversation read again, the parts of documents
+ * that go with it, plus a typical answer, at
  * the provider's list price per million tokens. The answer's real count comes back with it.
  */
-function estimateCost(history: { content: string }[], priceIn: number, priceOut: number): number {
-  const read = history.reduce((n, m) => n + roughTokens(m.content), 0) + 200
+function estimateCost(history: { content: string }[], priceIn: number, priceOut: number, partTokens = 0): number {
+  const read = history.reduce((n, m) => n + roughTokens(m.content), 0) + 200 + partTokens
   return (read * priceIn + ANSWER_TOKENS * priceOut) / 1_000_000
 }

@@ -203,7 +203,7 @@ async function allowDocument(conversationId: string, text: string, kind: Documen
   } catch {
     estimate = null
   }
-  const answer = await askAllowOnce(conversationId, false, text, false, { kind, estimate, sections: sections ?? null })
+  const answer = await askAllowOnce(conversationId, false, text, false, undefined, undefined, { kind, estimate, sections: sections ?? null })
   if (answer === 'failed') return 'failed'
   return { ...answer, estimate }
 }

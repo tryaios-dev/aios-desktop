@@ -17,6 +17,10 @@ describe('Send this answer too (Security levels F10, R11)', () => {
     expect(sendAlongOf({ kind: 'answer', used: true, level: 'secret', may_add: false, added: true }, true)).toEqual(stays)
   })
 
+  it('gives the real reason when the level alone would let it go', () => {
+    expect(sendAlongOf({ kind: 'answer', used: true, level: 'restricted', may_add: false }, false)).toEqual({ kind: 'stays', line: 'This answer stays on this computer: the project is Sensitive, or your organisation keeps documents here.' })
+  })
+
   it('keeps the choice for an answer with no level (files of the conversation)', () => {
     expect(sendAlongOf({ kind: 'chosen', used: true }, true)).toEqual({ kind: 'choice', added: true })
   })

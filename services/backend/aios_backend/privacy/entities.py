@@ -1,6 +1,11 @@
 """Layer B of prompt masking: names, companies and places from context, on this computer.
 
-The model is spaCy's multilingual WikiNER model ``xx_ent_wiki_sm`` (MIT, about 40 MB, English,
+Two models. ``privaite`` finds more names with fewer mistakes and is the one used once the person
+has downloaded it. Until then, and if its files are damaged, spaCy does the work as before. While
+privaite is in use spaCy goes on reading the same text for a while as a check (``_compare``): what
+only it finds is counted in the log, never hidden or written down, so a drop shows.
+
+spaCy's model is the multilingual WikiNER model ``xx_ent_wiki_sm`` (MIT, about 40 MB, English,
 Italian and other languages). Measured on 2 December 2026 against the English-only model, it found
 every name, company and place in a small English and Italian set where the English model missed
 some and read Italian phrases as names; about 6 ms per sentence on the 8 GB laptop. The Italian
@@ -15,8 +20,14 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from functools import cache
+from pathlib import Path
 from typing import Any
 
+import psutil
+
+from aios_backend.library.meaning import complete
+from aios_backend.privacy import privaite
+from aios_backend.privacy.detect import ENTITY_CATEGORIES, LEGAL_FORM
 from aios_common.logging import get_logger, log_event
 
 log = get_logger("privacy")
@@ -81,12 +92,15 @@ _COMMON = frozenset(
         "iban", "swift", "bic", "pin", "ssn", "cnic", "cvv", "cvc", "otp", "url", "ip", "api",
         "id", "dob", "email", "e-mail", "phone", "password", "pwd", "passcode", "token", "nif",
         "vat", "iva", "p.iva", "cf", "codice fiscale", "partita iva", "tel", "cell", "fax",
+        # short forms of work chat, which privaite can read as names
+        "eod", "eom", "eow", "oof", "ttyl", "lmao", "fyi", "ty", "mon", "tue", "tues", "wed",
+        "thurs", "fri", "emea", "latam",
     )
 )  # fmt: skip
 
 
 @cache
-def _not_names() -> frozenset[str]:
+def not_names() -> frozenset[str]:
     """Read when the first find is checked, not at import: importing spaCy holds Python's lock
     for seconds (94 s with the model on a fresh install while the antivirus scanned them), and
     the backend imports this module before it starts."""
@@ -98,21 +112,30 @@ def _not_names() -> frozenset[str]:
     return _COMMON | frozenset(w.casefold() for w in (*EN, *IT))
 
 
-def _keep(text: str, category: str) -> bool:
+def _keep(text: str, category: str, spacy: bool = True) -> bool:
     """False for finds that are not private details: countries, code, lower-case words, and a
-    single common word ("Keep", "Scrivi") the model read as a name."""
-    if _CODE.search(text) or not any(c.isupper() for c in text):
+    single common word ("Keep", "Scrivi") the model read as a name. A legal form is not code
+    (Rossi Industriale S.p.A., Kjærgaard & Søn A/S). privaite (``spacy`` False) needs less: it
+    knows a name typed in lower case ("call maria"), and stop words that are also names."""
+    if _CODE.search(LEGAL_FORM.sub("", text)):
         return False
-    words, not_names = text.split(), _not_names()
-    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in not_names:
+    if (spacy or category != "PERSON") and not any(c.isupper() for c in text):
         return False
-    if text.strip().casefold() in not_names:
+    words, common = text.split(), not_names() if spacy else _COMMON
+    if len(words) == 1 and words[0].strip(".,;:!?'\"").casefold() in common:
+        return False
+    if text.strip().casefold() in common:
         return False
     return not (category == "PLACE" and text.strip().casefold() in COUNTRIES)
 
 
 _lock = threading.Lock()
-_model: Any = None
+_model: Any = None  # spaCy's
+_folder: Path | None = None  # privaite's files, once they are all there (``use_folder``)
+_privaite: Callable[[str], list[tuple[int, int, str]]] | None = None  # opened on first use
+# Both models together take about 800 MB, against 450 for privaite alone (measured): too much
+# beside the local AI on an 8 GB computer, which runs without the comparison.
+COMPARE = psutil.virtual_memory().total >= 12 * 1024**3
 
 
 def _load() -> Any:
@@ -131,7 +154,7 @@ def _load() -> Any:
 CHUNK = 100_000
 # The finds for the texts read last: a conversation's history goes out again with every message.
 CACHE = 256
-_cache: "OrderedDict[str, tuple[tuple[int, int, str], ...]]" = OrderedDict()
+_cache: "OrderedDict[tuple[str, str], tuple[tuple[int, int, str], ...]]" = OrderedDict()
 
 
 def _pieces(text: str, size: int) -> Iterator[tuple[int, str]]:
@@ -146,41 +169,114 @@ def _pieces(text: str, size: int) -> Iterator[tuple[int, str]]:
         start = end
 
 
-def _read(text: str) -> tuple[tuple[int, int, str], ...]:
+def _spacy(text: str) -> Iterator[tuple[int, int, str]]:
     model = _load()
     size = max(1, min(CHUNK, model.max_length))
-    found: list[tuple[int, int, str]] = []
     for offset, piece in _pieces(text, size):
         for ent in model(piece).ents:
             category = LABELS.get(ent.label_)
             if category is not None and _keep(ent.text, category):
-                found.append((offset + ent.start_char, offset + ent.end_char, category))
-    return tuple(found)
+                yield offset + ent.start_char, offset + ent.end_char, category
+
+
+def _read(text: str) -> tuple[tuple[int, int, str], ...]:
+    reader = _open()
+    if reader is None:
+        return tuple(_spacy(text))
+    found = tuple(
+        (offset + start, offset + end, category)
+        for offset, piece in _pieces(text, CHUNK)
+        for start, end, category in reader(piece)
+        if category not in ENTITY_CATEGORIES or _keep(piece[start:end], category, spacy=False)
+    )
+    _compare(text, found)
+    return found
+
+
+def _compare(text: str, found: tuple[tuple[int, int, str], ...]) -> None:
+    """How many people's names both models found, and how many only one did: counts only. Never
+    in the way: spaCy is not loaded for it here, and its failing stops nothing."""
+    if not COMPARE or _model is None:
+        return
+    try:
+        ours = [(s, e) for s, e, c in found if c == "PERSON"]
+        theirs = [(s, e) for s, e, c in _spacy(text) if c == "PERSON"]
+    except Exception as exc:
+        log_event(log, "names_compare_failed", error_code=type(exc).__name__)
+        return
+    if not ours and not theirs:
+        return
+
+    def alone(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> int:
+        return sum(all(e <= s2 or s >= e2 for s2, e2 in b) for s, e in a)
+
+    only = alone(ours, theirs)
+    log_event(
+        log,
+        "names_compared",
+        both=len(ours) - only,
+        only_privaite=only,
+        only_spacy=alone(theirs, ours),
+    )
 
 
 def find(text: str) -> Iterator[tuple[int, int, str]]:
-    """(start, end, PERSON | COMPANY | PLACE) for the names, companies and places in ``text``.
+    """(start, end, category) for the names, companies and places in ``text``, and with privaite
+    also street addresses and dates of birth.
     Raises if the model cannot be loaded: masking then fails closed and nothing is sent."""
     if not text.strip():
         return
+    key = (version(), text)
     with _lock:
-        found = _cache.get(text)
+        found = _cache.get(key)
         if found is not None:
-            _cache.move_to_end(text)
+            _cache.move_to_end(key)
     if found is None:
         found = _read(text)
         with _lock:
-            _cache[text] = found
+            _cache[key] = found
             while len(_cache) > CACHE:
                 _cache.popitem(last=False)
     yield from found
 
 
+def use_folder(models_dir: Path | None) -> None:
+    """Read with privaite if its files are in the models folder (start-up, after its download),
+    else with spaCy."""
+    global _folder, _privaite
+    folder = models_dir / privaite.FOLDER if models_dir is not None else None
+    with _lock:
+        _folder = folder if folder is not None and complete(folder, privaite.FILES) else None
+        _privaite = None
+
+
+def _open() -> Callable[[str], list[tuple[int, int, str]]] | None:
+    """privaite, opened on first use so no text is read by spaCy only because it was still
+    loading. None: not downloaded, or a damaged file (spaCy carries on)."""
+    global _folder, _privaite
+    with _lock:
+        if _privaite is None and _folder is not None:
+            try:
+                _privaite = privaite.Privaite(_folder)
+                log_event(log, "names_model_loaded")
+            except Exception as exc:
+                _folder = None
+                log_event(log, "names_model_unusable", error_code=type(exc).__name__)
+        return _privaite
+
+
+def version() -> str:
+    """Which names model reads now."""
+    return "spacy-xx_ent_wiki_sm-3.8.0" if _folder is None else privaite.MODEL
+
+
 def warm() -> None:
-    """Load the model ahead of the first message (in the background: see ``warm_soon``)."""
+    """Load the models ahead of the first message (in the background: see ``warm_soon``): spaCy's
+    only when it is needed, alone or to compare."""
     try:
-        _load()
-        _not_names()
+        if _open() is None or COMPARE:
+            _load()
+        not_names()
     except Exception:
         log_event(log, "entity_model_unavailable")
 

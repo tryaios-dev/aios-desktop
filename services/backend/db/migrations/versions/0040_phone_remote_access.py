@@ -1,7 +1,7 @@
 """phone remote access
 
-Revision ID: 0037
-Revises: 0036
+Revision ID: 0040
+Revises: 0039
 Create Date: 2026-12-29 10:00:00.000000
 
 Mobile and Desktop Connectivity v1.1, MOB-CONN-01: the Remote access switch, next to Phone access.
@@ -14,8 +14,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0037"
-down_revision: str | None = "0036"
+revision: str = "0040"
+down_revision: str | None = "0039"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

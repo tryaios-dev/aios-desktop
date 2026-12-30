@@ -113,6 +113,8 @@ export interface AppState {
   allowOnce: AllowOnceQuestion | null
   /** Web search: the card in the conversation while a question is searched for (F3 to F6). */
   webSearch: WebSearchCard | null
+  /** Search results about a detail the conversation hides wait for the person (R16). */
+  heldSearch: { conversation_id: string; names: string[] } | null
   /** Why a linked cloud model did not answer the last message (Option 1): shown above the box. */
   resourceRefusal: { conversation_id: string; code: string } | null
   modelChoice: ModelChoicePrompt | null
@@ -227,6 +229,7 @@ export const useStore = create<Store>()((set, get) => {
     continueLocally: null,
     allowOnce: null,
     webSearch: null,
+    heldSearch: null,
     resourceRefusal: null,
     modelChoice: null,
     fallbackNotice: null,

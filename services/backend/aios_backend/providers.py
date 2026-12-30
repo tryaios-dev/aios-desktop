@@ -163,7 +163,9 @@ class ProviderRouter:
                 client.close()
             raise EngineError("engine_failed")
         try:
-            with client.stream("POST", self._url, json=body, headers=headers) as resp:
+            with client.stream(
+                "POST", self._url, json=body, headers=headers, extensions={"trace": out.trace}
+            ) as resp:
                 out._response = resp  # Stop can close it (``Streamed.abort``)
                 if resp.status_code == 404:
                     raise NoModel

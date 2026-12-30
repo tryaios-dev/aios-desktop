@@ -15,6 +15,8 @@ A question becomes an FTS5 query of quoted words only, so no question can break 
 Everything happens on this computer, inside the encrypted chats.db; nothing is logged.
 """
 
+import functools
+import json
 import math
 import re
 from collections.abc import Iterable, Sequence
@@ -63,6 +65,7 @@ STEM_MIN = 4  # a stem keeps at least this many letters
 STEMMED_FROM = 5  # shorter words are searched as they are ("days", "plan")
 
 
+@functools.lru_cache(maxsize=1 << 16)  # called for each word of every file name, every question
 def light_stem(word: str) -> str:
     """A word without its ending, the same for its singular and plural in English, Italian and
     German ("contracts" and "contract", "contratti" and "contratto", "Verträge" and
@@ -150,6 +153,8 @@ class Scope:
 
     off: frozenset[str] = frozenset()
     only: str | None = None
+    # Only these documents: the ones that may go to a linked model (``library.door``).
+    among: frozenset[str] | None = None
     off_docs: frozenset[str] = frozenset()
     # Collections out only because of their level (R5): not even named in a list or a count.
     unlisted: frozenset[str] = frozenset()
@@ -229,6 +234,9 @@ def _in_scope(stmt, where: Scope):  # type: ignore[no-untyped-def]
         stmt = stmt.where(KnowledgeDoc.collection.not_in(where.off))
     if where.off_docs:
         stmt = stmt.where(KnowledgeDoc.id.not_in(where.off_docs))
+    if where.among is not None:
+        among = text("knowledge_docs.id IN (SELECT value FROM json_each(:among))")
+        stmt = stmt.where(among.bindparams(among=json.dumps(sorted(where.among))))
     return stmt
 
 
@@ -344,15 +352,16 @@ def with_same_stems(stems: Iterable[str]) -> set[str]:
 
 def _kind_words(words: Iterable[str]) -> set[str]:
     """The kinds of document among words, also inside German compounds ("liefervertrag")."""
-    out = set()
-    for w in words:
-        if w in _KIND_OF:
-            out.add(_KIND_OF[w])
-            continue
-        for known, kind in _KIND_OF.items():
-            if len(known) >= 6 and w.endswith(known):
-                out.add(kind)
-    return out
+    return set().union(*map(_kinds_of, words))
+
+
+# Remembered: every planner run calls it for each word of every file name (measured: 78% of a
+# question's planning time in a library of 20,000 documents).
+@functools.lru_cache(maxsize=1 << 16)
+def _kinds_of(word: str) -> frozenset[str]:
+    if word in _KIND_OF:
+        return frozenset({_KIND_OF[word]})
+    return frozenset(k for known, k in _KIND_OF.items() if len(known) >= 6 and word.endswith(known))
 
 
 def named_scored(session: Session, question: str, where: Scope) -> list[tuple[float, Doc]]:
@@ -437,6 +446,9 @@ def keyword(
     for i, name in enumerate(sorted(where.off if where.only is None else ())):
         clauses.append(f"d.collection != :off{i}")
         params[f"off{i}"] = name
+    if where.among is not None:
+        clauses.append("d.id IN (SELECT value FROM json_each(:among))")
+        params["among"] = json.dumps(sorted(where.among))
     for i, doc_id in enumerate(sorted(where.off_docs)):
         clauses.append(f"d.id != :offdoc{i}")
         params[f"offdoc{i}"] = doc_id

@@ -19,6 +19,7 @@ import {
   KnowledgeIds,
   KnowledgeMode,
   MaskChoice,
+  MaskCopyId,
   MaskPreview,
   MaskPreviewInput,
   MaskRecord,
@@ -37,6 +38,8 @@ const conv = (id: unknown) => `/conversations/${Id.parse(id)}`;
 const SendOnce = z.array(z.string().min(1).max(2000)).max(200).optional();
 // One question's web search, as the backend named it.
 const SearchId = z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/);
+// The request the person was shown, with parts of documents (Document masking B12).
+const PreparedId = SearchId.optional();
 
 /** Conversations and messages. Message text passes through main and is never logged. */
 export const chatHandlers: Record<string, Handler> = {
@@ -64,8 +67,9 @@ export const chatHandlers: Record<string, Handler> = {
     ),
   "conversations.messages": async (b, id) =>
     z.array(Message).parse(await b.client.request("GET", `${conv(id)}/messages`)),
-  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds) => {
+  "conversations.send": async (b, id, text, knowledgeIds, allowed, sendOnce, mode, searchId, attachmentIds, preparedId) => {
     const search = SearchId.optional().parse(searchId ?? undefined);
+    const prepared = PreparedId.parse(preparedId ?? undefined);
     return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/messages`, {
         text: z.string().min(1).max(200_000).parse(text),
@@ -75,6 +79,7 @@ export const chatHandlers: Record<string, Handler> = {
         knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
         ...(search ? { search_id: search } : {}),
         attachment_ids: AttachmentIds.parse(attachmentIds ?? undefined) ?? [],
+        ...(prepared ? { prepared_id: prepared } : {}),
       }),
     );
   },
@@ -107,8 +112,9 @@ export const chatHandlers: Record<string, Handler> = {
         words: z.array(z.string().min(1).max(200)).min(1).max(3).parse(words),
       }),
     ),
-  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce, mode, searchId) => {
-    const search = SearchId.optional().parse(searchId);
+  "conversations.regenerate": async (b, id, allowed, knowledgeIds, sendOnce, mode, searchId, preparedId) => {
+    const search = SearchId.optional().parse(searchId ?? undefined);
+    const prepared = PreparedId.parse(preparedId ?? undefined);
     return Exchange.parse(
       await b.client.requestLong("POST", `${conv(id)}/regenerate`, {
         allowed: z.boolean().optional().parse(allowed) ?? false,
@@ -116,6 +122,7 @@ export const chatHandlers: Record<string, Handler> = {
         send_once: SendOnce.parse(sendOnce) ?? [],
         knowledge_mode: KnowledgeMode.optional().parse(mode) ?? null,
         ...(search ? { search_id: search } : {}),
+        ...(prepared ? { prepared_id: prepared } : {}),
       }),
     );
   },
@@ -153,6 +160,9 @@ export const chatHandlers: Record<string, Handler> = {
       value: z.string().min(1).max(2000).parse(value),
       choice: MaskChoice.parse(choice),
     });
+  },
+  "conversations.maskingCopy": async (b, id, copy, hide) => {
+    await b.client.request("PUT", `${conv(id)}/masking/copies`, { id: MaskCopyId.parse(copy), hide: z.boolean().parse(hide) });
   },
   "conversations.maskingRecord": async (b, id, messageId) =>
     MaskRecord.parse(await b.client.request("GET", `${conv(id)}/messages/${Id.parse(messageId)}/masking`)),

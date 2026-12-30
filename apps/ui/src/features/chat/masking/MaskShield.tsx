@@ -16,7 +16,8 @@ export function MaskShield({ message }: { message: Message }) {
   const [record, setRecord] = useState<MaskRecord | null>(null)
   const [open, setOpen] = useState(false)
   const hidden = message.hidden ?? 0
-  if (!hidden) return null
+  const parts = message.parts_sent ?? 0
+  if (!hidden && !parts) return null
   return (
     <>
       <button
@@ -30,7 +31,7 @@ export function MaskShield({ message }: { message: Message }) {
         className="inline-flex h-5 items-center gap-1 rounded-sm px-1 text-2xs font-medium text-green-dark transition-colors duration-(--duration-micro) hover:bg-green-wash"
       >
         <ShieldCheck className="size-3" strokeWidth={2} aria-hidden />
-        {details(hidden)} hidden from {target}
+        {hidden ? `${details(hidden)} hidden from ${target}` : `What ${target} received`}
       </button>
       <MaskRecordDialog open={open} onOpenChange={setOpen} record={record} target={target} />
     </>

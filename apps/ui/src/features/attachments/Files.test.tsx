@@ -75,7 +75,7 @@ describe('Files in a conversation: the chips (F3, F4)', () => {
 
   it('r6, c12: a file that holds a password or key says it is never sent', async () => {
     await show([file({ has_secret: true })])
-    expect(screen.getByText('It holds a password or key. It is never sent to another AI model.')).toBeTruthy()
+    expect(screen.getByText('It holds a password or key. AIOS always hides it from a linked AI model.')).toBeTruthy()
   })
 
   it('c6: every chip control is a button a keyboard and a screen reader reach', async () => {
@@ -101,7 +101,7 @@ describe('Files in a conversation: on the messages (F7, F8, C19)', () => {
 
   it('c5, r10: a summary of a long file says it was made from parts', () => {
     expect(readLine({ file_id: 'f1', name: 'A.pdf', kind: 'PDF', read: 'A summary from pages 1 to 3 and 9 of 20' })).toBe('A.pdf: A summary from pages 1 to 3 and 9 of 20 read.')
-    expect(readLine({ file_id: 'f1', name: 'A.pdf', kind: 'PDF', read: 'Not sent: files are used with the AI on this computer only' })).toBe('A.pdf: Not sent: files are used with the AI on this computer only.')
+    expect(readLine({ file_id: 'f1', name: 'A.pdf', kind: 'PDF', read: 'Not sent: it stayed on this computer' })).toBe('A.pdf: Not sent: it stayed on this computer.')
   })
 
   it('f7, c19: a sent question shows its files, and a removed one says so', () => {
@@ -124,13 +124,13 @@ describe('Files in a conversation: on the messages (F7, F8, C19)', () => {
 })
 
 describe('Files in a conversation on another AI model (C9, R2)', () => {
-  const NOT_SENT = { file_id: 'f1', name: 'Supply contract.pdf', kind: 'PDF', read: 'Not sent: files are used with the AI on this computer only' }
+  const NOT_SENT = { file_id: 'f1', name: 'Supply contract.pdf', kind: 'PDF', read: 'Not sent: it stayed on this computer' }
 
   it('c9: the last answer offers to answer on this computer, and does it', async () => {
     const moveBack = vi.spyOn(api.conversations, 'moveBack').mockResolvedValue(true)
     const regenerate = vi.spyOn(api.conversations, 'regenerate').mockResolvedValue(undefined as never)
     render(<FilesRead files={[NOT_SENT]} conversationId="c1" isLast />)
-    expect(screen.getByText('Supply contract.pdf: Not sent: files are used with the AI on this computer only.')).toBeTruthy()
+    expect(screen.getByText('Supply contract.pdf: Not sent: it stayed on this computer.')).toBeTruthy()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Answer on this computer' }))
     })

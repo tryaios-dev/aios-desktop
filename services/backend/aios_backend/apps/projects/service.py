@@ -261,9 +261,13 @@ def reclassify(session: Session, project_id: str, to: str) -> ReclassifyOut:
                     completion_tokens=m.completion_tokens,
                     created_at=m.created_at,
                     previous_versions=m.previous_versions,
+                    # The marks that keep an answer from documents here (Security levels R11).
+                    knowledge=m.knowledge,
                 ),
             )
+        repo.copy_sources(session, id_map)
         for s in repo.summaries(session, conv.id):
+            read = json.loads(s.read_answers) if s.read_answers is not None else None
             repo.add(
                 session,
                 Summary(
@@ -278,6 +282,9 @@ def reclassify(session: Session, project_id: str, to: str) -> ReclassifyOut:
                     model_id=s.model_id,
                     provider=s.provider,
                     created_at=s.created_at,
+                    read_answers=None
+                    if read is None
+                    else json.dumps([id_map.get(i, i) for i in read]),
                 ),
             )
     repo.record_event(

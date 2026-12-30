@@ -1,7 +1,7 @@
 """phones and tablets
 
-Revision ID: 0036
-Revises: 0035
+Revision ID: 0039
+Revises: 0038
 Create Date: 2026-12-28 10:00:00.000000
 
 Mobile and Desktop Connectivity v1.1 (ADR 0023): paired devices, what each may use, request
@@ -19,8 +19,8 @@ from alembic import op
 
 from db.base import UTCDateTime
 
-revision: str = "0036"
-down_revision: str | None = "0035"
+revision: str = "0039"
+down_revision: str | None = "0038"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

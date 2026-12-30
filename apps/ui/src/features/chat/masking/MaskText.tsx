@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ListPlus, Lock, ShieldPlus } from 'lucide-react'
-import type { MaskSegment } from '@aios/bridge-contract'
+import type { MaskPart, MaskSegment } from '@aios/bridge-contract'
 import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/button'
 
@@ -11,6 +11,16 @@ export function Placeholder({ text }: { text: string }) {
       <Lock className="size-3 shrink-0" strokeWidth={2} aria-hidden />
       {text}
     </span>
+  )
+}
+
+/** Over a part of a document: the label the model gets, and the real name, which it never gets. */
+export function PartLabel({ part }: { part: MaskPart }) {
+  return (
+    <div className="mb-1 flex items-baseline gap-2">
+      <span className="label-mono shrink-0">{part.label}</span>
+      {part.name && <span className="min-w-0 truncate text-xs leading-4.5 text-ink-50">{part.name}. The name is not sent.</span>}
+    </div>
   )
 }
 

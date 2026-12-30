@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, BookmarkCheck, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, ShieldCheck, Trash2, X } from 'lucide-react'
+import { AlertTriangle, BookmarkCheck, LockKeyhole, MapPin, MessageSquareText, MoreHorizontal, Search, SearchX, ShieldCheck, Trash2, X } from 'lucide-react'
 import { ART } from '@/assets/icons'
 import { Art, ArtTile } from '@/components/ui/art'
 import { cn } from '@/lib/cn'
 import { knowledgeTotals } from '@/lib/extras'
+import type { KnowledgeCollectionInfo, SecurityLevels } from '@aios/bridge-contract'
 import type { KnowledgeDoc } from '@/lib/types'
 import { READABLE_KINDS } from '@/data/knowledge'
 import { formatDate, formatDateTime, pluralise, relativeTime } from '@/lib/format'
@@ -17,12 +18,12 @@ import { Highlight } from '@/features/search/highlight'
 import { DrawnCheck, Reveal } from '@/features/settings/shared'
 import { FileTile } from './KnowledgeArt'
 import { DROPPED, LOOSE, SAVED_COLLECTION, SAVED_KIND, isFresh, isPath, isWorking, pagesWords, sizeWords, type AddingRun } from './helpers'
+import { LinkedStatus, PrivateLine } from './PrivateDetails'
 import { SavedResultDialog } from './SavedResultDialog'
 import { api } from '@/lib/api'
 import { Switch } from '@/components/ui/fields'
-import type { KnowledgeCollectionInfo } from '@aios/bridge-contract'
 import { LevelChip, type SecurityLevel } from '@/components/ui/chips'
-import { autoAgainLine, CollectionLevel, collectionLevelOf, DocLevelDialog, LEVEL_LINES } from './Levels'
+import { autoAgainLine, CollectionLevel, collectionLevelOf, DocLevelDialog, LEVEL_LINES, levelLeaves, RedundantLevel, useSecurityLevels } from './Levels'
 
 /** Everything, one kind of document, or the ones AIOS could not read. */
 export type LibraryFilter = 'all' | 'failed' | `kind:${string}`
@@ -80,7 +81,17 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
     return () => {
       live = false
     }
-  }, [collectionKey])
+    // docs: a document released, kept or checked changes its collection's counts.
+  }, [collectionKey, docs])
+  // Documents become usable one by one as each is checked (Document masking C10): asked again
+  // while any is still to be checked. Each answer brings new documents, which asks once more.
+  const levels = useSecurityLevels()
+  const checking = Object.values(infos).some((c) => c.level && levelLeaves(levels, c.level) && (c.checking ?? 0) > 0)
+  useEffect(() => {
+    if (!checking) return
+    const timer = setTimeout(() => void api.knowledge.refresh(), 3000)
+    return () => clearTimeout(timer)
+  }, [checking, infos])
   const changeAutoUse = async (name: string, on: boolean) => {
     setAutoUse((now) => ({ ...now, [name]: on }))
     const list = await api.knowledge.setAutoUse(name, on)
@@ -207,7 +218,7 @@ export function Library({ docs, query, onQuery, filter, onFilter, run, leaving, 
             {groups
               .filter((g) => g.shown.length)
               .map((group, i) => (
-                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} info={infos[group.name]} onLevel={reloadCollections} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
+                <GroupBlock key={group.name} group={group} heads={i === 0} narrowed={narrowed} query={query} leaving={leaving} autoUse={autoUse[group.name] ?? true} onAutoUse={(on) => void changeAutoUse(group.name, on)} info={infos[group.name]} levels={levels} onLevel={reloadCollections} onAsk={onAsk} onOriginal={onOriginal} onRemove={onRemove} onRemoveNow={onRemoveNow} onRetry={onRetry} />
               ))}
           </div>
         )}
@@ -310,7 +321,7 @@ function Summary({ totals, docs, run, onAddFiles, onShowFailed }: { totals: Retu
       <dl className="grid grid-cols-1 divide-y divide-line-soft border-t border-line-soft bg-paper-raised @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
         <Fact label="The copies">Encrypted, on this computer</Fact>
         <Fact label="Your originals">Still where they were, unchanged</Fact>
-        <Fact label="Your AI uses them">When a question needs them, on this computer</Fact>
+        <Fact label="Your AI uses them">When a question needs them. A linked AI model only when you allow it</Fact>
       </dl>
     </section>
   )
@@ -408,7 +419,7 @@ interface RowActions {
   onRetry: (doc: KnowledgeDoc) => void
 }
 
-function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, info, onLevel, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void; /** Its security level (Security levels F1). */ info?: KnowledgeCollectionInfo; onLevel: () => void } & RowActions) {
+function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse, info, levels, onLevel, ...actions }: { group: Group; heads: boolean; narrowed: boolean; query: string; leaving: ReadonlySet<string>; /** Auto may use this collection (R11). */ autoUse: boolean; onAutoUse: (on: boolean) => void; /** Its security level (Security levels F1). */ info?: KnowledgeCollectionInfo; levels: SecurityLevels; onLevel: () => void } & RowActions) {
   // A folder that has only now been added fades in; one that was here already does not.
   const [arrived] = useState(() => isFresh(group.newest))
   const loose = group.name === LOOSE
@@ -437,7 +448,8 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
           <Switch checked={autoUse && !topSecret} disabled={topSecret} onCheckedChange={onAutoUse} aria-label={`Use ${group.name} automatically`} />
           {autoUse && !topSecret ? 'Used by Auto' : 'Left out of Auto'}
         </label>
-        <CollectionLevel name={group.name} level={level} documents={info?.documents ?? group.all.length} locked={info?.set_by_organisation} onChanged={onLevel} />
+        <CollectionLevel name={group.name} level={level} docs={group.all} documents={info?.documents ?? group.all.length} locked={info?.set_by_organisation} onChanged={onLevel} />
+        {info && levelLeaves(levels, level) && <LinkedStatus info={info} />}
         {where && (
           <span className="ml-auto min-w-0 truncate font-mono text-xs leading-5 tracking-[0.02em] text-ink-50" title={isPath(where) ? `The originals are in ${where}` : undefined}>
             {where}
@@ -471,7 +483,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
       <ul className="overflow-hidden rounded-xl border border-line bg-white">
         {group.shown.map((doc) => (
-          <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} collectionLevel={level} {...actions} />
+          <DocRow key={doc.id} doc={doc} query={query} leaving={leaving.has(doc.id)} collectionLevel={level} linkedUse={levelLeaves(levels, doc.level ?? level)} {...actions} />
         ))}
       </ul>
     </section>
@@ -480,7 +492,7 @@ function GroupBlock({ group, heads, narrowed, query, leaving, autoUse, onAutoUse
 
 /* ---------------- One document ---------------- */
 
-function DocRow({ doc, query, leaving, collectionLevel, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean; collectionLevel: SecurityLevel } & RowActions) {
+function DocRow({ doc, query, leaving, collectionLevel, linkedUse, onAsk, onOriginal, onRemove, onRemoveNow, onRetry }: { doc: KnowledgeDoc; query: string; leaving: boolean; collectionLevel: SecurityLevel; /** Its level lets it go to linked AI models. */ linkedUse: boolean } & RowActions) {
   // A document added a moment ago opens into the list. One that was already here is simply there.
   const [entered, setEntered] = useState(() => !isFresh(doc.added_at))
   // The tick is drawn only when this row watched the document become ready.
@@ -534,6 +546,7 @@ function DocRow({ doc, query, leaving, collectionLevel, onAsk, onOriginal, onRem
                   )}
                 </span>
                 {raised && <LevelChip level={raised} size="xs" />}
+                <RedundantLevel doc={doc} collectionLevel={collectionLevel} />
               </div>
               {saved ? (
                 <SavedLine doc={doc} />
@@ -570,6 +583,11 @@ function DocRow({ doc, query, leaving, collectionLevel, onAsk, onOriginal, onRem
                     Where the original is
                   </MenuItem>
                 )}
+                {linkedUse && doc.private && !doc.private.kept && (
+                  <MenuItem icon={<LockKeyhole />} onSelect={() => void api.knowledge.setLinkedDocument(doc.id, { kept: true })}>
+                    Keep on this computer
+                  </MenuItem>
+                )}
                 <MenuItem icon={<ShieldCheck />} onSelect={() => setShowLevel(true)}>
                   Security level
                 </MenuItem>
@@ -581,8 +599,13 @@ function DocRow({ doc, query, leaving, collectionLevel, onAsk, onOriginal, onRem
             </Menu>
           </div>
 
+          {linkedUse && doc.private && doc.status === 'ready' && (
+            <div className="pb-2.5 pl-[64px] pr-4">
+              <PrivateLine doc={doc} />
+            </div>
+          )}
           {saved && <SavedResultDialog docId={doc.id} open={showSaved} onOpenChange={setShowSaved} />}
-          {showLevel && <DocLevelDialog open={showLevel} onOpenChange={setShowLevel} docId={doc.id} name={doc.name} collectionLevel={collectionLevel} own={raised} />}
+          {showLevel && <DocLevelDialog open={showLevel} onOpenChange={setShowLevel} docId={doc.id} name={doc.name} collectionLevel={collectionLevel} own={doc.own_level ?? null} />}
           <Reveal open={failed}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3 pl-[64px] pr-4">
               <p className="min-w-0 flex-1 basis-72 text-sm leading-5 text-ink-soft">{problem ?? 'AIOS could not read this document.'}</p>

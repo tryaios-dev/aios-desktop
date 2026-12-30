@@ -60,6 +60,9 @@ _OPERATOR_KEYS = {
     # hidden ("Set by your organisation" in Settings).
     "masking_locked",
     "masking_hide",
+    # False: no document of My secure knowledge goes to a linked AI model, whatever its
+    # level (Document masking specs C13).
+    "linked_documents",
     # Security levels (spec v1.0, R14, B13): the organisation's lowest level for My secure
     # knowledge. Levels below it cannot be chosen, and levels stored below it count as it.
     "knowledge_lowest_level",
@@ -112,6 +115,7 @@ class Settings:
     # The organisation's fixed masking choices (operator.json): locked categories, hidden words.
     masking_locked: tuple[str, ...] = ()
     masking_hide: tuple[str, ...] = ()
+    linked_documents: bool = True  # operator.json: may documents go to a linked model at all
     # The organisation's lowest security level in My secure knowledge (operator.json, R14).
     # None: no lowest level.
     knowledge_lowest_level: str | None = None
@@ -193,6 +197,8 @@ def masking_from_file(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or not set(data) <= _OPERATOR_KEYS:
         return {}
     out: dict[str, Any] = {"prompt_masking": False} if data.get("prompt_masking") is False else {}
+    if data.get("linked_documents") is False:
+        out["linked_documents"] = False
     locked = data.get("masking_locked")
     if isinstance(locked, list):
         out["masking_locked"] = tuple(str(c) for c in locked if isinstance(c, str))[:40]

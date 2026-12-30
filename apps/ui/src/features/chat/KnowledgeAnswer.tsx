@@ -28,6 +28,11 @@ export function coverageLine(k: NonNullable<Message['knowledge']>): string | nul
   return parts.join(' ')
 }
 
+/** F13: how many documents that matched were not used, because they stay here. */
+export function leftOutLine(n: number): string {
+  return `${pluralise(n, 'document')} stayed on this computer and ${n === 1 ? 'was' : 'were'} not used.`
+}
+
 /** Documents offered under a normal answer: they seem to hold the answer, but were not used. */
 export function suggestionsOf(k: NonNullable<Message['knowledge']>): { doc_id: string; name: string }[] {
   return k.kind === 'none' && !k.used ? (k.suggest ?? []) : []
@@ -224,7 +229,7 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
 
   return (
     <div className="mt-2 flex max-w-[760px] flex-col gap-1.5">
-      {k.used && k.level && (
+      {(k.used || !!k.from_answers) && k.level && (
         // Security levels F9: the answer's level, the highest of its sources (R9, R10).
         <div className="flex items-center gap-1.5 text-2xs leading-4 text-ink-50">
           <span>Security level</span>
@@ -250,7 +255,7 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
       )}
       {k.local_only && (
         <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
-          <span>Your documents are used only with the AI on this computer, so none were sent.</span>
+          <span>{k.left_out ? `${leftOutLine(k.left_out)} Nothing from them was sent.` : 'Your documents stayed on this computer, so none were sent.'}</span>
           <Button size="sm" variant="ghost" leading={<MonitorSmartphone className="size-3.5" />} onClick={() => void api.conversations.moveBack(message.conversation_id)}>
             Move to this computer
           </Button>
@@ -294,9 +299,16 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
         </div>
       )}
 
+      {k.linked && !!k.left_out && <p className="text-xs leading-4.5 text-ink-soft">{leftOutLine(k.left_out)}</p>}
+
       {coverage && (k.used || k.reason) && <p className="text-2xs leading-4 text-ink-50 tabular">{coverage}</p>}
 
-      {k.used && <SendAlong message={message} added={!!k.added} />}
+      {k.here && <p className="text-xs leading-4.5 text-ink-soft">Answered on this computer. Nothing was sent.</p>}
+
+      {/* One another AI model wrote after such an answer read only what was allowed to go there. One
+          a linked model wrote from documents came from parts that were allowed to leave (C17). One AIOS wrote
+          about the library holds file names, which never leave (R6). */}
+      {(k.used || (!!k.from_answers && message.provider === 'local')) && !k.linked && !k.here && <SendAlong message={message} added={!!k.added} />}
 
       {k.offer_check && !check && isLast && (
         <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
@@ -326,7 +338,11 @@ export function KnowledgeFooter({ message, isLast, generating, onAskAgainWith }:
  * sources was raised (R10, T8).
  */
 export function sendAlongOf(k: NonNullable<Message['knowledge']>, added: boolean): { kind: 'stays'; line: string } | { kind: 'choice'; added: boolean } {
-  if (k.level && k.may_add !== true) return { kind: 'stays', line: LEVEL_LINES.stays(k.level) }
+  if (k.level && k.may_add !== true) {
+    // Its level alone would let it go: the project or the organisation keeps it here.
+    const held = k.level === 'restricted' || k.level === 'general_release'
+    return { kind: 'stays', line: held ? 'This answer stays on this computer: the project is Sensitive, or your organisation keeps documents here.' : LEVEL_LINES.stays(k.level) }
+  }
   return { kind: 'choice', added }
 }
 
@@ -341,7 +357,7 @@ function SendAlong({ message, added }: { message: Message; added: boolean }) {
   if (along.kind === 'stays') return <p className="text-xs leading-4.5 text-ink-soft">{along.line}</p>
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs leading-4.5 text-ink-soft">
-      <span>{added ? 'This answer is sent to the AI model this conversation now uses.' : 'This answer came from your documents, so it stays on this computer.'}</span>
+      <span>{added ? 'This answer is sent to the AI model this conversation now uses.' : message.knowledge.used ? 'This answer came from your documents, so it stays on this computer.' : 'This answer may repeat one that came from your documents, so it stays on this computer.'}</span>
       <Button size="sm" variant="ghost" onClick={() => void api.checks.addAnswer(message.conversation_id, message.id, !added)}>
         {added ? 'Keep it on this computer' : 'Send this answer too'}
       </Button>

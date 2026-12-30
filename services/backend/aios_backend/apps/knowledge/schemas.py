@@ -22,6 +22,56 @@ class SavedOriginOut(BaseModel):
     covers: int = 0
 
 
+# Why a document stays on this computer (Document masking specs B15): a password or key, or health
+# details, was found in it, or the person keeps it here.
+StaysReason = Literal["password", "health", "kept"]
+
+
+class PrivateOut(BaseModel):
+    """A document's private details, counted by kind (F3), and whether it may leave (F6)."""
+
+    checked: bool  # by the detector in use; until then it stays on this computer
+    counts: dict[str, int] = Field(default_factory=dict)
+    stays: list[StaysReason] = Field(default_factory=list)  # empty: nothing holds it back
+    held: list[StaysReason] = Field(default_factory=list)  # also when it was released
+    released: bool = False
+    kept: bool = False
+
+
+class PrivateFindOut(BaseModel):
+    """One private detail and the words around the place it first stands (F4)."""
+
+    value: str
+    kind: str
+    times: int = 1
+    hidden: bool = True
+    by: Literal["aios", "person"]
+    locked: bool = False  # a password or key, or what the organisation fixed: always hidden
+    place: str = ""
+    before: str = ""
+    after: str = ""
+
+
+class PrivateDetailsOut(BaseModel):
+    doc_id: str
+    total: int  # different values; at most 500 are listed
+    finds: list[PrivateFindOut]
+
+
+class CorrectionIn(BaseModel):
+    """Hide a value in the whole document, do not hide it, or (null) as AIOS found it (F5)."""
+
+    value: str = Field(min_length=1, max_length=2000)
+    hidden: bool | None
+
+
+class LinkedDocIn(BaseModel):
+    """Release a held-back document, or keep a document on this computer (F7)."""
+
+    released: bool | None = None
+    kept: bool | None = None
+
+
 class KnowledgeDocOut(BaseModel):
     id: str
     name: str
@@ -49,6 +99,7 @@ class KnowledgeDocOut(BaseModel):
     parts: int = 0
     # A saved conversation or answer (v1.1 F20): where it came from. None for other documents.
     saved: SavedOriginOut | None = None
+    private: PrivateOut | None = None
     # Security levels (F5, R3): the level that counts, and the document's own level when it was
     # raised above its collection (None: Same as the collection).
     level: Level = "secret"
@@ -97,6 +148,10 @@ class CollectionOut(BaseModel):
     ready: int
     auto_use: bool
     summary: str | None = None  # what it holds, written in the background (B11)
+    # Of its ready documents: how many stay here although the collection's level lets linked AI
+    # models use it, and how many are not checked for private details yet (Document masking).
+    stay_here: int = 0
+    checking: int = 0
     # Security levels (F1, F13, R14): the level that counts, the one the person gave it, and
     # whether the organisation's lowest level holds it above that.
     level: Level = "secret"
@@ -114,11 +169,13 @@ class CollectionScopeIn(BaseModel):
 
 class CollectionLevelIn(BaseModel):
     """Set a collection's level (Security levels F2, F3, B12). Raising takes effect at once;
-    lowering needs ``confirmed``, set by the window after it asked (R12)."""
+    lowering needs ``confirmed``, set by the window after it asked (R12). A document keeps its own
+    level unless the person chose, for that document, to remove it: ``remove_own``, its id."""
 
     name: str = Field(min_length=1, max_length=260)
     level: Level
     confirmed: bool = False
+    remove_own: list[str] = Field(default_factory=list)
 
 
 class DocLevelIn(BaseModel):

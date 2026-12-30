@@ -1,7 +1,7 @@
 """HTTP endpoints for settings, the network allowlist, the support bundle and build facts."""
 
 from anyio import from_thread
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 
 from aios_backend.apps.settings import service
 from aios_backend.apps.settings.schemas import (
@@ -10,6 +10,7 @@ from aios_backend.apps.settings.schemas import (
     MaskingPatch,
     MaskingTermIn,
     MaskingTermOut,
+    NamesModelOut,
     SettingsOut,
     SettingsPatch,
     SupportBundleIn,
@@ -82,6 +83,19 @@ def update_masking(body: MaskingPatch, session: DbSession, settings: AppSettings
     return service.update_masking(
         session, body.categories, body.health_check, settings.prompt_masking
     )
+
+
+@router.get("/settings/names-model", summary="The names model of prompt masking")
+def names_model(request: Request) -> NamesModelOut:
+    return service.names_model(getattr(request.app.state, "names_model", None))
+
+
+@router.post(
+    "/settings/names-model/download",
+    summary="Download the pinned names model (about 135 MB) through the network door",
+)
+def download_names_model(session: DbSession, request: Request) -> NamesModelOut:
+    return service.download_names_model(session, getattr(request.app.state, "names_model", None))
 
 
 @router.get(

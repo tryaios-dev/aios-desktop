@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, Response, status
 
-from aios_backend.apps.knowledge import saved, service
+from aios_backend.apps.knowledge import finds, saved, service
 from aios_backend.apps.knowledge.queue import ReadingQueue
 from aios_backend.apps.knowledge.schemas import (
     AddFilesIn,
@@ -10,12 +10,15 @@ from aios_backend.apps.knowledge.schemas import (
     CollectionLevelIn,
     CollectionOut,
     CollectionScopeIn,
+    CorrectionIn,
     DocLevelIn,
     DocTextOut,
     FolderPreviewOut,
     KnowledgeDocOut,
     LevelsOut,
     LibraryProgressOut,
+    LinkedDocIn,
+    PrivateDetailsOut,
     SavedDraftIn,
     SavedDraftOut,
     SavedIn,
@@ -40,6 +43,17 @@ def _queue(request: Request) -> ReadingQueue | None:
 def _woken(queue: ReadingQueue | None) -> None:
     if queue is not None:
         queue.wake()
+
+
+def _check_details(request: Request, session: DbSession) -> None:
+    """Private details are found in the background (backend.exe); without its thread (tests,
+    development) at once, for the documents whose level lets them go to a linked model."""
+    check: finds.DetailsCheck | None = getattr(request.app.state, "details_check", None)
+    if check is None:
+        finds.check_now(session)
+    else:
+        session.commit()
+        check.wake()
 
 
 @router.get("/knowledge", summary="Documents in My secure knowledge, newest first")
@@ -87,16 +101,24 @@ def security_levels() -> LevelsOut:
     "/knowledge/collections/level",
     summary="Set a collection's security level; lowering needs the window's confirmation",
 )
-def set_collection_level(body: CollectionLevelIn, session: DbSession) -> list[CollectionOut]:
-    return service.set_collection_level(session, body.name, body.level, body.confirmed)
+def set_collection_level(
+    body: CollectionLevelIn, session: DbSession, request: Request
+) -> list[CollectionOut]:
+    service.set_collection_level(session, body.name, body.level, body.confirmed, body.remove_own)
+    _check_details(request, session)
+    return service.collections(session)
 
 
 @router.put(
     "/knowledge/documents/{doc_id}/level",
     summary="Raise one document above its collection, or put it back (null)",
 )
-def set_doc_level(doc_id: str, body: DocLevelIn, session: DbSession) -> KnowledgeDocOut:
-    return service.set_doc_level(session, doc_id, body.level, body.confirmed)
+def set_doc_level(
+    doc_id: str, body: DocLevelIn, session: DbSession, request: Request
+) -> KnowledgeDocOut:
+    out = service.set_doc_level(session, doc_id, body.level, body.confirmed)
+    _check_details(request, session)
+    return out
 
 
 @router.post("/knowledge", summary="Copy files in to be read; originals are never changed")
@@ -104,6 +126,7 @@ def add_files(body: AddFilesIn, session: DbSession, request: Request) -> list[Kn
     queue = _queue(request)
     out = service.add_files(session, body.paths, body.collection, read_now=queue is None)
     _woken(queue)
+    _check_details(request, session)
     return out
 
 
@@ -117,6 +140,7 @@ def add_folder(body: AddFolderIn, session: DbSession, request: Request) -> list[
     queue = _queue(request)
     out = service.add_folder(session, body.path, read_now=queue is None)
     _woken(queue)
+    _check_details(request, session)
     return out
 
 
@@ -126,12 +150,34 @@ def retry(doc_id: str, session: DbSession, request: Request) -> KnowledgeDocOut:
     out = service.retry(session, doc_id, read_now=queue is None)
     session.commit()
     _woken(queue)
+    _check_details(request, session)
     return out
 
 
 @router.get("/knowledge/{doc_id}/text", summary="The text AIOS read from a document")
 def doc_text(doc_id: str, session: DbSession) -> DocTextOut:
     return service.doc_text(session, doc_id)
+
+
+@router.get("/knowledge/{doc_id}/private", summary="The private details AIOS found in a document")
+def private_details(doc_id: str, session: DbSession) -> PrivateDetailsOut:
+    return finds.details(session, doc_id)
+
+
+@router.put(
+    "/knowledge/{doc_id}/private",
+    summary="Hide a value AIOS missed in a document, or unhide a wrong find",
+)
+def correct_private(doc_id: str, body: CorrectionIn, session: DbSession) -> PrivateDetailsOut:
+    return finds.correct(session, doc_id, body.value, body.hidden)
+
+
+@router.put(
+    "/knowledge/{doc_id}/linked",
+    summary="Release a held-back document, or keep a document on this computer",
+)
+def set_linked(doc_id: str, body: LinkedDocIn, session: DbSession) -> KnowledgeDocOut:
+    return service.set_linked(session, doc_id, body.released, body.kept)
 
 
 @router.delete(

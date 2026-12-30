@@ -7,7 +7,15 @@ from sqlalchemy.orm import Session
 
 from aios_backend.apps.projects.models import ProjectPackage
 from db import lookups, outbox
-from db.models import Conversation, EvidenceOutbox, Message, Project, Summary, Workspace
+from db.models import (
+    Conversation,
+    EvidenceOutbox,
+    Message,
+    MessageSource,
+    Project,
+    Summary,
+    Workspace,
+)
 
 record_event = outbox.record
 
@@ -77,6 +85,23 @@ def messages(session: Session, conversation_id: str) -> Sequence[Message]:
 def summaries(session: Session, conversation_id: str) -> Sequence[Summary]:
     stmt = select(Summary).where(Summary.conversation_id == conversation_id)
     return session.scalars(stmt.order_by(Summary.created_at)).all()
+
+
+def copy_sources(session: Session, to: dict[str, str]) -> None:
+    """The passages answers were written from, for their copies (``to``: old id -> new id)."""
+    rows = select(MessageSource).where(MessageSource.message_id.in_(to))
+    for s in session.scalars(rows).all():
+        session.add(
+            MessageSource(
+                message_id=to[s.message_id],
+                doc_id=s.doc_id,
+                n=s.n,
+                page=s.page,
+                place=s.place,
+                text=s.text,
+            )
+        )
+    session.flush()
 
 
 def evidence_seq(session: Session, outbox_id: int) -> int | None:
