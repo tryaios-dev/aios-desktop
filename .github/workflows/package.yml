@@ -76,13 +76,13 @@ jobs:
       - uses: ./.github/actions/setup
         with: { node: "${{ inputs.package }}" }
       - if: inputs.package
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v4.3.0: patched llama-server builds (engines.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2: patched llama-server builds (engines.yml)
         with:
           pattern: ${{ inputs.target }}-llama-*
           path: build/out/llama
           merge-multiple: true
       - if: inputs.package
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v4.3.0: patched whisper-server builds (engines.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2: patched whisper-server builds (engines.yml)
         with:
           pattern: ${{ inputs.target }}-whisper-*
           path: build/out/whisper
