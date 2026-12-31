@@ -26,6 +26,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  merge_group:                                   # a merge queue on main runs the same checks
   schedule:
     # Nightly (M-03): the whole suite, including the full-stack e2e run and the dependency scan
     # against new advisories, also runs when nothing was pushed.
@@ -115,26 +116,30 @@ jobs:
         run: pnpm --filter @aios/desktop test:window
 
   # One pair of jobs per build target. Check names: "<target> engines / <engine> <variant>" and
-  # "<target> package / build".
+  # "<target> package / build". An engine build is reused until its source or build files change
+  # (engines.yml, cache); the nightly run builds from source, so a change in the runner's
+  # compilers shows up within a day, not first in a release. The packages do not wait for the
+  # tests: every check is required on its own, so a failed test still blocks the merge, and the
+  # package is ready as soon as the tests are.
   engines-win-x64:
     name: win-x64 engines
     uses: ./.github/workflows/engines.yml
-    with: { target: win-x64 }
+    with: { target: win-x64, cache: "${{ github.event_name != 'schedule' }}" }
 
   engines-linux-x64:                             # B12: shipped in the .deb, built on 24.04 (P4)
     name: linux-x64 engines
     uses: ./.github/workflows/engines.yml
-    with: { target: linux-x64 }
+    with: { target: linux-x64, cache: "${{ github.event_name != 'schedule' }}" }
 
   package-win-x64:
     name: win-x64 package
-    needs: [py-lint, py-unit, ts-lint, ts-unit, e2e, engines-win-x64]
+    needs: [engines-win-x64]
     uses: ./.github/workflows/package.yml
     with: { target: win-x64 }
 
   package-linux-x64:                             # P1 to P4: backend, writer and the .deb, on 24.04
     name: linux-x64 package
-    needs: [py-lint, py-unit, ts-lint, ts-unit, e2e, engines-linux-x64]
+    needs: [engines-linux-x64]
     uses: ./.github/workflows/package.yml
     with: { target: linux-x64 }
 

@@ -25,6 +25,14 @@ on:
         required: false
         type: boolean
         default: false
+      cache:
+        description: >
+          Reuse a build of the same engine source, patches and build files from an earlier run
+          (ci.yml). The tests still run on it. release.yml leaves this off: a release always builds
+          from source.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,9 +83,23 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: ./.github/actions/setup
         with: { node: "false" }
-      - uses: ./.github/actions/setup-native
+      # The key covers everything the build is made from; any change to it builds from source again.
+      # The packaged programs need no toolchain or Vulkan SDK to run, so a reused build skips both.
+      - name: Reuse an earlier build of the same source (ci.yml only)
+        id: cache
+        if: inputs.cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          key: engine-${{ inputs.target }}-${{ matrix.engine }}-${{ matrix.variant }}-${{ hashFiles('.github/workflows/engines.yml', 'build/engines/build.py', format('build/engines/{0}/**', matrix.engine), 'build/targets.json', 'build/targets.py', 'build/platforms/**/*.py', '.github/actions/setup-native/**', 'tools/ci/vulkan_sdk_linux.sh', 'licenses/third-party/**') }}
+          path: |
+            build/out/${{ matrix.engine }}/${{ matrix.variant }}/
+            build/out/${{ matrix.engine }}/manifest-${{ matrix.variant }}.json
+            build/out/whisper-work/src/samples/jfk.wav
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-native
         with: { engine: "${{ matrix.engine }}", variant: "${{ matrix.variant }}" }
-      - run: uv run python build/engines/build.py ${{ matrix.engine }} ${{ matrix.variant }} --target ${{ inputs.target }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: uv run python build/engines/build.py ${{ matrix.engine }} ${{ matrix.variant }} --target ${{ inputs.target }}
 
       # One command per step, values through ${{ }}: the same line works in bash (Linux) and in
       # pwsh (Windows), and a failed command fails its step.
