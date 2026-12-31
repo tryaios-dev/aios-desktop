@@ -34,7 +34,7 @@ type Item =
 
 const optionId = (id: string) => `command-option-${id}`
 
-/** Opens with Ctrl K (KEYS.search): search conversations and messages across every project, documents in My secure knowledge by name, plus a few places to go. */
+/** Opens with Ctrl K (platform.keys.search): search conversations and messages across every project, documents in My secure knowledge by name, plus a few places to go. */
 export function CommandPalette() {
   const open = useStore((s) => s.ui.commandOpen)
   const setOpen = useStore((s) => s.setCommandOpen)

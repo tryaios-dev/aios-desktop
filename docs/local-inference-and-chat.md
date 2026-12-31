@@ -1,7 +1,7 @@
 # Local inference, prompting and chat: rules for changes
 
 Owner: rssndr. Written against `main` at 04b44e4 (29 December 2026) and the llama.cpp build AIOS
-ships (b12111, `build/llama/manifest.json`).
+ships (b12111, `build/engines/llama/manifest.json`).
 
 ## Touching inference or chat? Read this first
 
@@ -196,7 +196,7 @@ change to every rule above:
 
 1. Read the server, CPU, Vulkan and argument changes since the current build.
 2. Check every flag AIOS passes against the new `llama-server --help`, and re-apply the
-   `--api-key-stdin` patch (`build/llama/README.md`).
+   `--api-key-stdin` patch (`build/engines/llama/README.md`).
 3. Repeat the measurements in section 4 on both builds, before and after, and put the table in the
    pull request.
 4. Run the engine tests on Windows (CPU and Vulkan builds) and Linux.

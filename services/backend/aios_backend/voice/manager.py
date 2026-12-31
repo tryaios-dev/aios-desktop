@@ -2,7 +2,8 @@
 chat engine's (``aios_backend.engine.manager``) and simpler:
 
 * Started when someone starts speaking (``ensure()``), with the one voice model.
-* The Vulkan build when the chat engine found a GPU and Safe mode is off, else the CPU build. If
+* The platform's GPU build (Vulkan, or Metal on macOS) when the chat engine found a GPU and Safe
+  mode is off, else the CPU build. If
   the GPU build fails to start or crashes, the CPU build is used for the rest of the session.
 * Stopped after an idle period; the next dictation starts it again (about a second).
 * Started once, quietly, right after its model is downloaded (setup), so the first dictation
@@ -24,6 +25,7 @@ from aios_backend.engine.orphans import kill_orphans
 from aios_backend.voice.launcher import EXE, VoiceError, Whisper, start
 from aios_backend.voice.model import SIZE as MODEL_SIZE
 from aios_backend.voice.model import Fetch, ModelDownloader, fetch
+from aios_common import platforms
 from aios_common.logging import get_logger, log_event
 
 # Whisper small, multilingual, q5_1 (MIT): the model ADR 0016 chose. Only this exact file is
@@ -67,8 +69,11 @@ class VoiceManager:
         model_sha256: str = MODEL_SHA256,
         fetch_fn: Fetch = fetch,
         model_size: int | None = None,
+        gpu_build: str | None = None,
     ) -> None:
-        self._root = voice_root  # holds cpu/ and vulkan/
+        self._root = voice_root  # holds cpu/ and the GPU build's folder (vulkan/ or metal/)
+        # The build that runs on the graphics card on this OS (platform layer).
+        self.gpu_build = gpu_build or platforms.current().gpu_build
         self._models_dir = models_dir
         self._temp_dir = temp_dir
         self._job = job  # the engine manager's job, shared (IPC-50)
@@ -144,7 +149,7 @@ class VoiceManager:
             if not await asyncio.to_thread(self._model_ok):
                 raise VoiceError("voice_no_model")
             self._state = VoiceState.STARTING
-            build = "vulkan" if self._use_gpu() else "cpu"
+            build = self.gpu_build if self._use_gpu() else "cpu"
             try:
                 whisper = await asyncio.to_thread(self._start, build)
             except VoiceError as exc:
@@ -166,7 +171,7 @@ class VoiceManager:
 
     async def lost_gpu(self, whisper: Whisper) -> bool:
         """A request to the GPU build failed and it has exited: retry on the CPU build."""
-        if whisper.build != "vulkan" or whisper.alive():
+        if whisper.build != self.gpu_build or whisper.alive():
             return False
         async with self._lock:
             self._reap()
@@ -195,7 +200,7 @@ class VoiceManager:
         )
 
     def _use_gpu(self) -> bool:
-        if self._cpu_fallback or not (self._root / "vulkan" / EXE).is_file():
+        if self._cpu_fallback or not (self._root / self.gpu_build / EXE).is_file():
             return False
         return self._prefer_gpu()
 
@@ -228,7 +233,7 @@ class VoiceManager:
         log_event(
             log, "voice_exited", component=whisper.build, error_code=str(whisper.process.returncode)
         )
-        if whisper.build == "vulkan":
+        if whisper.build == self.gpu_build:
             self._fall_back("voice_crashed")
 
     def _fall_back(self, reason: str) -> None:

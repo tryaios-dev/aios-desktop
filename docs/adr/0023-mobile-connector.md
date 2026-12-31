@@ -83,7 +83,7 @@ laptop and an Android 12 phone (arm64), on the phone's hotspot, with synthetic c
   (one more prompt, only if the rule is there); an update keeps it; a silent uninstall leaves it
   pointing at a program that no longer exists.
 - Packaging: `pnpm build:connector` builds the iroh wheel (`build/iroh/build.py`) and
-  `connector.exe` (`build/pyinstaller/connector.spec`, which checks the wheel's SHA-256 and runs
+  `connector.exe` (`build/backend/connector.spec`, which checks the wheel's SHA-256 and runs
   `check.py` again). The installer carries it in `resources/connector` on Windows only. The
   release job installs maturin at the version in `build/iroh/manifest.json` (proposed pin, to be
   confirmed on the first release build).

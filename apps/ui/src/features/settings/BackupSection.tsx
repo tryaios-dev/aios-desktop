@@ -30,12 +30,15 @@ const WORST: Array<{ situation: string; outcome: string; tone: DotTone }> = [
 const DATA_ROOT = platform.folders.root
 
 const PATHS: Array<{ path: string; purpose: string }> = [
-  { path: 'data\\chats.db', purpose: 'Projects, conversations, messages and summaries. Encrypted with SQLCipher.' },
-  { path: 'data\\evidence.db', purpose: 'The append-only evidence log. Commitments and hashes, never content.' },
-  { path: 'data\\recovery.pkg', purpose: 'Recovery Package v1. With the recovery key, what a clean machine needs to restore.' },
-  { path: 'backups\\', purpose: 'A copy of the database taken before every migration. Not a substitute for a backup elsewhere.' },
-  { path: 'logs\\', purpose: 'Operational logs. Kept for 14 days or 20 MB.' },
+  { path: 'data/chats.db', purpose: 'Projects, conversations, messages and summaries. Encrypted with SQLCipher.' },
+  { path: 'data/evidence.db', purpose: 'The append-only evidence log. Commitments and hashes, never content.' },
+  { path: 'data/recovery.pkg', purpose: 'Recovery Package v1. With the recovery key, what a clean machine needs to restore.' },
+  { path: 'backups/', purpose: 'A copy of the database taken before every migration. Not a substitute for a backup elsewhere.' },
+  { path: 'logs/', purpose: 'Operational logs. Kept for 14 days or 20 MB.' },
 ]
+
+/** A path under the data folder, written with this OS's separator. */
+const osPath = (path: string) => path.replaceAll('/', platform.sep)
 
 type Outcome = { ok: true; result: BackupResult } | { ok: false; error: string }
 
@@ -291,7 +294,7 @@ export function BackupSection() {
           }
         >
           <SettingPanel>
-            <Ledger cols="grid-cols-[minmax(160px,34%)_1fr]" rows={PATHS.map((p) => ({ rawKey: true, k: <PathValue value={p.path} copyValue={DATA_ROOT + p.path} />, v: <span className="text-ink-soft">{p.purpose}</span> }))} />
+            <Ledger cols="grid-cols-[minmax(160px,34%)_1fr]" rows={PATHS.map((p) => ({ rawKey: true, k: <PathValue value={osPath(p.path)} copyValue={DATA_ROOT + osPath(p.path)} />, v: <span className="text-ink-soft">{p.purpose}</span> }))} />
           </SettingPanel>
         </SettingGroup>
         <SettingGroup title="Encryption">

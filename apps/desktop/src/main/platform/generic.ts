@@ -1,4 +1,5 @@
 import path from "node:path";
+import { stopProcessGroup } from "./posix.js";
 import type { DesktopPlatform } from "./types.js";
 
 /**
@@ -8,6 +9,7 @@ import type { DesktopPlatform } from "./types.js";
 export const generic: DesktopPlatform = {
   id: "generic",
   shipped: false,
+  allowsTestBuilds: false,
   updates: false,
   keyStoreUnavailable: "AIOS could not reach the key store of this computer.",
 
@@ -16,6 +18,7 @@ export const generic: DesktopPlatform = {
       cmd: path.join(repoRoot, ".venv", "bin", "python"),
       args: ["-m", "aios_backend"],
       env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      detached: true,
     };
   },
 
@@ -24,6 +27,18 @@ export const generic: DesktopPlatform = {
   },
 
   stopProcessTree(child) {
-    if (child.exitCode === null) child.kill();
+    return stopProcessGroup(child);
+  },
+
+  userDataDir() {
+    return null; // Electron's default folder is not the AIOS data folder here
+  },
+
+  applicationMenu() {
+    return null; // Electron's default menu, as before
+  },
+
+  async askMicrophone() {
+    return true; // the OS asks on its own when the page first records
   },
 };

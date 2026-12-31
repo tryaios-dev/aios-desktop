@@ -76,7 +76,7 @@ class Benchmark(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     model_id: Mapped[str] = mapped_column(String(64))
-    engine_build: Mapped[str] = mapped_column(String(16))  # cpu | vulkan
+    engine_build: Mapped[str] = mapped_column(String(16))  # cpu | vulkan | metal
     tokens_per_second: Mapped[float] = mapped_column(Float)
     time_to_first_token_ms: Mapped[int] = mapped_column(Integer)
     # How fast the engine read a prompt (tokens a second); None on a test from before it existed.
@@ -101,6 +101,6 @@ class EngineFallback(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     occurred_at: Mapped[datetime] = mapped_column(UTCDateTime)
-    from_build: Mapped[str] = mapped_column(String(16))  # vulkan
+    from_build: Mapped[str] = mapped_column(String(16))  # the GPU build: vulkan | metal
     to_build: Mapped[str] = mapped_column(String(16))  # cpu
     acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

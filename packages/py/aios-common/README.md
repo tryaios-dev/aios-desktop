@@ -15,7 +15,7 @@ It never imports `aios_backend` or `db` (import-linter).
 | `paths.py` | Per-user data locations under the folder the platform gives (`%LOCALAPPDATA%\AIOS` on Windows): `data\chats.db`, `data\recovery.pkg`, `models\`, `logs\`, `backups\`; `ensure_dirs()` creates them on first start | One place for the installed layout |
 | `canonical.py` | Canonical JSON (RFC 8785), domain-separated SHA-256, base64url and UTC time formats shared by the evidence, project and recovery contracts | The contracts' bytes are the same in every process |
 | `pidfile.py` | Which process holds a data file and which process started it, so a leftover after a crash can be told from one still in use (D-07) | No two processes write the same file |
-| `platforms/` | Everything OS-specific behind one interface: data folders, key store, hardware, the engine's Job Object (`windows_job.py`). Other code calls `current()` and never checks the OS ([docs/platforms.md](../../../docs/platforms.md)) | Windows only, behind a platform layer |
+| `platforms/` | Everything OS-specific behind one interface, one package per OS (`windows/`, `macos/`, `linux/`): data folders, key store, hardware, how children start and die with the backend (Windows: a Job Object; Linux: a parent-death signal). Other code calls `current()` and never checks the OS ([docs/platforms.md](../../../docs/platforms.md)) | OS-specific code only behind the platform layer |
 
 ## Using it
 

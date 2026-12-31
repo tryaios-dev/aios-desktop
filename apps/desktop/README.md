@@ -41,7 +41,7 @@ Only one instance runs at a time; a second launch focuses the existing window.
 | `src/main/logging.ts` | Content-free log lines: only whitelisted keys |
 | `src/preload/index.cts` | Exposes `window.aios` (and nothing else) through `contextBridge` |
 | `scripts/start-electron.mjs` | Dev launcher; clears `ELECTRON_RUN_AS_NODE` |
-| `electron-builder.yml` | NSIS per-user installer. Bundles `../ui/dist`, `build/out/backend`, the llama-server and whisper-server builds (CPU and Vulkan) and licences |
+| `electron-builder.config.mjs` | Packaging for one build target (`AIOS_TARGET` or this machine), merged with `build/platforms/<os>/electron-builder.mjs` (Windows: NSIS per-user installer). Bundles `../ui/dist`, `build/out/backend`, the target's llama-server and whisper-server builds and licences |
 | `tests/unit`, `tests/security`, `tests/window` | Unit tests per main module; security tests (token, CSP, links, network, no Node in the renderer); the real window (Windows CI only) |
 
 ## Adding a bridge method
@@ -69,4 +69,4 @@ Only one instance runs at a time; a second launch focuses the existing window.
 | `pnpm package:win` | Full installer in `apps/desktop/release/` |
 
 Security-relevant paths (`.github/CODEOWNERS`, need the technical reviewer): `src/main/backend/`,
-`src/main/ipc/`, `src/main/window.ts`, `src/preload/` and `electron-builder.yml`.
+`src/main/ipc/`, `src/main/window.ts`, `src/preload/` and `electron-builder.config.mjs`.

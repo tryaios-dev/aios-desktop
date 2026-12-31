@@ -2,7 +2,7 @@
  * Plain-language helpers shared by every screen. The vocabulary is fixed in
  * docs/GLOSSARY.md; change words there first, then here.
  */
-import type { Benchmark, CatalogueEntry, Hardware, InstalledModel, ModelFit, ModelTier, Settings } from './types'
+import type { Benchmark, CatalogueEntry, EngineBuild, Hardware, InstalledModel, ModelFit, ModelTier, Settings } from './types'
 import { catalogueEntry } from '@/data/catalogue'
 import { relativeTime } from './format'
 
@@ -112,11 +112,31 @@ export function backupStatus(settings: Pick<Settings, 'last_backup_at' | 'backup
   return { tone: 'ok', label: `Backed up ${when}`, detail: settings.backup_location ? `To ${settings.backup_location}` : '' }
 }
 
-/** Windows shortcut labels (the product is a Windows application). */
-export const KEYS = { search: 'Ctrl K', settings: 'Ctrl ,', sidebar: 'Ctrl \\' }
-
 /** The promise AIOS makes everywhere, in the one wording agreed on 12 November 2026. */
 export const PROMISE = 'Nothing leaves this computer unless you say so.'
 
 /** Where documents go, said wherever a hint about files is useful. */
 export const FILES_HINT = 'Add documents in My secure knowledge, or paste text straight into a message.'
+
+/** True when the engine runs on the graphics card (any GPU build: Vulkan, or Metal on macOS). */
+export function onGpuBuild(build: EngineBuild | null | undefined): boolean {
+  return build != null && build !== 'cpu'
+}
+
+/** A graphics card's own memory as the screens show it. A graphics processor that shares the
+ * system memory (Apple silicon) has none of its own, so it says so instead of "0 GB". */
+export function graphicsMemoryWords(hw: Hardware): string {
+  if (!hw.gpu) return 'None'
+  return hw.unified_memory ? 'Shared with the processor' : `${hw.gpu.vram_gb} GB`
+}
+
+/** ", and 8 GB on the graphics card" after the system memory when a model does not fit; nothing
+ * when the graphics processor shares the system memory or has no memory of its own. */
+export function graphicsMemoryClause(hw: Hardware): string {
+  return hw.gpu && !hw.unified_memory && hw.gpu.vram_gb > 0 ? `, and ${hw.gpu.vram_gb} GB on the graphics card` : ''
+}
+
+/** The name of a GPU build as the screens show it: "Metal" on macOS, otherwise "Vulkan". */
+export function gpuBuildName(build: EngineBuild | null | undefined): string {
+  return build === 'metal' ? 'Metal' : 'Vulkan'
+}

@@ -1,5 +1,5 @@
 """D-03: prove the patched llama-server takes its key from stdin (M-19, SR-08)
-and runs with the hardened flag set from build/llama/README.md.
+and runs with the hardened flag set from build/engines/llama/README.md.
 
 Skipped unless two environment variables are set (CI engine jobs set them):
 
@@ -7,7 +7,7 @@ Skipped unless two environment variables are set (CI engine jobs set them):
     AIOS_TEST_MODEL    path to a small GGUF model (CI: SmolLM2-135M-Instruct Q4_K_M)
 
 The launcher below is the reference for the process manager (D-05): same
-flags, same minimal environment, key over stdin. See build/llama/README.md.
+flags, same minimal environment, key over stdin. See build/engines/llama/README.md.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import psutil
 import pytest
 
 SERVER = os.environ.get("AIOS_LLAMA_SERVER")
@@ -223,9 +224,11 @@ def test_key_not_in_command_line_or_environment(engine):
         assert engine.key not in cmd
         # The environment is the minimal_env() dict built above; nothing else is inherited.
         assert engine.key not in "".join(minimal_env(engine.workdir).values())
-    else:
-        for name in ("cmdline", "environ"):
-            assert engine.key.encode() not in Path(f"/proc/{engine.proc.pid}/{name}").read_bytes()
+    else:  # Linux and macOS: what the OS reports for the running engine
+        proc = psutil.Process(engine.proc.pid)
+        assert proc.cmdline(), "could not read the engine command line"
+        assert engine.key not in " ".join(proc.cmdline())
+        assert engine.key not in "\0".join(f"{k}={v}" for k, v in proc.environ().items())
 
 
 def test_key_not_on_disk(engine):

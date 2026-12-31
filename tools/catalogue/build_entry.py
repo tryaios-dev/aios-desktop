@@ -212,7 +212,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--llama-cpp-release",
         required=True,
-        help="release tag, e.g. b12111 (must match build/llama/manifest.json)",
+        help="release tag, e.g. b12111 (must match build/engines/llama/manifest.json)",
     )
     p.add_argument(
         "--work-dir",

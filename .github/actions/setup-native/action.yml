@@ -1,0 +1,40 @@
+name: Set up the engine toolchain
+description: >
+  What build/engines/build.py needs on this runner: ninja and a C++ toolchain, and the Vulkan SDK
+  for the vulkan variant (version pinned in build/engines/<engine>/manifest.json).
+inputs:
+  engine:
+    description: llama or whisper
+    required: true
+  variant:
+    description: cpu, vulkan or metal
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y ninja-build
+    - if: runner.os == 'Linux' && inputs.variant == 'vulkan'
+      name: Vulkan SDK (version pinned in the engine manifest, as on Windows)
+      shell: bash
+      run: tools/ci/vulkan_sdk_linux.sh build/engines/${{ inputs.engine }}/manifest.json
+    - if: runner.os == 'macOS'                     # cmake and the Xcode tools come with the runner
+      shell: bash
+      run: brew install ninja
+    - if: runner.os == 'Windows'
+      uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1.13.0
+      with: { arch: x64 }
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install ninja --no-progress
+    - if: runner.os == 'Windows' && inputs.variant == 'vulkan'
+      name: Vulkan SDK (version pinned in the engine manifest)
+      shell: pwsh
+      run: |
+        $v = (Get-Content build/engines/${{ inputs.engine }}/manifest.json | ConvertFrom-Json).vulkan_sdk
+        curl.exe -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK download failed: curl exit $LASTEXITCODE" }
+        & "$env:RUNNER_TEMP\vulkan.exe" --accept-licenses --default-answer --confirm-command install | Out-Null
+        Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
+        Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\bin"

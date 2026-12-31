@@ -12,13 +12,23 @@ const app = {
   quit: vi.fn(),
 };
 const dialog = { showErrorBox: vi.fn(), showMessageBox: vi.fn(async () => ({ response: 1 })) }; // Quit
-const platform = { shipped: false, updates: false, keyStoreUnavailable: "locked", logsDir: () => logs };
+const platform = {
+  shipped: false,
+  allowsTestBuilds: false,
+  updates: false,
+  keyStoreUnavailable: "locked",
+  logsDir: () => logs,
+  userDataDir: () => null,
+  applicationMenu: () => null,
+};
 const startBackend = vi.fn(() => Promise.reject(new Error(failure)));
 let failure = "";
 let home = "";
 let logs = "";
 
-vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] } }));
+vi.mock("electron", () => ({ app, dialog, BrowserWindow: { getAllWindows: () => [] }, Menu: {} }));
+let marked = false; // the package carries the mark of a test build of a port (ADR 0024)
+vi.mock("../../src/main/testBuild.js", () => ({ isTestBuild: () => marked, TEST_BUILD_NOTICE: { message: "test build" } }));
 vi.mock("../../src/main/platform/index.js", () => ({ currentPlatform: () => platform, UNSUPPORTED_MESSAGE: "no" }));
 vi.mock("../../src/main/backend/spawn.js", () => ({ startBackend, stopBackend: async () => undefined }));
 vi.mock("../../src/main/ipc/index.js", () => ({ registerIpc: vi.fn() }));
@@ -30,19 +40,38 @@ describe("r3 b14 a start that is refused", () => {
   beforeEach(() => {
     vi.resetModules();
     app.quit.mockClear();
+    dialog.showErrorBox.mockClear();
+    startBackend.mockClear();
     dialog.showMessageBox.mockClear();
     platform.shipped = true;
+    platform.allowsTestBuilds = false;
+    marked = false;
+    failure = "";
     home = mkdtempSync(path.join(tmpdir(), "aios-home-"));
     logs = path.join(home, "aios", "logs");
   });
 
-  it("writes nothing on an OS AIOS does not ship for", async () => {
+  it.each([
+    ["without the test build mark", false],
+    ["with the mark put in by hand, where the platform has no test builds (Linux until B14)", true],
+  ])("writes nothing on an OS AIOS does not ship for, %s", async (_name, mark) => {
     platform.shipped = false;
+    marked = mark;
     await import("../../src/main/index.js");
     await vi.waitFor(() => expect(app.quit).toHaveBeenCalled());
     expect(dialog.showErrorBox).toHaveBeenCalled();
     expect(startBackend).not.toHaveBeenCalled();
     expect(readdirSync(home)).toEqual([]);
+  });
+
+  it("goes on in a test build where the platform allows them, and says what it is", async () => {
+    platform.shipped = false;
+    platform.allowsTestBuilds = true;
+    marked = true;
+    await import("../../src/main/index.js");
+    await vi.waitFor(() => expect(startBackend).toHaveBeenCalled());
+    expect(dialog.showErrorBox).not.toHaveBeenCalled();
+    expect(dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: "test build" }));
   });
 
   /** Start with a backend that fails with `code`, and quit when AIOS says it could not start. */

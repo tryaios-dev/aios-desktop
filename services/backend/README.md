@@ -46,7 +46,7 @@ evidence writer and is never opened by this backend.
 ## Code layout (`services/backend`)
 
 Two Python packages sit side by side, with no `src/` folder. Both ship in the `aios-backend`
-distribution (`pyproject.toml`) and in `backend.exe` (`build/pyinstaller/backend.spec`).
+distribution (`pyproject.toml`) and in `backend.exe` (`build/backend/backend.spec`).
 
 ```text
 aios_backend/          the API (import as aios_backend.*)

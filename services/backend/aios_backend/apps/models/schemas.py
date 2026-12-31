@@ -5,7 +5,7 @@ Field names follow the UI types CatalogueEntry, InstalledModel and Hardware
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, Field
 
@@ -91,9 +91,20 @@ class Gpu(BaseModel):
     driver_ok: bool
 
 
+# The engine builds (build/targets.json): the CPU build everywhere, and the GPU build of the
+# platform (Vulkan on Windows and Linux, Metal on macOS).
+Build = Literal["cpu", "vulkan", "metal"]
+BUILDS: tuple[Build, ...] = get_args(Build)
+
+
+def as_build(value: str | None) -> Build | None:
+    """A stored or reported build name as a ``Build``; None for anything else."""
+    return next((b for b in BUILDS if b == value), None)
+
+
 class BenchmarkOut(BaseModel):
     model_id: str
-    engine: Literal["cpu", "vulkan"]
+    engine: Build
     tokens_per_second: float
     time_to_first_token_ms: int
     run_at: datetime
@@ -128,6 +139,8 @@ class HardwareOut(BaseModel):
     checked_at: datetime
     benchmark: BenchmarkOut | None = None  # the latest run on this machine
     memory: str | None = None  # memory type and speed, e.g. "DDR5-5600", if the firmware says
+    # The graphics processor shares the system memory (Apple silicon): no memory of its own.
+    unified_memory: bool = False
     models: list[ModelFit] = []  # every catalogue model on this computer
 
 
@@ -141,7 +154,6 @@ EngineStateName = Literal[
     "idle_unloaded",
     "failed",
 ]
-Build = Literal["cpu", "vulkan"]
 
 
 class FallbackOut(BaseModel):

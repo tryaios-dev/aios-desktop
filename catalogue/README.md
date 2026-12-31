@@ -28,13 +28,13 @@ uv run python tools/catalogue/build_entry.py --entry-id qwen3-4b-q4_k_m \
 
 The script:
 
-1. Checks that `build/llama/manifest.json` pins the same release.
+1. Checks that `build/engines/llama/manifest.json` pins the same release.
 2. Lists the upstream repo at the pinned revision and confirms the safetensors set matches the manifest.
 3. Downloads the files and checks every one against its sha256.
 4. Runs `convert_hf_to_gguf.py --outtype bf16` and then `llama-quantize … Q4_K_M`.
 5. Writes `artefact.sha256`, `artefact.size_bytes` and `conversion.version` back into the entry.
 
-The release zips in `build/llama` contain binaries only. `convert_hf_to_gguf.py` comes from the
+The release zips in `build/engines/llama` contain binaries only. `convert_hf_to_gguf.py` comes from the
 llama.cpp source tree at the same commit.
 
 ## `source_weights_digest`

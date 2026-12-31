@@ -32,7 +32,7 @@ class Health(BaseModel):
     backend: str
     database: str  # ok | locked | error
     engine: ComponentState
-    engine_build: str | None  # cpu | vulkan while starting or running
+    engine_build: str | None  # cpu | vulkan | metal while starting or running
     engine_model: str | None  # model file name while starting or running
     engine_cpu_fallback: bool  # GPU build failed this session; running on CPU
     engine_idle_unloaded: bool  # unloaded after the idle period; the next message restarts it

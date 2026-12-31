@@ -44,6 +44,7 @@ export function killGroup(pid: number, kill: (pid: number, signal: NodeJS.Signal
 export const linux: DesktopPlatform = {
   id: "linux",
   shipped: false, // B14: true only after the security review of the Linux rules
+  allowsTestBuilds: false, // refuses to start until that review, whatever the package holds
   updates: false, // P6: no update check on Linux; a newer .deb is installed by hand
   keyStoreUnavailable:
     "AIOS keeps its keys in your login keyring. The keyring is locked or not available on this computer. Unlock it and try again.",
@@ -73,7 +74,21 @@ export const linux: DesktopPlatform = {
   // The engines and the evidence writer also die with the backend on their own (PR_SET_PDEATHSIG,
   // B6); ending the group covers the moment before they are started.
   stopProcessTree(child) {
-    if (child.pid === undefined || child.exitCode !== null) return;
+    if (child.pid === undefined || child.exitCode !== null) return Promise.resolve();
     if (!killGroup(child.pid)) child.kill("SIGKILL");
+    return Promise.resolve(); // SIGKILL: nothing in the group runs on
+  },
+
+  // Electron's default folder (~/.config/AIOS) is not the AIOS data folder here.
+  userDataDir() {
+    return null;
+  },
+
+  applicationMenu() {
+    return null; // Electron's default menu, as on Windows
+  },
+
+  async askMicrophone() {
+    return true; // no OS prompt for the microphone; the page's own permission check is enough
   },
 };

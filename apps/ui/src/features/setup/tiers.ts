@@ -1,7 +1,7 @@
 import type { CatalogueEntry, Hardware, ModelTier } from '@/lib/types'
 import { CATALOGUE, catalogueEntry, installable } from '@/data/catalogue'
 import { useStore } from '@/lib/store'
-import { fitOnThisComputer, modelFit } from '@/lib/words'
+import { fitOnThisComputer, graphicsMemoryClause, modelFit } from '@/lib/words'
 
 export const TIERS: ModelTier[] = ['small', 'medium', 'large']
 
@@ -46,7 +46,5 @@ export function cannotRunReason(entry: CatalogueEntry, hw: Hardware): string | n
   const need = spaceNeededGb(entry)
   if (f?.reason === 'disk') return `Needs ${need} GB of free space. This computer has ${hw.free_disk_gb} GB.`
   if (!f) return 'Not checked on this computer yet.'
-  // A display adapter without memory of its own (a VM's, or basic graphics) is not worth naming.
-  const card = hw.gpu && hw.gpu.vram_gb > 0 ? `, and ${hw.gpu.vram_gb} GB on the graphics card` : ''
-  return `Needs more memory than this computer has (${hw.ram_gb} GB${card}).`
+  return `Needs more memory than this computer has (${hw.ram_gb} GB${graphicsMemoryClause(hw)}).`
 }

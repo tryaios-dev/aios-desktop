@@ -5,8 +5,11 @@ Pure logic, the same on every OS; the hardware comes from the platform layer and
 
 1. Budget. Graphics card: the free memory llama-server reports, minus the 1 GiB it keeps free
    itself (``--fit``). Built-in graphics share system memory and count as no card. System
-   memory: what Windows can use, minus room for Windows, other programs and AIOS. Installed
-   memory is only for the 8 GB minimum.
+   memory: what the OS can use, minus room for the OS, other programs and AIOS. Installed
+   memory is only for the 8 GB minimum. Unified memory (Apple silicon) is one budget, so nothing
+   is counted twice: the whole model must fit the system memory budget. Of it, the graphics
+   processor may use what the OS allows (the free memory the engine reports). What fits there
+   runs on it, and the rest of the layers run on the processor.
 2. Fit. Fully on the card; split (a mixture-of-experts model moves its experts to system
    memory first, any other model moves whole layers); only on the processor; or it does not
    fit. System memory is only needed for what is not on the card.
@@ -23,7 +26,8 @@ Pure logic, the same on every OS; the hardware comes from the platform layer and
    4096 tokens instead of 512): much faster for a model partly in system memory, but the bigger
    working buffers take card memory and can push part of the model off the card. The biggest
    step the catalogue lists for the model whose estimated writing speed stays within
-   ``STEP_WRITING_LOSS`` of the speed at 512 (``step_size``).
+   ``STEP_WRITING_LOSS`` of the speed at 512 (``step_size``). With unified memory it stays at
+   512 (see ``_estimate``).
 5. Pick. The best model that writes at least ``MIN_TOKENS_PER_SECOND`` (the app's "Slow"
    limit), shows its first word within ``FIRST_WORD_LIMIT_S`` (AC-04) and meets its catalogue
    minimum (enough installed memory, or a large enough card). Better is the higher tier, then
@@ -100,6 +104,9 @@ class Machine:
     card_free_bytes: int  # free memory on the graphics card the engine uses; 0 = none
     card_gbs: float | None  # the card's peak bandwidth
     card_total_bytes: int = 0  # the card's memory; 0 if not known (then its free memory counts)
+    # The graphics processor shares the system memory (Apple silicon): card and system memory
+    # are one budget, not two.
+    unified: bool = False
 
     @property
     def card_bytes(self) -> int:
@@ -113,7 +120,7 @@ class Measured:
 
     entry_id: str
     tokens_per_second: float
-    build: str  # cpu | vulkan
+    build: str  # cpu | vulkan | metal
     prompt_tokens_per_second: float | None = None  # reading the prompt; None if not measured
 
 
@@ -170,7 +177,24 @@ def _placement(
     dense, expert_read = _active(entry)
     expert = entry.size_bytes - dense
     share = entry.expert_share_per_token
+    on_processor = per_token * PROCESSOR_CACHE_FACTOR * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES
 
+    if m.unified:
+        # One budget: the whole model and its context must fit the system memory. Of it, the
+        # graphics processor may use what the OS allows (``card``); llama-server's --fit puts as
+        # many layers there as fit and runs the rest on the processor, as on a card. The step size
+        # is always the default here (``_estimate``), so there is no ``step_bytes`` to count.
+        if entry.size_bytes + fixed > memory:
+            return None, "memory", 0.0, 0.0
+        if entry.size_bytes + fixed <= card:
+            return "card", None, dense + expert_read, 0.0
+        if card > fixed:
+            layers = (card - fixed) / entry.size_bytes
+            active = dense + expert_read
+            return "split", None, layers * active, (1 - layers) * active
+        if entry.size_bytes + on_processor > memory:  # the CPU build's bigger cache
+            return None, "memory", 0.0, 0.0
+        return "processor", None, 0.0, dense + expert_read
     if entry.size_bytes + fixed <= card:
         return "card", None, dense + expert_read, 0.0
     if card > fixed and expert and dense + fixed <= card:
@@ -185,7 +209,6 @@ def _placement(
             return None, "memory", 0.0, 0.0
         active = dense + expert_read
         return "split", None, layers * active, (1 - layers) * active
-    on_processor = per_token * PROCESSOR_CACHE_FACTOR * CONTEXT_TOKENS + ENGINE_BUFFERS_BYTES
     if entry.size_bytes + on_processor > memory:
         return None, "memory", 0.0, 0.0
     return "processor", None, 0.0, dense + expert_read
@@ -218,9 +241,12 @@ def _speeds(m: Machine) -> _Speeds:
 
 def _estimate(entry: Entry, m: Machine, s: _Speeds, installed: frozenset[str]) -> Estimate:
     """At the biggest step size that keeps the model where it is and its writing speed within
-    ``STEP_WRITING_LOSS`` of the speed at the default step."""
+    ``STEP_WRITING_LOSS`` of the speed at the default step. With unified memory (Metal) always at
+    the default step: bigger ones were measured on Vulkan only, where they save copying the part
+    of the model in system memory to the card. Shared memory needs no such copy, so they would
+    likely only take memory. To be measured before macOS ships (ADR 0024, D8)."""
     base = _at_step(entry, m, s, installed, 0)
-    if base.runs_on not in ("card", "split") or not base.tokens_per_second:
+    if m.unified or base.runs_on not in ("card", "split") or not base.tokens_per_second:
         return base
     for step, step_bytes in sorted(entry.card_step_bytes, reverse=True):
         x = _at_step(entry, m, s, installed, step_bytes)
@@ -307,7 +333,7 @@ def estimate(
         x = found.get(test.entry_id)
         if x is None or x.runs_on is None:
             continue
-        if test.build == "vulkan" or x.runs_on == "processor":
+        if test.build != "cpu" or x.runs_on == "processor":  # a GPU build: Vulkan or Metal
             found[x.entry.id] = replace(x, tokens_per_second=test.tokens_per_second, measured=True)
     return list(found.values())
 

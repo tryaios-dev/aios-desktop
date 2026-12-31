@@ -215,7 +215,7 @@ def test_g06_the_dev_profile_reads_the_operator_file_from_the_dev_folder(
 def test_g06_the_desktop_profile_reads_the_machine_wide_operator_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(config.platforms, "require_shipped", lambda: None)
+    monkeypatch.setattr(config.platforms, "require_shipped", lambda **_: None)
     monkeypatch.setattr(config.paths, "ensure_dirs", lambda: None)
     monkeypatch.setattr(config.paths, "operator_file", lambda: tmp_path / "operator.json")
     write(tmp_path / "operator.json", GOOD)
