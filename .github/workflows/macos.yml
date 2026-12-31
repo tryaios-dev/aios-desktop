@@ -18,8 +18,9 @@ on:
 
 concurrency:
   # Adding another label to a labelled pull request must not cancel its macOS run: such an event
-  # gets a group of its own, and its jobs are skipped (gate).
-  group: macos-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci:macos' && github.run_id || 'run' }}
+  # gets a group of its own, and its jobs are skipped (gate). The event is part of the group, so a
+  # push to main does not cancel the nightly run.
+  group: macos-${{ github.event_name }}-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci:macos' && github.run_id || 'run' }}
   cancel-in-progress: true
 
 permissions:
