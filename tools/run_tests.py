@@ -1,4 +1,5 @@
-"""Run each Python test suite in its own folder (own conftest). Extra args go to pytest."""
+"""Run each Python test suite in its own folder (own conftest), spread over every core
+(pytest-xdist). Extra args go to pytest; ``-n 0`` runs one test at a time."""
 
 import subprocess
 import sys
@@ -14,5 +15,6 @@ SUITES = [
 
 code = 0
 for cwd, args in SUITES:
-    code |= subprocess.call([sys.executable, "-m", "pytest", *args, *sys.argv[1:]], cwd=cwd)
+    command = [sys.executable, "-m", "pytest", "-n", "auto", *args, *sys.argv[1:]]
+    code |= subprocess.call(command, cwd=cwd)
 sys.exit(code)

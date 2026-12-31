@@ -116,14 +116,19 @@ def test_g05_the_answer_does_not_wait_for_the_summary(
         send(api, conv, QUESTION)
     model.hold = threading.Event()  # the next summary request hangs until released
     try:
+        # Send until a summary is due; the answer that makes it due returns while it runs. Stop
+        # there: the next question in this conversation waits for that summary (R3).
         for _ in range(4):
-            send(api, conv, QUESTION, wait=False)  # answered while the summary is still running
-        # The summary runs in the background: poll for its request, a busy runner may not
-        # have sent it yet when the last answer returns.
-        deadline = time.monotonic() + 5
-        while not any(is_summary(c) for c in model.calls):
-            assert time.monotonic() < deadline, "no summary request"
-            time.sleep(0.01)
+            began = time.monotonic()
+            send(api, conv, QUESTION, wait=False)
+            assert time.monotonic() - began < 5  # the held summary would take 10 s
+            # The summary runs in the background: a busy runner may not have sent it yet.
+            deadline = time.monotonic() + 1
+            while not any(is_summary(c) for c in model.calls) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if any(is_summary(c) for c in model.calls):
+                break
+        assert any(is_summary(c) for c in model.calls), "no summary request"
     finally:
         model.hold.set()
     api.app.state.generations.background.wait(10)  # type: ignore[attr-defined]

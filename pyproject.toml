@@ -21,6 +21,7 @@ aios-evidence-writer = { workspace = true }
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-xdist>=3.6",  # tools/run_tests.py runs each suite on every core
     "httpx>=0.27",        # FastAPI TestClient
     "ruff>=0.7",
     "mypy>=1.13",

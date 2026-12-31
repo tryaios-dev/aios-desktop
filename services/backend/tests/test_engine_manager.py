@@ -313,8 +313,10 @@ def test_idle_engine_is_unloaded_and_the_next_request_restarts_it(tmp_path: Path
     async def body() -> None:
         async with m.use() as first:
             pass
-        await until(lambda: not first.alive())
-        assert c.engine is ComponentState.NOT_STARTED and c.engine_idle_unloaded
+        # The watcher marks the engine unloaded once stop() returns, a moment after the process
+        # ends; wait for the mark, not the process, or a busy machine sees the moment between.
+        await until(lambda: c.engine_idle_unloaded)
+        assert not first.alive() and c.engine is ComponentState.NOT_STARTED
         assert c.engine_build is None and c.engine_model is None
         async with m.use() as second:
             assert second.alive() and c.engine is ComponentState.OK
