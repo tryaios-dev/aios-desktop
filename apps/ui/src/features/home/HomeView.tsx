@@ -21,6 +21,7 @@ import { Vignette } from '@/components/app/Vignettes'
 import { useEngineStatus } from '@/app/useEngineStatus'
 import { useDictation } from '@/features/voice/useDictation'
 import { AutoHeight, MicButton, VoicePanel } from '@/features/voice/VoicePanel'
+import { askFromHome } from './ask'
 
 function greeting(now = new Date()): string {
   const h = now.getHours()
@@ -194,9 +195,9 @@ export function HomeView() {
                 // Open the conversation at once: the answer is written there as it comes.
                 const where = `/projects/${project.id}/c/${conv.id}`
                 navigate(where)
-                const sent = await api.conversations.send(conv.id, text)
+                const sent = await askFromHome(conv, text)
                 // If it could not be sent, the words go back into the message box, if the person is still there.
-                if (!sent.ok && window.location.hash === `#${where}`) navigate(where, { replace: true, state: { draftText: text } })
+                if (!sent && window.location.hash === `#${where}`) navigate(where, { replace: true, state: { draftText: text } })
               }}
             />
 
