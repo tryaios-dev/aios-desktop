@@ -100,8 +100,18 @@ jobs:
         name: Signing tools (signtool + Azure Artifact Signing dlib)
         shell: pwsh
         run: powershell -File build/platforms/windows/signing/setup.ps1
+      # The Desktop Connector for phone access (ADR 0023): patched iroh link library + connector.exe.
+      # Windows only in this version (build/platforms/windows/settings.py, PHONE_CONNECTOR).
       - if: env.AZURE_SIGNING == 'true'
-        name: Sign the backend, the evidence writer and every engine build (+ their DLLs)
+        name: maturin (version pinned in build/iroh/manifest.json)
+        shell: pwsh
+        run: uv tool install "maturin==$((Get-Content build/iroh/manifest.json | ConvertFrom-Json).maturin)"
+      - if: env.AZURE_SIGNING == 'true'
+        run: uv run python build/iroh/build.py windows-x64
+      - if: env.AZURE_SIGNING == 'true'
+        run: uv run pyinstaller build/backend/connector.spec --distpath build/out --workpath build/out/work-connector --noconfirm
+      - if: env.AZURE_SIGNING == 'true'
+        name: Sign the backend, the evidence writer, the connector and every engine build (+ their DLLs)
         shell: pwsh
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -111,7 +121,7 @@ jobs:
           AIOS_SIGN_ACCOUNT: ${{ secrets.AIOS_SIGN_ACCOUNT }}
           AIOS_SIGN_PROFILE: ${{ secrets.AIOS_SIGN_PROFILE }}
         run: |
-          $folders = @("build/out/backend", "build/out/evidence-writer") + (Get-ChildItem build/out/llama, build/out/whisper -Directory | ForEach-Object FullName)
+          $folders = @("build/out/backend", "build/out/evidence-writer", "build/out/connector") + (Get-ChildItem build/out/llama, build/out/whisper -Directory | ForEach-Object FullName)
           foreach ($f in $folders) { powershell -File build/platforms/windows/signing/sign.ps1 $f; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 
       - if: inputs.package

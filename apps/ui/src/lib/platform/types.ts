@@ -35,6 +35,8 @@ export interface PlatformText {
   gpuBuild: EngineBuild;
   /** Network security: the OS's own names for what it reads and where its steps send a person. */
   network: NetworkText;
+  /** Phones and tablets (ADR 0023): the one approval that lets phones on this network reach AIOS. */
+  phones: { firewallPrompt: string; firewallDeclined: string };
   /** Null: AIOS checks for updates itself. Otherwise how a newer version is installed by hand,
    * shown in Settings > General instead of the update check. */
   manualUpdate: string | null;

@@ -81,6 +81,10 @@ export const MACOS: PlatformText = {
     },
   },
   // No signed update feed until macOS builds are signed and notarised (ADR 0024, D2).
+  phones: {
+    firewallPrompt: "macOS may ask once whether AIOS can accept incoming connections, so phones on this network can reach AIOS. It lets in nothing else.",
+    firewallDeclined: "macOS did not get the permission, so phones cannot reach AIOS yet. Ask again to allow it.",
+  },
   manualUpdate:
     "This test build of AIOS for macOS does not update itself. To update, download the newer AIOS.dmg, open it and drag AIOS to Applications, replacing this one. Your projects, conversations and settings are kept.",
 };

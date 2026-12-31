@@ -26,8 +26,20 @@
   ${EndIf}
 !macroend
 
+; Phone access (ADR 0023): the firewall rule "AIOS phone link" was added with the person's approval
+; when they switched Phone access on. A real uninstall removes it; an update keeps it, as the
+; connector stays at the same path. Reading the rule needs no rights; removing it shows the one
+; Windows prompt, as adding it did. A silent uninstall asks nothing and leaves the rule, which
+; then names a program that no longer exists and so lets nothing in.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall show rule name="AIOS phone link"'
+    Pop $0
+    Pop $1
+    ${If} $0 == 0
+    ${AndIfNot} ${Silent}
+      ExecShellWait "runas" "$SYSDIR\netsh.exe" 'advfirewall firewall delete rule name="AIOS phone link"' SW_HIDE
+    ${EndIf}
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove your AIOS data from this computer?$\r$\n$\r$\nThis deletes your projects, conversations, evidence log, downloaded models and logs. Choose No to keep them; a backup can be restored later with your recovery key." /SD IDNO IDNO aios_keep_data
       RMDir /r "$LOCALAPPDATA\AIOS"
       RMDir /r "$INSTDIR\models"

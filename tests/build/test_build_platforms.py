@@ -39,6 +39,7 @@ def test_every_target_platform_has_build_settings(targets: ModuleType) -> None:
     for target in targets.load().values():
         settings = targets.platform_settings(target)
         assert isinstance(settings.EXE_SUFFIX, str), target.id
+        assert isinstance(settings.PHONE_CONNECTOR, bool), target.id
         assert callable(settings.engine_cmake_flags) and callable(settings.engine_files), target.id
         if target.shipped:  # the shipped-backend smoke test needs these (tools/smoke_backend.py)
             for name in ("backend_env", "listening_addresses", "writer_listening_addresses"):

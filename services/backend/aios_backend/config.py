@@ -66,7 +66,13 @@ _OPERATOR_KEYS = {
     # Security levels (spec v1.0, R14, B13): the organisation's lowest level for My secure
     # knowledge. Levels below it cannot be chosen, and levels stored below it count as it.
     "knowledge_lowest_level",
+    # Phones and tablets, Remote access (Mobile and Desktop Connectivity v1.1, MOB-RLY-02,
+    # MOB-RLY-04): the relays the organisation runs for AIOS, at most two HTTPS addresses. None
+    # named: Remote access is not offered, and no relay is in any list.
+    "phone_relay_urls",
 }
+# Two relays in different locations (MOB-RLY-04); more are refused.
+MAX_PHONE_RELAYS = 2
 # The five codes of ``aios_backend.library.levels`` (B2); a value AIOS cannot read is SECRET (C20).
 _LEVEL_CODES = ("top_secret", "secret", "confidential", "restricted", "general_release")
 
@@ -113,6 +119,9 @@ class Settings:
     # The organisation's lowest security level in My secure knowledge (operator.json, R14).
     # None: no lowest level.
     knowledge_lowest_level: str | None = None
+    # The organisation's relays for Remote access (operator.json, MOB-RLY-02), as
+    # ``https://host``. Empty: Remote access is unavailable and the connector never names a relay.
+    phone_relay_urls: tuple[str, ...] = ()
     # Paths reachable without the token. Empty in the shipped app.
     public_paths: frozenset[str] = frozenset()
     docs_enabled: bool = False
@@ -231,6 +240,26 @@ def levels_from_file(path: Path) -> dict[str, Any]:
     return {"knowledge_lowest_level": value if value in _LEVEL_CODES else "secret"}
 
 
+def relays_from_file(path: Path) -> dict[str, Any]:
+    """The relays the organisation named for Remote access (MOB-RLY-02) in ``path``: one or two
+    HTTPS addresses, each a DNS name on port 443 with no path (the network allowlist rule, M-22).
+    Empty when there are none, or the file is missing, unreadable or holds anything unexpected;
+    one address AIOS cannot accept leaves out the whole list, so no relay is half-configured."""
+    try:
+        data = json.loads(path.read_text("utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not set(data) <= _OPERATOR_KEYS:
+        return {}
+    found = data.get("phone_relay_urls")
+    if not isinstance(found, list) or not 1 <= len(found) <= MAX_PHONE_RELAYS:
+        return {}
+    urls = [server_url(u, allow_path=False) for u in found]
+    if any(u is None for u in urls) or len(set(urls)) != len(urls):
+        return {}
+    return {"phone_relay_urls": tuple(u for u in urls if u is not None)}
+
+
 def with_company(settings: Settings, path: Path | None) -> Settings:
     """Turn the Company provider on from ``company.json`` (G-06), and follow that file while the
     backend runs. When ``operator.json`` already switched Company on, the operator decides and
@@ -279,6 +308,7 @@ def load(profile: Profile | str | None = None) -> Settings:
                 **company_from_file(paths.operator_file()),
                 **masking_from_file(paths.operator_file()),
                 **levels_from_file(paths.operator_file()),
+                **relays_from_file(paths.operator_file()),
             ),
             company_file(chosen),
         )
@@ -302,6 +332,7 @@ def load(profile: Profile | str | None = None) -> Settings:
                 **company_from_file(DEV_DIR / OPERATOR_FILE),
                 **masking_from_file(DEV_DIR / OPERATOR_FILE),
                 **levels_from_file(DEV_DIR / OPERATOR_FILE),
+                **relays_from_file(DEV_DIR / OPERATOR_FILE),
             ),
             company_file(chosen),
         )

@@ -11,6 +11,7 @@ import { BackupSection } from './BackupSection'
 import { PrivacySection } from './PrivacySection'
 import { ComputerSection } from './ComputerSection'
 import { VoiceSection } from './VoiceSection'
+import { PhonesSection } from '@/features/devices/PhonesSection'
 import { TroubleshootingSection } from './TroubleshootingSection'
 import { AboutSection } from './AboutSection'
 
@@ -100,6 +101,7 @@ export function SettingsView() {
               {section === 'privacy' && <PrivacySection />}
               {section === 'computer' && <ComputerSection />}
               {section === 'voice' && <VoiceSection />}
+              {section === 'phones' && <PhonesSection />}
               {section === 'troubleshooting' && <TroubleshootingSection />}
               {section === 'about' && <AboutSection />}
             </div>

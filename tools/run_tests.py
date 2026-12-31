@@ -11,6 +11,7 @@ SUITES = [
     (ROOT, ["packages/py", "tests/security", "tests/build", "tests/engine"]),
     (ROOT / "services" / "backend", []),
     (ROOT / "services" / "evidence-writer", []),
+    (ROOT / "services" / "connector", []),
 ]
 
 code = 0

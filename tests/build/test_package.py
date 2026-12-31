@@ -30,6 +30,7 @@ def test_windows_builds_both_engines_in_every_variant_then_packages(package: Mod
         ["python", "build/engines/build.py", "llama", "cpu", "vulkan", "--target", "win-x64"],
         ["python", "build/engines/build.py", "whisper", "cpu", "vulkan", "--target", "win-x64"],
         ["pnpm", "build:backend"],
+        ["pnpm", "build:connector"],
         ["pnpm", "build"],
         ["pnpm", "--filter", "@aios/desktop", "package"],
         ["python", "tools/release/sbom.py", "--target", "win-x64"],

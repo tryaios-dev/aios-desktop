@@ -1,0 +1,23 @@
+[project]
+name = "aios-connector"
+version = "0.1.0"
+license = "Apache-2.0"
+description = "connector.exe: the Desktop Connector, the one AIOS process paired phones can reach (process-ipc v2, ADR 0023)"
+requires-python = ">=3.12,<3.13"
+# The link library (iroh, built from source with build/iroh/build.py) is installed into the
+# packaged connector by the build, not from PyPI: the published wheel holds port-mapping code
+# (VAL-13). Without it the connector refuses to start (exit code 4).
+dependencies = [
+    "psutil>=6.1",        # the computer's own networks (on-link addresses), parent watch
+    "aios-common",
+]
+
+[project.scripts]
+aios-connector = "aios_connector.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["aios_connector"]

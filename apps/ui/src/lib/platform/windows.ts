@@ -92,5 +92,9 @@ export const WINDOWS: PlatformText = {
       },
     },
   },
+  phones: {
+    firewallPrompt: "Windows asks once for your permission, so phones on this network can reach AIOS. It lets in nothing else.",
+    firewallDeclined: "Windows did not get the permission, so phones cannot reach AIOS yet. Ask again to allow it.",
+  },
   manualUpdate: null,
 };

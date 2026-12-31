@@ -51,12 +51,13 @@ jobs:
       - run: uv lock --check                       # pyproject changed without relocking -> fail
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy packages/py/aios-common/src services/backend/aios_backend services/backend/db services/evidence-writer/aios_evidence_writer
+      - run: uv run mypy packages/py/aios-common/src services/backend/aios_backend services/backend/db services/evidence-writer/aios_evidence_writer services/connector/aios_connector
       - run: uv run lint-imports
       - run: uv run aios-backend --profile test migrate   # SQLCipher opens, migrations apply
       - run: uv run aios-backend --profile test check     # at head, models match migrations
       - run: uv run aios-backend openapi --check
       - run: uv run python tools/contracts/gen_process_ipc_vectors.py --check   # golden vectors current (D-02)
+      - run: uv run python tools/contracts/gen_device_api_vectors.py --check    # device API golden vectors current (ADR 0023)
       - run: uv run python tools/contracts/gen_evidence_vectors.py --check      # evidence golden vectors current (F-02)
       - run: uv run python tools/contracts/gen_project_packages.py --check      # golden project packages current (J-02)
       - run: uv run python tools/contracts/gen_recovery_reference.py --check    # reference Recovery Package current (E-03)

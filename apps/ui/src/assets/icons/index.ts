@@ -10,6 +10,7 @@
  *
  * Sources and licences:
  *   ./*.svg        Fluent UI System Icons, colour set, by Microsoft (MIT).
+ *   ./phone.svg    drawn for AIOS in the same colour style.
  *   ../brands/*.svg  Lobe Icons static SVG set (MIT). The logos themselves
  *                  are trade marks of their owners. They are used here to
  *                  identify the products in a design mock-up; shipping them
@@ -37,6 +38,7 @@ import receipt from './receipt.svg'
 import table from './table.svg'
 import video from './video.svg'
 import wifi from './wifi.svg'
+import phone from './phone.svg'
 import arrowSquareDown from './arrow-square-down.svg'
 import arrowSync from './arrow-sync.svg'
 import botSparkle from './bot-sparkle.svg'
@@ -164,6 +166,8 @@ export const ART = {
   home,
   /** Network security, wherever the skill appears: its card, its row, the menu, Home and Activity. Not a shield: shields stand for Backup and for Privacy and connections. */
   network: wifi,
+  /** Phones and tablets: the phones paired with this computer. */
+  phone,
 } as const
 
 /** One icon per ready-made request, by starter id. */

@@ -7,7 +7,8 @@
 Steps, in order:
 1. every engine variant of the target (build/engines/build.py), unless --skip-engines (CI
    downloads the engines it built in earlier jobs into build/out/ first);
-2. the backend and the evidence writer (pnpm build:backend: PyInstaller, build/backend/);
+2. the backend and the evidence writer (pnpm build:backend: PyInstaller, build/backend/), and
+   the Desktop Connector where the OS settings say so (pnpm build:connector, ADR 0023);
 3. the TypeScript packages (turbo run build);
 4. the installer (electron-builder, apps/desktop/electron-builder.config.mjs, with AIOS_TARGET);
 5. the SBOM (tools/release/sbom.py --target).
@@ -46,6 +47,8 @@ def steps(target: targets.Target, skip_engines: bool) -> list[tuple[list[str], d
             build = ["build/engines/build.py", engine, *target.engines.variants]
             commands.append(([python, *build, "--target", target.id], {}))
     commands.append((["pnpm", "build:backend"], {}))  # PyInstaller, build/backend/*.spec
+    if targets.platform_settings(target).PHONE_CONNECTOR:  # phone access (ADR 0023)
+        commands.append((["pnpm", "build:connector"], {}))
     commands.append((["pnpm", "build"], {}))
     commands.append((["pnpm", "--filter", "@aios/desktop", "package"], {"AIOS_TARGET": target.id}))
     commands.append(([python, "tools/release/sbom.py", "--target", target.id], {}))

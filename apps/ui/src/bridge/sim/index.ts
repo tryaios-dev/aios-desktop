@@ -28,6 +28,7 @@ import type { Conversation, EvidenceEvent, Message, Project } from "@/lib/types"
 import { kindOf, unreadableReason } from "@/data/knowledge";
 import { pickAnswer } from "./answers";
 import { SimNetwork } from "./networkSecurity";
+import { SimDevices } from "./devices";
 import { simDocuments } from "./documents";
 import { SIM_SEARCH_SERVICES } from "./searchServices";
 import { SIM_CATALOGUE, SIM_HARDWARE } from "./catalogue";
@@ -444,6 +445,9 @@ const simNetwork = new SimNetwork(() => {
   const k = state.skills.find((x) => x.id === "network-security");
   return { added: !!k, on: !!k?.enabled };
 });
+
+/** Phones and tablets: one sample phone; pairing shows a sample QR picture. */
+export const simDevices = new SimDevices();
 
 const SIM_FOLDER = "Documents/Client contracts";
 const SIM_FILES = ["Lease agreement.docx", "Payment terms.pdf", "Budget 2026.xlsx"];
@@ -1125,6 +1129,7 @@ export const simBridge: AiosBridge = {
     checkFile: async () => fail("invalid_path"),
     installFile: async () => fail("invalid_path"),
   },
+  devices: simDevices,
   networkSecurity: {
     state: async () => simNetwork.state(),
     check: async (findingId) => simNetwork.check(findingId),

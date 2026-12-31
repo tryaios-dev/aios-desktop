@@ -14,6 +14,7 @@ from aios_common.platforms.base import ChildJob, Hardware, Platform
 from aios_common.platforms.windows.hardware import GIB, hardware, ram_gb
 
 if TYPE_CHECKING:
+    from aios_common.platforms.link_firewall import LinkFirewall
     from aios_common.platforms.network import NetworkReader
     from aios_common.platforms.network_logs import NetworkLogs
 
@@ -67,6 +68,11 @@ class WindowsPlatform(Platform):
         from aios_common.platforms.windows.network import WindowsNetworkReader
 
         return WindowsNetworkReader(own_pids)
+
+    def link_firewall(self, program: Path | None) -> "LinkFirewall":
+        from aios_common.platforms.windows.link_firewall import WindowsLinkFirewall
+
+        return WindowsLinkFirewall(program)
 
     def network_logs(self) -> "NetworkLogs":
         from aios_common.platforms.windows.network_logs import WindowsNetworkLogs

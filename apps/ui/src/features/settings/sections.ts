@@ -1,7 +1,7 @@
 import { ART } from '@/assets/icons'
 
 /** Sections of /settings/:section, in navigation order. Named for what people come here to do. */
-export const SETTINGS_SECTIONS = ['general', 'backup', 'privacy', 'computer', 'voice', 'troubleshooting', 'about'] as const
+export const SETTINGS_SECTIONS = ['general', 'backup', 'privacy', 'computer', 'voice', 'phones', 'troubleshooting', 'about'] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 
 export interface SectionMeta {
@@ -18,6 +18,7 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
   privacy: { label: 'Privacy and connections', description: 'What stays on this computer, and the few times AIOS goes online.', icon: ART.privacy },
   computer: { label: 'This computer', description: 'How fast AIOS answers here, and what this computer has.', icon: ART.computer },
   voice: { label: 'Voice', description: 'Speak instead of typing: the languages you speak, and the speech model.', icon: ART.voice },
+  phones: { label: 'Phones and tablets', description: 'Use AIOS from your phone on the same network: pair it, choose what it sees, and cut it off.', icon: ART.phone },
   troubleshooting: { label: 'Troubleshooting', description: 'Check that AIOS is working, and get help when it is not.', icon: ART.troubleshooting },
   about: { label: 'About', description: 'This version, what is in it, and who to ask.', icon: ART.about },
 }

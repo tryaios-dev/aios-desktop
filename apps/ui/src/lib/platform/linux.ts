@@ -75,6 +75,10 @@ export const LINUX: PlatformText = {
       },
     },
   },
+  phones: {
+    firewallPrompt: "Ubuntu may ask once for your password, so phones on this network can reach AIOS. It lets in nothing else.",
+    firewallDeclined: "Ubuntu did not get the permission, so phones cannot reach AIOS yet. Ask again to allow it.",
+  },
   manualUpdate:
     "AIOS for Ubuntu does not update itself. To update, download the newer .deb package from the AIOS download page, check it, and install it over this one with apt. Your projects, conversations and settings are kept.",
 };

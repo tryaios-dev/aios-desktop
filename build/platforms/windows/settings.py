@@ -11,6 +11,10 @@ from pathlib import Path
 #: Appended to program names (``llama-server.exe``).
 EXE_SUFFIX = ".exe"
 
+#: The Desktop Connector for phone access (ADR 0023) is packaged: ``pnpm build:connector``
+#: (build/iroh, build/backend/connector.spec). Windows only in this version.
+PHONE_CONNECTOR = True
+
 # Clang as upstream's Windows release (MSVC builds of the CPU kernels are slower). Backend DLLs
 # plus every x64 CPU variant, picked at runtime: one build for any CPU.
 ENGINE_FLAGS = (

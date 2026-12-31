@@ -5,6 +5,9 @@ export default function windows() {
     extraResources: [
       // Runs the independent evidence verifier on AIOS.exe's own Node.js runtime.
       { from: "../../build/platforms/windows/installer/aios-verify.cmd", to: "verifier/aios-verify.cmd" },
+      // The Desktop Connector, the one program paired phones reach (ADR 0023); started by the
+      // backend when Phone access is on. Windows only in this version.
+      { from: "../../build/out/connector", to: "connector" },
     ],
     win: {
       target: ["nsis"],

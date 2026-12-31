@@ -16,6 +16,9 @@ from pathlib import Path
 #: Appended to program names: none.
 EXE_SUFFIX = ""
 
+#: The Desktop Connector for phone access (ADR 0023) is not packaged for macOS yet.
+PHONE_CONNECTOR = False
+
 #: The packaged app's resources folder, under apps/desktop/release.
 PACKAGED_RESOURCES = "mac*/AIOS.app/Contents/Resources"
 

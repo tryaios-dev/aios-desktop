@@ -1,0 +1,24 @@
+{
+  "$schema": "./links.schema.json",
+  "version": 2,
+  "links": [
+    {
+      "id": "device-link-local",
+      "transport": "quic-udp",
+      "client": "connector",
+      "peers": "paired-devices",
+      "addresses": "local-network",
+      "when": "only while phone access is on; pairing only while a pairing window is open"
+    },
+    {
+      "id": "device-link-relay",
+      "transport": "quic-udp",
+      "client": "connector",
+      "peers": "paired-devices",
+      "addresses": "relay",
+      "relays": "configured",
+      "when": "only while phone access and remote access are both on and operator.json names a relay; never for pairing"
+    }
+  ],
+  "x-status": "draft - the relay hosts are not named yet (MOB-RLY-02); until operator.json names one, device-link-relay can never be in effect"
+}

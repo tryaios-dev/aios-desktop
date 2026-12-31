@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "AccessIn": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "AccessIn",
+        "type": "object"
+      },
       "AccessOut": {
         "properties": {
           "rights": {
@@ -759,6 +772,20 @@
           "title"
         ],
         "title": "ChangedSectionOut",
+        "type": "object"
+      },
+      "ChangesOut": {
+        "description": "How many times phones changed a conversation since AIOS started. The window reloads its\nlists when the number moves; it carries no content and no ids.",
+        "properties": {
+          "chats": {
+            "title": "Chats",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chats"
+        ],
+        "title": "ChangesOut",
         "type": "object"
       },
       "ChatFileOut": {
@@ -1659,6 +1686,86 @@
           "quality_threshold_result"
         ],
         "title": "DeviationApproval",
+        "type": "object"
+      },
+      "DeviceOut": {
+        "properties": {
+          "collections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Collections",
+            "type": "array"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "paired_at": {
+            "format": "date-time",
+            "title": "Paired At",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local",
+                  "direct",
+                  "relay"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "paired_at",
+          "last_seen",
+          "connected",
+          "path",
+          "projects",
+          "collections"
+        ],
+        "title": "DeviceOut",
         "type": "object"
       },
       "DocLevelIn": {
@@ -3837,6 +3944,28 @@
         "title": "Gpu",
         "type": "object"
       },
+      "GrantsIn": {
+        "properties": {
+          "collections": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Collections",
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "title": "GrantsIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -4984,6 +5113,19 @@
           "scope"
         ],
         "title": "ListeningOut",
+        "type": "object"
+      },
+      "LockIn": {
+        "properties": {
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "locked"
+        ],
+        "title": "LockIn",
         "type": "object"
       },
       "MaskBlocked": {
@@ -7009,6 +7151,84 @@
         "title": "PackageRecordOut",
         "type": "object"
       },
+      "PairingOut": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "qr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairingRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "closed",
+              "open",
+              "waiting"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PairingOut",
+        "type": "object"
+      },
+      "PairingRequestOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "platform",
+          "code"
+        ],
+        "title": "PairingRequestOut",
+        "type": "object"
+      },
       "PatternOut": {
         "description": "What a known_pattern finding is about: the community rule, and what it matched first.\n``author`` is shown with it (the rules' licence, DRL 1.1).",
         "properties": {
@@ -7116,6 +7336,75 @@
           "program_path"
         ],
         "title": "PatternOut",
+        "type": "object"
+      },
+      "PhonesOut": {
+        "properties": {
+          "addresses": {
+            "title": "Addresses",
+            "type": "integer"
+          },
+          "addresses_known": {
+            "default": true,
+            "title": "Addresses Known",
+            "type": "boolean"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceOut"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "firewall": {
+            "enum": [
+              "added",
+              "declined",
+              "needed",
+              "not_needed"
+            ],
+            "title": "Firewall",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "relay_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Relay Hosts",
+            "type": "array"
+          },
+          "remote": {
+            "default": false,
+            "title": "Remote",
+            "type": "boolean"
+          },
+          "remote_available": {
+            "default": false,
+            "title": "Remote Available",
+            "type": "boolean"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "locked",
+          "running",
+          "addresses",
+          "firewall",
+          "devices"
+        ],
+        "title": "PhonesOut",
         "type": "object"
       },
       "PlanItemIn": {
@@ -8070,6 +8359,25 @@
           }
         },
         "title": "RegenerateIn",
+        "type": "object"
+      },
+      "RemoteIn": {
+        "description": "Remote access on needs ``confirmed``: the window sets it only after the relay was\nexplained and the user agreed (MOB-CONN-01). Off never asks.",
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RemoteIn",
         "type": "object"
       },
       "RemoteOut": {
@@ -13089,6 +13397,465 @@
         "summary": "The summary of the earlier part of a long conversation; null while it fits (M-07)",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/devices": {
+      "get": {
+        "operationId": "phones_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Phones and tablets: switches and paired devices",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/access": {
+      "put": {
+        "operationId": "set_access_devices_access_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch phone access on or off",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/changes": {
+      "get": {
+        "operationId": "changes_devices_changes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "How many times phones changed a conversation",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/firewall": {
+      "delete": {
+        "operationId": "remove_firewall_devices_firewall_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove the firewall rule for phones",
+        "tags": [
+          "devices"
+        ]
+      },
+      "post": {
+        "operationId": "add_firewall_devices_firewall_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Allow phones on this network through the firewall (asks for administrator approval)",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/lock": {
+      "put": {
+        "operationId": "set_lock_devices_lock_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lock phone access: every session ends at once",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/pairing": {
+      "delete": {
+        "operationId": "close_pairing_devices_pairing_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Close the pairing window",
+        "tags": [
+          "devices"
+        ]
+      },
+      "get": {
+        "operationId": "pairing_devices_pairing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The pairing window and the phone waiting in it",
+        "tags": [
+          "devices"
+        ]
+      },
+      "post": {
+        "operationId": "open_pairing_devices_pairing_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open a pairing window: a QR code for two minutes",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/pairing/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_devices_pairing__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve the phone, with the projects and collections it may use",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/pairing/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_devices_pairing__request_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject the phone; nothing is kept",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/remote": {
+      "put": {
+        "operationId": "set_remote_devices_remote_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch remote access on (after the relay is explained and confirmed) or off",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/{device_id}": {
+      "delete": {
+        "operationId": "remove_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove a device: its key is deleted and its sessions close",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/{device_id}/disconnect": {
+      "post": {
+        "operationId": "disconnect_devices__device_id__disconnect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End this device's session; it stays paired",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/{device_id}/permissions": {
+      "put": {
+        "operationId": "set_permissions_devices__device_id__permissions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What this device may use",
+        "tags": [
+          "devices"
         ]
       }
     },

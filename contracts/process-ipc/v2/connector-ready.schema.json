@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tryaios.com/contracts/process-ipc/v2/connector-ready",
+  "title": "process-ipc/v2/connector-ready",
+  "description": "JSON payload of the connector's READY line: the 6 bytes 'READY ', this object, LF. Readers ignore unknown fields.",
+  "x-status": "draft",
+  "type": "object",
+  "required": ["endpoint_id"],
+  "properties": {
+    "endpoint_id": {
+      "description": "Public half of the host's link key (Ed25519), 64 lowercase hex.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": true
+}

@@ -13,6 +13,9 @@ from pathlib import Path
 #: Appended to program names: none.
 EXE_SUFFIX = ""
 
+#: The Desktop Connector for phone access (ADR 0023) is not packaged for Linux yet.
+PHONE_CONNECTOR = False
+
 
 def engine_cmake_flags(src: Path, variant: str) -> list[str]:
     """CMake flags for an engine (llama.cpp, whisper.cpp) on Linux. The same run-time CPU

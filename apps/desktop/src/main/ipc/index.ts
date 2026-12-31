@@ -3,6 +3,7 @@ import { Channels } from "@aios/bridge-contract";
 import type { BackendHandle } from "../backend/spawn.js";
 import { chatHandlers, evidenceHandlers, searchHandlers } from "./chat.js";
 import { attachmentHandlers } from "./attachments.js";
+import { devicesHandlers } from "./devices.js";
 import { documentHandlers } from "./documents.js";
 import { knowledgeHandlers } from "./knowledge.js";
 import { mediaHandlers } from "./media.js";
@@ -33,6 +34,7 @@ export const handlers: Record<string, Handler> = {
   ...knowledgeHandlers,
   ...skillsHandlers,
   ...networkSecurityHandlers,
+  ...devicesHandlers,
   ...resourcesHandlers,
   ...modelsHandlers,
   ...voiceHandlers,
