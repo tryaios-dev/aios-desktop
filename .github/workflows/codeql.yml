@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: codeql-${{ github.event_name }}-${{ github.ref }}   # a push to main does not cancel the weekly scan
   cancel-in-progress: true
 
 permissions:
