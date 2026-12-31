@@ -90,7 +90,7 @@ jobs:
         if: inputs.cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          key: engine-${{ inputs.target }}-${{ matrix.engine }}-${{ matrix.variant }}-${{ hashFiles('build/engines/build.py', format('build/engines/{0}/**', matrix.engine), 'build/targets.json', 'build/targets.py', 'build/platforms/**/*.py', '.github/actions/setup-native/**', 'tools/ci/vulkan_sdk_linux.sh', 'licenses/third-party/**') }}
+          key: engine-${{ inputs.target }}-${{ matrix.engine }}-${{ matrix.variant }}-${{ hashFiles('.github/workflows/engines.yml', 'build/engines/build.py', format('build/engines/{0}/**', matrix.engine), 'build/targets.json', 'build/targets.py', 'build/platforms/**/*.py', '.github/actions/setup-native/**', 'tools/ci/vulkan_sdk_linux.sh', 'licenses/third-party/**') }}
           path: |
             build/out/${{ matrix.engine }}/${{ matrix.variant }}/
             build/out/${{ matrix.engine }}/manifest-${{ matrix.variant }}.json
