@@ -41,7 +41,7 @@ jobs:
       sign: ${{ steps.t.outputs.sign }}
       test_build: ${{ steps.t.outputs.test_build }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - id: t
         run: python3 build/targets.py --github "${{ inputs.target }}" >> "$GITHUB_OUTPUT"
       - if: inputs.sign && steps.t.outputs.sign == ''
@@ -59,7 +59,7 @@ jobs:
       AZURE_SIGNING: ${{ inputs.sign && needs.target.outputs.sign == 'azure' }}
       GPG_SIGNING: ${{ inputs.sign && needs.target.outputs.sign == 'gpg' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - if: env.GPG_SIGNING == 'true'
         name: Fail early without the signing key (P5)
         env:
@@ -76,13 +76,13 @@ jobs:
       - uses: ./.github/actions/setup
         with: { node: "${{ inputs.package }}" }
       - if: inputs.package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched llama-server builds (engines.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v4.3.0: patched llama-server builds (engines.yml)
         with:
           pattern: ${{ inputs.target }}-llama-*
           path: build/out/llama
           merge-multiple: true
       - if: inputs.package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0: patched whisper-server builds (engines.yml)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v4.3.0: patched whisper-server builds (engines.yml)
         with:
           pattern: ${{ inputs.target }}-whisper-*
           path: build/out/whisper
@@ -170,7 +170,7 @@ jobs:
         name: SBOM for this exact build (B-05)
         run: uv run python tools/release/sbom.py --target ${{ inputs.target }}
       - if: inputs.package
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: aios-${{ inputs.target }}-${{ inputs.sign && 'signed' || 'unsigned' }}
           path: |
