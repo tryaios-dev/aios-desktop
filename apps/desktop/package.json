@@ -13,8 +13,7 @@
     "lint": "echo ok",
     "test": "vitest run tests/unit",
     "test:security": "vitest run tests/security",
-    "package": "electron-builder --win --config electron-builder.yml --publish never",
-    "package:linux": "electron-builder --linux deb --x64 --config electron-builder.yml --publish never",
+    "package": "electron-builder --config electron-builder.config.mjs --publish never",
     "test:window": "pnpm --filter @aios/bridge-contract build && pnpm --filter @aios/ui build && tsc -p tsconfig.json && vitest run tests/window"
   },
   "dependencies": {

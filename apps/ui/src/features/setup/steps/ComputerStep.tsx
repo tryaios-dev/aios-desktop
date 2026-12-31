@@ -4,7 +4,7 @@ import { Cpu, HardDrive, MemoryStick, Monitor } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import type { Hardware, ModelTier } from '@/lib/types'
 import { formatBytes } from '@/lib/format'
-import { fitOnThisComputer, modelLabel, sizeBlurb, sizeWord } from '@/lib/words'
+import { fitOnThisComputer, graphicsMemoryWords, modelLabel, sizeBlurb, sizeWord } from '@/lib/words'
 import { MINIMUM_PROFILE } from '@/data/catalogue'
 import { Badge } from '@/components/ui/chips'
 import { RadioCard, RadioGroup } from '@/components/ui/fields'
@@ -31,7 +31,7 @@ function checkDetail(label: (typeof CHECKS)[number]['label'], hw: Hardware): str
     case 'Memory':
       return `${hw.ram_gb} GB`
     case 'Graphics card':
-      return hw.gpu ? `${hw.gpu.vram_gb} GB` : 'none found'
+      return hw.gpu ? graphicsMemoryWords(hw) : 'none found'
     case 'Free space':
       return `${hw.free_disk_gb} GB`
   }
@@ -98,7 +98,7 @@ export function ComputerStep({ note, tier, recommended, onTierChange, checked, o
                     <dl className="mt-5 grid grid-cols-3 divide-x divide-line-soft rounded-lg border border-line-soft bg-paper-raised/70">
                       {[
                         { k: 'Memory', v: `${hw.ram_gb} GB` },
-                        { k: 'Graphics card', v: hw.gpu ? `${hw.gpu.vram_gb} GB` : 'Not used' },
+                        { k: 'Graphics card', v: hw.gpu ? graphicsMemoryWords(hw) : 'Not used' },
                         { k: 'Free space', v: `${hw.free_disk_gb} GB` },
                       ].map((f) => (
                         <div key={f.k} className="min-w-0 px-3.5 py-2.5">
@@ -134,7 +134,7 @@ export function ComputerStep({ note, tier, recommended, onTierChange, checked, o
                     dense
                     rows={[
                       { k: 'Memory', v: <span className="tabular">{hw.ram_gb} GB</span> },
-                      { k: 'Graphics card', v: hw.gpu ? <span className="tabular">{hw.gpu.name}, {hw.gpu.vram_gb} GB</span> : 'None that AIOS can use. AIOS will use your processor.' },
+                      { k: 'Graphics card', v: hw.gpu ? <span className="tabular">{hw.gpu.name}, {hw.unified_memory ? 'shares the system memory' : `${hw.gpu.vram_gb} GB`}</span> : 'None that AIOS can use. AIOS will use your processor.' },
                       { k: 'Free space', v: <span className="tabular">{hw.free_disk_gb} GB</span> },
                       { k: `${platform.os} version`, v: hw.os },
                     ]}

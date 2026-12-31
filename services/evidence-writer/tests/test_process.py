@@ -82,10 +82,12 @@ def test_ipc_40_ready_line_and_derived_token(writer: tuple[subprocess.Popen[byte
 def test_ipc_21_listens_on_loopback_only(writer: tuple[subprocess.Popen[bytes], int]) -> None:
     proc, port = writer
     pids = {p.pid for p in _family(proc.pid)}
+    # Each process's own sockets: the system-wide list needs root on macOS.
     conns = [
         c  # a listening socket has no remote end (psutil may report its status as NONE)
-        for c in psutil.net_connections(kind="tcp")
-        if c.pid in pids and c.laddr and not c.raddr
+        for pid in pids
+        for c in psutil.Process(pid).net_connections(kind="tcp")
+        if c.laddr and not c.raddr
     ]
     assert conns and all(c.laddr.ip == "127.0.0.1" for c in conns)
     assert port in {c.laddr.port for c in conns}

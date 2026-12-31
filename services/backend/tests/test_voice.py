@@ -2,7 +2,7 @@
 API, and an end-to-end run on the real whisper-server when one is built.
 
 The stand-ins below make the first three run everywhere in seconds. The real server needs
-AIOS_WHISPER_SERVER, AIOS_WHISPER_MODEL and AIOS_WHISPER_SAMPLE (CI: whisper-linux, as for
+AIOS_WHISPER_SERVER, AIOS_WHISPER_MODEL and AIOS_WHISPER_SAMPLE (CI: linux-x64 engines, as for
 tests/voice/test_whisper_server.py).
 """
 
@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from fastapi.testclient import TestClient
 from tests.conftest import LAUNCH_TOKEN, LOOPBACK
@@ -202,6 +203,8 @@ def make_manager(
     if model is not None:
         (models / MODEL_FILE).write_bytes(model)
     job = kill_on_close_job()
+    # The manager's logic, the same on every OS: "vulkan" stands for the platform's GPU build.
+    kw.setdefault("gpu_build", "vulkan")
     return VoiceManager(
         root,
         models,
@@ -508,9 +511,10 @@ def test_real_server_key_stays_out_of_its_command_line(tmp_path: Path) -> None:
 
     async def body() -> None:
         w = await m.ensure()
-        if sys.platform != "win32":
-            for name in ("cmdline", "environ"):
-                assert w.key.encode() not in Path(f"/proc/{w.process.pid}/{name}").read_bytes()
+        if sys.platform != "win32":  # Linux and macOS
+            proc = psutil.Process(w.process.pid)
+            assert w.key not in " ".join(proc.cmdline())
+            assert w.key not in "\0".join(f"{k}={v}" for k, v in proc.environ().items())
         assert w.key == launcher.derive(launcher.VOICE_PURPOSE)
         await m.shutdown()
 
@@ -692,9 +696,9 @@ def test_the_engine_is_started_once_after_the_model_download(tmp_path: Path) -> 
     async def body() -> None:
         await m.startup()
         m.downloader.start()
-        for _ in range(200):
+        for _ in range(200):  # until the program is running, not only asked for
             await asyncio.sleep(0.02)
-            if starts.started:
+            if starts.made:
                 break
         assert starts.started == ["cpu"]
         warmed = starts.made[0]

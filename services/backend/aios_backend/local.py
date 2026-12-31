@@ -230,7 +230,7 @@ class LocalModels:
         if self._c.engine_cpu_fallback and not self._fallback_seen:
             self._fallback_seen, self._fallback_at = True, utcnow()
         fallback = (
-            Fallback(self._fallback_at, "vulkan", "cpu", acknowledged=False)
+            Fallback(self._fallback_at, self._manager.gpu_build.value, "cpu", acknowledged=False)
             if self._fallback_at is not None
             else None
         )

@@ -72,7 +72,8 @@ export async function createMainWindow(): Promise<BrowserWindow> {
     webPreferences: {
       ...RENDERER_PREFERENCES,
       preload: path.join(import.meta.dirname, "../preload/index.cjs"),
-      // The platform id for the UI's wording (B9); window.aios.platform in the renderer.
+      // The platform id for the UI's wording (B9), known before its modules load
+      // (window.aios.platform in the renderer).
       additionalArguments: [`${PLATFORM_ARG}${currentPlatform().id}`],
     },
   });
@@ -83,9 +84,14 @@ export async function createMainWindow(): Promise<BrowserWindow> {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   const session = win.webContents.session;
-  session.setPermissionRequestHandler((wc, perm, cb, details) =>
-    cb(wc === win.webContents && allowPermission(perm, details as MediaDetails)),
-  );
+  session.setPermissionRequestHandler((wc, perm, cb, details) => {
+    const allowed = wc === win.webContents && allowPermission(perm, details as MediaDetails);
+    if (!allowed || perm !== "media") return cb(allowed);
+    // The microphone: the page may use it; the OS may still ask the user (macOS).
+    void currentPlatform()
+      .askMicrophone()
+      .then(cb, () => cb(false));
+  });
   session.setPermissionCheckHandler(
     (wc, perm, _origin, details) => wc === win.webContents && allowPermission(perm, details as MediaDetails),
   );

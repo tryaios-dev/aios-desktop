@@ -386,7 +386,8 @@
           "engine": {
             "enum": [
               "cpu",
-              "vulkan"
+              "vulkan",
+              "metal"
             ],
             "title": "Engine",
             "type": "string"
@@ -2725,7 +2726,8 @@
               {
                 "enum": [
                   "cpu",
-                  "vulkan"
+                  "vulkan",
+                  "metal"
                 ],
                 "type": "string"
               },
@@ -2789,7 +2791,8 @@
               {
                 "enum": [
                   "cpu",
-                  "vulkan"
+                  "vulkan",
+                  "metal"
                 ],
                 "type": "string"
               },
@@ -3417,7 +3420,8 @@
           "from_build": {
             "enum": [
               "cpu",
-              "vulkan"
+              "vulkan",
+              "metal"
             ],
             "title": "From Build",
             "type": "string"
@@ -3430,7 +3434,8 @@
           "to_build": {
             "enum": [
               "cpu",
-              "vulkan"
+              "vulkan",
+              "metal"
             ],
             "title": "To Build",
             "type": "string"
@@ -3937,6 +3942,11 @@
               }
             ],
             "title": "Recommended Tier"
+          },
+          "unified_memory": {
+            "default": false,
+            "title": "Unified Memory",
+            "type": "boolean"
           }
         },
         "required": [
@@ -10916,7 +10926,8 @@
               {
                 "enum": [
                   "cpu",
-                  "vulkan"
+                  "vulkan",
+                  "metal"
                 ],
                 "type": "string"
               },

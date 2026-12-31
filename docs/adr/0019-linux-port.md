@@ -10,7 +10,7 @@ the process contract. Nothing in the rules is new: they are the Windows rules st
 
 **Decision.**
 
-- **Platform layers.** `aios_common/platforms/linux.py`, `apps/desktop/src/main/platform/linux.ts`
+- **Platform layers.** `aios_common/platforms/linux/`, `apps/desktop/src/main/platform/linux.ts`
   and the `linux` entry of `PLATFORM_TEXT`, all with the id `linux`. CI on Ubuntu now runs with the
   linux platform, not the `generic` fallback (T14). The UI takes its wording from the platform id
   Electron main passes to the preload (`--aios-platform=<id>`, `window.aios.platform`).

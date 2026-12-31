@@ -7,7 +7,8 @@ import { newerVersionOut } from '@/data/catalogue'
 import { useStore } from '@/lib/store'
 import { useExtras } from '@/lib/extras'
 import { useNetwork, useNetworkSkill } from '@/lib/networkSecurity'
-import { backupStatus, KEYS } from '@/lib/words'
+import { backupStatus } from '@/lib/words'
+import { platform } from '@/lib/platform'
 import { Wordmark } from '@/components/ui/brand'
 import { IconButton } from '@/components/ui/button'
 import { ClassChip } from '@/components/ui/chips'
@@ -87,7 +88,7 @@ export function Sidebar({ mode = 'full', onCollapse, onExpand }: { mode?: Sideba
           <Wordmark height={collapsed ? 11 : 16} />
         </button>
         {!collapsed && onCollapse && (
-          <Tooltip content={<span>Collapse <Kbd className="ml-1 border-white/20 bg-white/10 text-paper">{KEYS.sidebar}</Kbd></span>}>
+          <Tooltip content={<span>Collapse <Kbd className="ml-1 border-white/20 bg-white/10 text-paper">{platform.keys.sidebar}</Kbd></span>}>
             <IconButton label="Collapse sidebar" size="sm" onClick={onCollapse}>
               <ChevronsLeft />
             </IconButton>
@@ -103,7 +104,7 @@ export function Sidebar({ mode = 'full', onCollapse, onExpand }: { mode?: Sideba
       {/* Search */}
       <div className={cn('px-3 pb-3', collapsed && 'px-3')}>
         {collapsed ? (
-          <Tooltip content={`Search (${KEYS.search})`} side="right">
+          <Tooltip content={`Search (${platform.keys.search})`} side="right">
             <button onClick={() => setCommandOpen(true)} className="flex size-10 items-center justify-center rounded-lg border border-line bg-white/70 text-ink-50 shadow-[0_1px_2px_rgba(22,33,27,0.05)] transition-colors duration-(--duration-micro) hover:border-line-strong hover:bg-white hover:text-ink" aria-label="Search">
               <Search className="size-4" />
             </button>
@@ -115,7 +116,7 @@ export function Sidebar({ mode = 'full', onCollapse, onExpand }: { mode?: Sideba
           >
             <Search className="size-4 transition-colors duration-(--duration-micro) group-hover/search:text-green" />
             <span className="flex-1">Search</span>
-            <Kbd>{KEYS.search}</Kbd>
+            <Kbd>{platform.keys.search}</Kbd>
           </button>
         )}
       </div>

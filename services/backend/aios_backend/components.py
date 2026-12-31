@@ -20,7 +20,7 @@ class ComponentState(StrEnum):
 @dataclass
 class Components:
     engine: ComponentState = ComponentState.NOT_STARTED
-    engine_build: str | None = None  # cpu | vulkan, while starting or running
+    engine_build: str | None = None  # cpu | vulkan | metal, while starting or running
     engine_model: str | None = None  # model file name, while starting or running
     engine_cpu_fallback: bool = False  # the GPU build failed this session; CPU build in use
     engine_idle_unloaded: bool = False  # stopped after the idle period; next request restarts it

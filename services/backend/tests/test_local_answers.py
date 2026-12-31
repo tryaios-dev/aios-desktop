@@ -304,10 +304,14 @@ def test_k06_a_removed_model_is_not_replaced_without_asking(tmp_path: Path, clie
 
 
 def test_the_engine_step_size_comes_from_the_catalogue_and_the_hardware(
-    tmp_path: Path, client: object
+    tmp_path: Path, client: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Sage on an 8 GB card with 6.1 GiB free reads in steps of 4096 (3.5 times faster). Without
-    a hardware reading, for a file AIOS did not install, or with no room on the card: 512."""
+    a hardware reading, for a file AIOS did not install, with no room on the card, or with unified
+    memory (Metal, not measured yet): 512. The card is a separate one on every OS the test runs on."""
+    from aios_backend.apps.models import hardware
+
+    monkeypatch.setattr(hardware, "shares_memory", lambda: False)
     from fastapi.testclient import TestClient
 
     from aios_backend.apps.models import repository as models_repo
@@ -357,6 +361,9 @@ def test_the_engine_step_size_comes_from_the_catalogue_and_the_hardware(
     assert local.step_size(sage) == 4096
     assert local.step_size(tmp_path / "other.gguf") == DEFAULT_STEP
     reading(0)
+    assert local.step_size(sage) == DEFAULT_STEP
+    reading(int(6.1 * 1024**3))
+    monkeypatch.setattr(hardware, "shares_memory", lambda: True)
     assert local.step_size(sage) == DEFAULT_STEP
 
 

@@ -1,0 +1,96 @@
+import type { PlatformText } from "./types";
+
+/** Windows 10 and 11: the OS AIOS ships for. */
+export const WINDOWS: PlatformText = {
+  id: "windows",
+  os: "Windows",
+  osVersions: "Windows 10 and 11",
+  keyStore: "Windows Credential Manager",
+  account: "Windows account",
+  signIn: "Windows sign-in",
+  folders: {
+    root: "%LOCALAPPDATA%\\AIOS\\",
+    data: "%LOCALAPPDATA%\\AIOS\\data\\",
+    logs: "%LOCALAPPDATA%\\AIOS\\logs\\",
+    models: "%LOCALAPPDATA%\\AIOS\\models\\",
+    recoveryPackage: "%LOCALAPPDATA%\\AIOS\\recovery.pkg",
+  },
+  exportsFolder: "%USERPROFILE%\\Documents\\AIOS exports",
+  diskEncryption: "BitLocker",
+  diskEncryptionSettings: "Windows settings",
+  installer: "Setup.exe",
+  sep: "\\",
+  soundSettings: "Windows sound settings",
+  keys: { search: "Ctrl K", settings: "Ctrl ,", sidebar: "Ctrl \\" },
+  verifyCommand: "aios-verify",
+  gpuBuild: "vulkan",
+  network: {
+    firewall: "Windows Firewall",
+    firewallSwitch: "Microsoft Defender Firewall",
+    securityApp: "Windows Security",
+    firewallPage: "Firewall & network protection",
+    networks: { domain: "Domain network", private: "Private network", public: "Public network" },
+    findProgram: (file) => [
+      `Open Task Manager (Ctrl+Shift+Esc), find ${file} under Details, right-click it and choose Open file location.`,
+      "Right-click the file, choose Properties, and look on the Digital Signatures and Details tabs for a publisher you recognise.",
+      "Look in Settings › Apps › Installed apps for something installed recently. If you did not mean to install it, remove it there.",
+    ],
+    fileExplorer: "File Explorer",
+    remoteDesktop: "Remote Desktop",
+    remoteDesktopPage: "Settings › System › Remote Desktop",
+    fileSharing: "File and printer sharing",
+    sharingPage: "Settings › Network & internet › Advanced network settings › Advanced sharing settings",
+    accounts: {
+      "S-1-1-0": "Everyone",
+      "S-1-5-7": "Anyone, without signing in",
+      "S-1-5-11": "Everyone who signs in",
+      "S-1-5-32-545": "Users of this computer",
+      "S-1-5-32-544": "Administrators of this computer",
+      "S-1-5-32-546": "Guests",
+      "S-1-5-18": "Windows itself",
+      "S-1-3-0": "The owner of each file",
+    },
+    reasons: {
+      needs_administrator:
+        "Windows shows this only to an administrator, so AIOS could not read it. Administrator mode does not change that: it reads only the logs it lists.",
+      access_denied: "Windows did not let AIOS read it.",
+      not_this_os: "Only Windows has this, and this computer is not running Windows.",
+      timeout: "Windows did not answer in time. The next check tries again.",
+      failed: "Windows answered with an error. The next check tries again.",
+      not_on: "Administrator mode is off, or Windows does not write this log here.",
+      overwritten:
+        "Windows deleted some of its oldest entries to make room before AIOS read them, so those were not checked. The next check reads on from here.",
+    },
+    admin: {
+      logs: {
+        sign_ins: "Failed sign-ins (Windows' Security log)",
+        activity_log: "Activity log (Sysmon, built into Windows 11)",
+      },
+      changes: [
+        "Windows notes failed sign-ins, if that is off. It is on by default.",
+        "Your Windows account may read the Security log and the activity log. While administrator mode is on, so can every program you run, not only AIOS.",
+        "Windows 11's built-in Sysmon is switched on, with settings that note connections, site names, and which program made or deleted files in your Desktop, Documents and Pictures folders. Sysmon's log names those files; AIOS keeps only how many. If your organisation already runs Sysmon, AIOS only reads it.",
+      ],
+      signInPage: "Settings › Accounts › Sign-in options",
+      everyProgram:
+        "While this is on, every program you run can read the Security log and the activity log, not only AIOS: Windows gives that access to your account, not to one program. The activity log holds the names of files made or deleted in your Desktop, Documents and Pictures folders. Switching off takes it back.",
+      folders: { desktop: "Desktop", documents: "Documents", pictures: "Pictures" },
+      foldersOff: {
+        update: "Not yet. Switch administrator mode off and on again to watch them.",
+        not_read: "None, because the activity log is not being read.",
+        company: "None. Your organisation's Sysmon is read as it is, and AIOS adds no folders to it.",
+      },
+      foldersUnread: "not watched: Windows did not say where it is, or it is outside your user folder.",
+      patterns: {
+        remote_access: "reached a remote-access service, such as AnyDesk or TeamViewer, and is not a browser.",
+        file_sharing: "reached a file-sharing site often used to take files away, such as MEGA.",
+        tor: "looked up a Tor (.onion) address.",
+        mining: "connected to a crypto-mining pool.",
+        windows_tool: "connected out. It is a Windows tool that normally never goes online.",
+        odd_folder: "connected out from a folder programs are not installed in, such as Public or Temp.",
+        remote_desktop: "opened a Remote Desktop connection, and is not Windows' own Remote Desktop.",
+      },
+    },
+  },
+  manualUpdate: null,
+};

@@ -4,8 +4,10 @@ Replaces the D-04 spike tests: the answer goes through the local model module an
 manager, not a separate endpoint. Skipped unless AIOS_LLAMA_SERVER and AIOS_TEST_MODEL are set.
 """
 
+import sys
 from pathlib import Path
 
+import psutil
 import pytest
 from tests.conftest import LAUNCH_TOKEN
 from tests.engine_support import MODEL_ID, ask, client, local_app, needs_engine
@@ -22,18 +24,19 @@ def test_streams_one_local_answer(settings: Settings, db: Database, tmp_path: Pa
         assert c.get("/health").json()["engine"] == "ok"
 
 
-@pytest.mark.skipif(not Path("/proc").exists(), reason="process inspection via /proc")
+@pytest.mark.skipif(sys.platform == "win32", reason="reads another process's environment (POSIX)")
 def test_ipc_30_engine_key_not_in_its_command_line_or_environment(
     settings: Settings, db: Database, tmp_path: Path
 ) -> None:
     with client(local_app(settings, db, tmp_path)) as c:
         ask(c)
         engine = c.app.state.engine._engine  # type: ignore[attr-defined]
-        for name in ("cmdline", "environ"):
-            data = Path(f"/proc/{engine.process.pid}/{name}").read_bytes()
-            assert engine.key.encode() not in data
-            assert LAUNCH_TOKEN.encode() not in data
-        assert b"LLAMA" not in Path(f"/proc/{engine.process.pid}/environ").read_bytes()
+        proc = psutil.Process(engine.process.pid)
+        environ = "\0".join(f"{k}={v}" for k, v in proc.environ().items())
+        for data in (" ".join(proc.cmdline()), environ):
+            assert engine.key not in data
+            assert LAUNCH_TOKEN not in data
+        assert "LLAMA" not in environ
 
 
 def test_engine_stops_with_the_backend(settings: Settings, db: Database, tmp_path: Path) -> None:

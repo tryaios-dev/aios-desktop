@@ -301,7 +301,7 @@ describe("desktop app against the real backend", () => {
   });
 
   it("models: a file in the installer package is checked first; one that fails is removed (K-05)", async () => {
-    // What the installer leaves when a models folder sits next to Setup.exe (build/installer/installer.nsh).
+    // What the installer leaves when a models folder sits next to Setup.exe (build/platforms/windows/installer/installer.nsh).
     const staged = path.join(data, "store", "models", "offline");
     mkdirSync(staged, { recursive: true });
     writeFileSync(path.join(staged, "not-a-model.gguf"), "GGUF fake");

@@ -32,7 +32,7 @@ class Fallback:
 class EngineState:
     # not_started | loading | ready | idle_unloaded | failed
     state: str
-    build: str  # cpu | vulkan
+    build: str  # cpu | vulkan | metal
     loaded_model_id: str | None
     fallback: Fallback | None = None
 

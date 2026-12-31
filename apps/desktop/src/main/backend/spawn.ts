@@ -81,6 +81,7 @@ export async function startBackend(timeoutMs = BACKEND_START_TIMEOUT_MS): Promis
 }
 
 export async function stopBackend(): Promise<void> {
-  if (child) currentPlatform().stopProcessTree(child);
+  const running = child;
   child = undefined;
+  if (running) await currentPlatform().stopProcessTree(running);
 }

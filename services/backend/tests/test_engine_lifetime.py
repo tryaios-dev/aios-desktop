@@ -77,10 +77,12 @@ def test_ac_09_gpu_engine_dying_still_answers_from_the_cpu_build(
     manager picks it; killing it is the forced failure."""
     from aios_backend.components import Components
     from aios_backend.engine import EngineManager
+    from aios_common import platforms
 
+    gpu_build = platforms.current().gpu_build  # vulkan, or metal on macOS
     root = tmp_path / "llama"
     shutil.copytree(Path(str(SERVER)).parent, root / "cpu", symlinks=True)
-    shutil.copytree(Path(str(SERVER)).parent, root / "vulkan", symlinks=True)
+    shutil.copytree(Path(str(SERVER)).parent, root / gpu_build, symlinks=True)
     app = local_app(settings, db, tmp_path)
     components: Components = app.state.components
     manager = EngineManager(
@@ -94,7 +96,7 @@ def test_ac_09_gpu_engine_dying_still_answers_from_the_cpu_build(
     app.state.answers._manager = manager  # the local model module asks this manager
     with client(app) as c:
         _answer(c)
-        assert c.get("/health").json()["engine_build"] == "vulkan"
+        assert c.get("/health").json()["engine_build"] == gpu_build
         gpu = app.state.engine._engine.process
         gpu.kill()  # forced GPU failure, right before the next question
         _answer(c)  # still answered

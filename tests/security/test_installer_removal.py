@@ -8,7 +8,7 @@ was not empty, so customRemoveFiles names each entry the installer ships and not
 import re
 from pathlib import Path
 
-NSH = Path(__file__).resolve().parents[2] / "build" / "installer" / "installer.nsh"
+NSH = Path(__file__).resolve().parents[2] / "build/platforms/windows/installer/installer.nsh"
 
 
 def _remove_files_macro() -> str:

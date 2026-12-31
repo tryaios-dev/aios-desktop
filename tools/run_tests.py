@@ -6,7 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = [
-    (ROOT, ["packages/py", "tests/security", "tests/engine"]),  # engine: skipped without a build
+    # engine: skipped without a build
+    (ROOT, ["packages/py", "tests/security", "tests/build", "tests/engine"]),
     (ROOT / "services" / "backend", []),
     (ROOT / "services" / "evidence-writer", []),
 ]

@@ -1,8 +1,8 @@
 """Process manager for llama-server (MVP 5.1, 11.1; Master FR-38; contract IPC-30 to IPC-52).
 
-* Starts the engine only when a local conversation needs it (``use()``), on the Vulkan build
-  when it finds a GPU, otherwise on the CPU build.
-* "Safe mode (CPU)" (D-06, saved in chats.db by ``apps/settings``): while it is on the Vulkan
+* Starts the engine only when a local conversation needs it (``use()``), on the platform's GPU
+  build (Vulkan, or Metal on macOS) when it finds a GPU, otherwise on the CPU build.
+* "Safe mode (CPU)" (D-06, saved in chats.db by ``apps/settings``): while it is on the GPU
   binary is never started, not even to probe for a GPU. Turning it on stops a running GPU
   engine as soon as no answer is using it.
 * If the GPU build fails to start or crashes, it switches to the CPU build for the rest of the
@@ -39,6 +39,7 @@ from aios_backend.engine.launcher import (
     start,
 )
 from aios_backend.engine.orphans import kill_orphans
+from aios_common import platforms
 from aios_common.logging import get_logger, log_event
 
 IDLE_UNLOAD_S = 300.0  # 5 minutes without a request
@@ -53,6 +54,7 @@ log = get_logger("engine")
 class Build(StrEnum):
     CPU = "cpu"
     VULKAN = "vulkan"
+    METAL = "metal"
 
 
 class NoModel(Exception):
@@ -83,9 +85,12 @@ class EngineManager:
         probe_fn: ProbeFn = list_gpus,
         devices_fn: DevicesFn = probe_devices,
         model_fn: Callable[[], Path | None] | None = None,
+        gpu_build: Build | None = None,
         step_fn: Callable[[Path], int] | None = None,
     ) -> None:
-        self._root = engine_root  # holds cpu/ and vulkan/
+        self._root = engine_root  # holds cpu/ and the GPU build's folder (vulkan/ or metal/)
+        # The build that runs on the graphics card on this OS (platform layer).
+        self.gpu_build = gpu_build or Build(platforms.current().gpu_build)
         self._models_dir = models_dir
         self._temp_dir = temp_dir
         self._c = components
@@ -153,9 +158,9 @@ class EngineManager:
         async with self._lock:
             if self._safe_mode or self._cpu_fallback:
                 return []
-            if self._engine is not None and self._engine.build == Build.VULKAN:
+            if self._engine is not None and self._engine.build == self.gpu_build:
                 return None
-            gpu_dir = self._root / Build.VULKAN
+            gpu_dir = self._root / self.gpu_build
             if not (gpu_dir / EXE).is_file():
                 return []
             return await asyncio.to_thread(self._devices_fn, gpu_dir, self._temp_dir)
@@ -247,7 +252,7 @@ class EngineManager:
         """True if ``engine`` is the GPU build and has exited (a request to it just failed).
         The caller may then retry once: the next ``use()`` runs on the GPU build at the default
         step size if the model had a bigger one, otherwise on the CPU build."""
-        if engine.build != Build.VULKAN:
+        if engine.build != self.gpu_build:
             return False
         deadline = time.monotonic() + wait_s
         while engine.alive() and time.monotonic() < deadline:
@@ -263,7 +268,7 @@ class EngineManager:
         build = await self._pick_build()
         self._set(ComponentState.STARTING, build, model)
         step = DEFAULT_STEP
-        if build is Build.VULKAN and _key(model) not in self._default_step:
+        if build is self.gpu_build and _key(model) not in self._default_step:
             step = await asyncio.to_thread(self._step_fn, model)
         try:
             engine = await asyncio.to_thread(
@@ -292,11 +297,11 @@ class EngineManager:
         if self._safe_mode or self._cpu_fallback:
             return Build.CPU
         if self._has_gpu is None:
-            gpu_dir = self._root / Build.VULKAN
+            gpu_dir = self._root / self.gpu_build
             self._has_gpu = (gpu_dir / EXE).is_file() and bool(
                 await asyncio.to_thread(self._probe_fn, gpu_dir, self._temp_dir)
             )
-        return Build.VULKAN if self._has_gpu else Build.CPU
+        return self.gpu_build if self._has_gpu else Build.CPU
 
     def _reap(self) -> Build | None:
         """If the engine exited on its own, forget it. Returns the build that crashed."""
@@ -311,7 +316,7 @@ class EngineManager:
             error_code=str(engine.process.returncode),
         )
         crashed = Build(engine.build)
-        if crashed is Build.VULKAN and not self._smaller_step(
+        if crashed is self.gpu_build and not self._smaller_step(
             engine.model, self._engine_step, "engine_crashed"
         ):
             self._fall_back("engine_crashed")
@@ -320,7 +325,7 @@ class EngineManager:
 
     async def _leave_gpu_if_safe_mode(self) -> None:
         engine = self._engine
-        if not self._safe_mode or engine is None or engine.build != Build.VULKAN or self._leases:
+        if not self._safe_mode or engine is None or engine.build != self.gpu_build or self._leases:
             return
         self._engine = None
         await asyncio.to_thread(engine.stop)
@@ -363,7 +368,7 @@ class EngineManager:
                 log_event(log, "engine_watch_error", error_code=type(exc).__name__)
 
     async def _check(self) -> None:
-        if self._reap() is Build.VULKAN:
+        if self._reap() is self.gpu_build:
             # MVP 4.3: a GPU crash restarts the engine at once: on the CPU build, or first on
             # the GPU build at the default step size (``_smaller_step``).
             with contextlib.suppress(NoModel, EngineError):

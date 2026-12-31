@@ -10,7 +10,7 @@ it found. The prototype simulates everything; its handover lists the open points
 
 **Decision.**
 - **Reading, behind the platform layer.** `aios_common.platforms.network` reads TCP connections
-  and listening ports with psutil (no administrator rights). `windows_network` adds, in one
+  and listening ports with psutil (no administrator rights). `windows.network` adds, in one
   Windows PowerShell run per check, the publisher of each program (`Get-AuthenticodeSignature`;
   for a file that is not signed itself, inside a Store or Windows package in the folders Windows
   keeps them in, the package's publisher as the app names it, `Get-AppxPackage`), Windows Firewall
@@ -63,13 +63,13 @@ it found. The prototype simulates everything; its handover lists the open points
 - CI tests the rules, the store and the API with a fake reader, the parser of PowerShell's answer,
   and, on the Windows runner, the real script (publishers, firewall and shares come back). What a
   real computer shows, such as Store apps and changed firewall or shares, is tested on a Windows VM.
-- The script ships as a file (`aios_common/platforms/network-check.ps1`) run with `-File`, not as
+- The script ships as a file (`aios_common/platforms/windows/network-check.ps1`) run with `-File`, not as
   an encoded command, which endpoint security tools often flag. Until the app is signed it needs
   `-ExecutionPolicy Bypass`, and where a company policy allows only signed scripts it does not run:
   publishers, firewall and shares are then "Could not check". The release build signs it with the
-  `.exe` files (`build/signing/sign.ps1`, checked by `verify-signatures.ps1`); Bypass then goes.
+  `.exe` files (`build/platforms/windows/signing/sign.ps1`, checked by `verify-signatures.ps1`); Bypass then goes.
 
-**Where.** `packages/py/aios-common/src/aios_common/platforms/network.py`, `windows_network.py`;
+**Where.** `packages/py/aios-common/src/aios_common/platforms/network.py`, `platforms/windows/network.py`;
 `services/backend/aios_backend/apps/network_security/`; `apps/ui/src/features/network-security/`,
 `apps/ui/src/lib/networkSecurity.ts`; tests in `services/backend/tests/test_network_security.py`
 and `apps/ui/src/features/network-security/view.test.ts`.
