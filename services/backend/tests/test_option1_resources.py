@@ -268,6 +268,8 @@ def test_a_stale_list_is_checked_by_itself_once_a_day_only_with_update_checks_on
     chat: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked = _serve(monkeypatch, None)
+    # Fresh whatever today's date is: the shipped list itself goes stale after 30 days.
+    monkeypatch.setattr(prices, "STALE_AFTER", prices.timedelta.max)
     chat.get("/resources/prices")
     _checks_done()
     assert asked == []  # fresh: nothing is fetched
